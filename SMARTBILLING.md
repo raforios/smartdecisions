@@ -35,7 +35,10 @@ SmartDecisions.
 - Facturas manuales de contingencia (CAFC): registro del CAFC, transcripción y
   envío; historial de CUFD de 7 días. **Desplegado, sin probar en el piloto.**
 
-## Desplegado el 3-nov-2026, sin probar en el piloto
+## Desplegado el 3-nov-2026 y probado con el SIN
+
+Rafael, 11-nov-2026: «el SIN estaba terminado incluidas las pruebas, solo
+las contingencias eran el problema».
 
 - **Devoluciones con Nota de Crédito-Débito** (documento sector 24): botón
   «Devolución» en Ventas sobre una factura aceptada; la nota va al SIN sólo
@@ -45,8 +48,7 @@ SmartDecisions.
   como la factura (formato gráfico del SIN). Se anula hasta el día 9 del mes
   siguiente mientras la caja de la devolución esté abierta. El tablero cuenta
   cada venta neta de lo devuelto. Probado contra el SIN simulado; BILLING y
-  el portal desplegados y comprobados el 3-nov; **falta probarlo en el
-  piloto**.
+  el portal desplegados y comprobados el 3-nov.
 - Pruebas de controlador de todos los endpoints de BILLING.
 - **Reversión de la anulación** de una factura o de una nota de
   crédito-débito, una sola vez, hasta el día 9 del mes siguiente a la
@@ -55,8 +57,7 @@ SmartDecisions.
   nota devuelve sus unidades y su efectivo vuelve a salir de la caja. Sólo
   con la caja de la operación abierta. Una venta con devoluciones vigentes no
   se anula: primero se anulan sus notas. Botón «Revertir anulación» en
-  Ventas. Probado contra el SIN simulado; BILLING y el portal desplegados
-  y comprobados el 3-nov; falta la prueba en el piloto (en pausa).
+  Ventas. BILLING y el portal desplegados y comprobados el 3-nov.
 
 ## Estado actual
 
@@ -64,9 +65,11 @@ SmartDecisions.
 SmartBilling), con el NIT y el CAFC de Rafael. Estuvo en pausa desde el
 30-oct.
 
-**Pruebas con el SIN en pausa desde el 3-nov** (Rafael): no se prueba nada
-más en el piloto hasta que Rafael vuelva del SIN (4-nov) con el CAFC, lo de
-«PROCESO MASIVO» en la solicitud y lo demás que haga falta. Lo que necesite
+**Con el SIN sólo quedan las contingencias** (Rafael, 11-nov): la
+facturación en línea, la anulación, las notas y la reversión están probadas;
+lo pendiente es la contingencia con el SIN, a la espera de lo que Rafael
+consulta allá (el CAFC, «PROCESO MASIVO» en la solicitud y lo demás que haga
+falta). Lo que necesite
 más información del SIN no se programa hasta tenerla. La reversión de la
 anulación (factura y nota) está aprobada en su versión mínima: una sola vez,
 hasta el día 9 del mes siguiente, con el stock disponible y la caja de la
@@ -81,15 +84,14 @@ venta o de la devolución abierta; aviso al comprador por correo.
   kárdex, cajas y clientes, SIAT (contadores, CUIS/CUFD, catálogos,
   contingencias, CAFC) y ventas con factura, notas de crédito, contingencias
   manuales y paquetes—. Sigue 4d (venta a crédito). Sin desplegar; al
-  retomar el SIN se repiten las pruebas del piloto sobre las tablas nuevas.
+  desplegarlo se comprueba en vivo que lo ya probado con el SIN sigue igual
+  sobre las tablas nuevas.
 
 ## Pendiente para retomar
 
 1. **CAFC del piloto** con el NIT de Rafael. Antes de pedirlo afuera, releer todos
    los manuales y PDFs que ya tenemos. Rafael irá al SIN la semana del 2-nov.
    Con el CAFC, probar la transcripción y el envío en el piloto.
-2. **Notas de crédito-débito:** hechas y desplegadas; falta la prueba en el
-   piloto (en pausa).
 3. **Pruebas de certificación fase I** del SIN (`docs/siat/SIAT.md`, sección
    de la fase I).
 4. **Ideas aprobadas, sin fecha:** factura por WhatsApp, Libro de Ventas del
