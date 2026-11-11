@@ -17,7 +17,8 @@ from core.exceptions import (
     RegisterAlreadyExistsError,
     RegisterNotFoundError
 )
-from models.billing_tables import TABLES
+from models.billing import MODEL_TABLES
+from models.billing_tables import TABLES, LegacyBase
 from schemas.billing import (
     Buyer,
     LotPricePatch,
@@ -60,7 +61,8 @@ def _database():
         Returns:
             Session: Ready to use.
     '''
-    Base.metadata.create_all(ENGINE, tables = TABLES)
+    Base.metadata.create_all(ENGINE, tables = MODEL_TABLES)
+    LegacyBase.metadata.create_all(ENGINE, tables = TABLES)
     source = GET_DB_DEPENDENCY()
     session = next(source, None)
     billing.save_settings(session, OWNER, BillingSettings(
@@ -70,7 +72,8 @@ def _database():
     yield session
     session.rollback()
     source.close()
-    Base.metadata.drop_all(ENGINE, tables = TABLES)
+    LegacyBase.metadata.drop_all(ENGINE, tables = TABLES)
+    Base.metadata.drop_all(ENGINE, tables = MODEL_TABLES)
 
 
 def _register(

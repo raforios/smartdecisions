@@ -20,7 +20,6 @@
     | billing_cash_sessions  | owner, session_id                 |
     | billing_cash_movements | owner, session_id, movement_id    |
     | billing_customers      | owner, document                   |
-    | billing_parameters     | code (the service's own values)   |
 
     The names carry the service's prefix and live here, not in the .env:
     the model is the one place that names a table.
@@ -72,7 +71,7 @@ def _quantity() -> Numeric:
 
 class ProductRow(LegacyBase):  # pylint: disable=too-few-public-methods
     '''A SKU in one shop's catalogue.'''
-    __tablename__ = 'billing_products'
+    __tablename__ = 'billing_legacy_products'
     owner: Mapped[str] = mapped_column(String(OWNER_LENGTH), primary_key = True)
     sku: Mapped[str] = mapped_column(String(40), primary_key = True)
     description: Mapped[str] = mapped_column(String(200))
@@ -93,7 +92,7 @@ class ProductRow(LegacyBase):  # pylint: disable=too-few-public-methods
 
 class LotRow(LegacyBase):  # pylint: disable=too-few-public-methods
     '''One batch of one SKU, with the cost it came in at and its sale price.'''
-    __tablename__ = 'billing_lots'
+    __tablename__ = 'billing_legacy_lots'
     owner: Mapped[str] = mapped_column(String(OWNER_LENGTH), primary_key = True)
     sku: Mapped[str] = mapped_column(String(40), primary_key = True)
     lot_id: Mapped[str] = mapped_column(String(60), primary_key = True)
@@ -109,7 +108,7 @@ class LotRow(LegacyBase):  # pylint: disable=too-few-public-methods
 
 class SaleRow(LegacyBase):  # pylint: disable=too-few-public-methods
     '''A sale note, with its lines and their allocations to lots.'''
-    __tablename__ = 'billing_sales'
+    __tablename__ = 'billing_legacy_sales'
     __table_args__ = (Index('ix_sales_owner_created', 'owner', 'created_at'),)
     owner: Mapped[str] = mapped_column(String(OWNER_LENGTH), primary_key = True)
     sale_id: Mapped[str] = mapped_column(String(60), primary_key = True)
@@ -137,7 +136,7 @@ class SaleRow(LegacyBase):  # pylint: disable=too-few-public-methods
 
 class PurchaseRow(LegacyBase):  # pylint: disable=too-few-public-methods
     '''A purchase note: what a supplier delivered and the lots it created.'''
-    __tablename__ = 'billing_purchases'
+    __tablename__ = 'billing_legacy_purchases'
     __table_args__ = (Index('ix_purchases_owner_created', 'owner', 'created_at'),)
     owner: Mapped[str] = mapped_column(String(OWNER_LENGTH), primary_key = True)
     purchase_id: Mapped[str] = mapped_column(String(60), primary_key = True)
@@ -159,7 +158,7 @@ class SettingRow(LegacyBase):  # pylint: disable=too-few-public-methods
         the SIN's codes, a contingency. The key says which; the value is its
         document, as it was in DynamoDB.
     '''
-    __tablename__ = 'billing_settings'
+    __tablename__ = 'billing_legacy_settings'
     owner: Mapped[str] = mapped_column(String(OWNER_LENGTH), primary_key = True)
     setting_key: Mapped[str] = mapped_column(String(120), primary_key = True)
     value: Mapped[dict[str, Any]] = mapped_column(_document(), default = dict)
@@ -167,7 +166,7 @@ class SettingRow(LegacyBase):  # pylint: disable=too-few-public-methods
 
 class CashSessionRow(LegacyBase):  # pylint: disable=too-few-public-methods
     '''A till: one user's shift, for one day.'''
-    __tablename__ = 'billing_cash_sessions'
+    __tablename__ = 'billing_legacy_cash_sessions'
     __table_args__ = (Index('ix_cash_sessions_owner_day', 'owner', 'business_day'),)
     owner: Mapped[str] = mapped_column(String(OWNER_LENGTH), primary_key = True)
     session_id: Mapped[str] = mapped_column(String(60), primary_key = True)
@@ -186,7 +185,7 @@ class CashSessionRow(LegacyBase):  # pylint: disable=too-few-public-methods
 
 class CashMovementRow(LegacyBase):  # pylint: disable=too-few-public-methods
     '''Cash that left a till; never deleted, only cancelled.'''
-    __tablename__ = 'billing_cash_movements'
+    __tablename__ = 'billing_legacy_cash_movements'
     owner: Mapped[str] = mapped_column(String(OWNER_LENGTH), primary_key = True)
     session_id: Mapped[str] = mapped_column(String(60), primary_key = True)
     movement_id: Mapped[str] = mapped_column(String(60), primary_key = True)
@@ -203,7 +202,7 @@ class CashMovementRow(LegacyBase):  # pylint: disable=too-few-public-methods
 
 class CustomerRow(LegacyBase):  # pylint: disable=too-few-public-methods
     '''A buyer the shop invoiced, by its NIT or CI.'''
-    __tablename__ = 'billing_customers'
+    __tablename__ = 'billing_legacy_customers'
     owner: Mapped[str] = mapped_column(String(OWNER_LENGTH), primary_key = True)
     document: Mapped[str] = mapped_column(String(40), primary_key = True)
     name: Mapped[str | None] = mapped_column(String(200))
@@ -216,20 +215,9 @@ class CustomerRow(LegacyBase):  # pylint: disable=too-few-public-methods
     updated_by: Mapped[str | None] = mapped_column(String(OWNER_LENGTH))
 
 
-class ParameterRow(LegacyBase):  # pylint: disable=too-few-public-methods
-    '''
-        One of BILLING's own business values (docs/parametros.md), the same
-        for every shop; what changes per shop lives in `settings`.
-    '''
-    __tablename__ = 'billing_parameters'
-    code: Mapped[str] = mapped_column(String(120), primary_key = True)
-    value: Mapped[Any] = mapped_column(_document())
-    description: Mapped[str | None] = mapped_column(Text)
-
-
 # BILLING's tables, created by SQLAlchemy when the service starts. The
 # metadata is shared with anything else built on Base, so the list is explicit.
 TABLES = [row.__table__ for row in (
     ProductRow, LotRow, SaleRow, PurchaseRow, SettingRow, CashSessionRow,
-    CashMovementRow, CustomerRow, ParameterRow
+    CashMovementRow, CustomerRow
 )]

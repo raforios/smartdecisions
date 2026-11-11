@@ -15,8 +15,8 @@ from sqlalchemy.orm import Session
 from core.exceptions import RegisterAlreadyExistsError, RegisterNotFoundError
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt, load_parameters
+from models.billing import Branch, PointOfSale, Shop
 from models.billing_records import (
-    CONFIG_KEY,
     LOTS_TABLE,
     OWNER_KEY,
     PRODUCTS_TABLE,
@@ -24,8 +24,7 @@ from models.billing_records import (
     PURCHASE_COUNTER_KEY,
     ProductItem,
     SALE_COUNTER_KEY,
-    SETTINGS_TABLE,
-    SETTING_SORT_KEY
+    SETTINGS_TABLE
 )
 from schemas.billing import (
     BillingError,
@@ -37,6 +36,14 @@ from schemas.billing import (
     SettingsResponse
 )
 from schemas.billing_siat import InvoiceState
+from schemas.billing_shop import InvoiceSettingsIn, ShopIn
+from services.billing_shop import (
+    find_shop,
+    save_invoice_settings,
+    save_shop,
+    shop_of,
+    working_point
+)
 from services.billing_store import (  # pylint: disable=unused-import
     SortBounds,
     delete_item,
@@ -146,7 +153,10 @@ def get_settings(
     owner: str
 ) -> SettingsResponse:
     '''
-        The pharmacy's own parameters, or SETTINGS_NOT_FOUND.
+        The shop's parameters as one record, or SETTINGS_NOT_FOUND. Read from
+        the relational model (shop, invoicing settings and the branch and
+        point of sale it sells from) for the services that have not moved to
+        it yet; it goes away when they do.
 
         Args:
             db (Session): The database session.
@@ -158,13 +168,21 @@ def get_settings(
         Raises:
             RegisterNotFoundError: The pharmacy has not been set up yet.
     '''
-    stored = get_item(db, SETTINGS_TABLE, owner, CONFIG_KEY)
-    if not stored:
+    shop = find_shop(db, owner)
+    if shop is None:
         raise RegisterNotFoundError(detail = BillingError.SETTINGS_NOT_FOUND.value)
-
+    branch, point = working_point(shop)
+    invoicing = shop.invoice_settings
     return SettingsResponse(
-        **{key: value for key, value in stored.items()
-           if key not in (OWNER_KEY, SETTING_SORT_KEY)},
+        trade_name = shop.trade_name, document = invoicing.nit, address = branch.address,
+        phone = branch.phone, municipality = branch.municipality,
+        sale_series = shop.sale_series, purchase_series = shop.purchase_series,
+        discounts_enabled = shop.discounts_enabled, ticket_width = invoicing.ticket_width,
+        ticket_footer = invoicing.ticket_footer, branch = branch.sin_code,
+        point_of_sale = point.sin_code, buyer_required = invoicing.buyer_required,
+        invoicing_enabled = invoicing.invoicing_enabled,
+        cash_alert_time = shop.cash_alert_time,
+        send_to_smartdecisions = shop.send_to_smartdecisions,
         next_sale_number = _peek_counter(db, owner, SALE_COUNTER_KEY),
         next_purchase_number = _peek_counter(db, owner, PURCHASE_COUNTER_KEY)
     )
@@ -176,8 +194,10 @@ def save_settings(
     settings: BillingSettings
 ) -> SettingsResponse:
     '''
-        Creates or replaces the pharmacy's parameters. Counters are not
-        touched: renaming the shop must not restart its numbering.
+        Stores the shop's parameters given as one record into the relational
+        model, for what still speaks that record (the tests of the services
+        that have not moved yet); it goes away with them. The branch and
+        point of sale named become the ones the shop sells from.
 
         Args:
             db (Session): The database session.
@@ -187,13 +207,59 @@ def save_settings(
         Returns:
             SettingsResponse: What was stored.
     '''
-    write_item(db, SETTINGS_TABLE, {
-        OWNER_KEY: owner, SETTING_SORT_KEY: CONFIG_KEY,
-        **settings.model_dump(mode = 'json'), 'updated_at': now_iso()
-    })
+    existing = find_shop(db, owner)
+    # The record has no expense series: an existing shop keeps its own.
+    kept = {'expense_series': existing.expense_series} if existing else {}
+    save_shop(db, owner, ShopIn(
+        trade_name = settings.trade_name, sale_series = settings.sale_series,
+        purchase_series = settings.purchase_series,
+        discounts_enabled = settings.discounts_enabled,
+        send_to_smartdecisions = settings.send_to_smartdecisions,
+        cash_alert_time = settings.cash_alert_time, **kept
+    ), owner)
+    shop = shop_of(db, owner)
+    current = shop.invoice_settings
+    save_invoice_settings(db, owner, InvoiceSettingsIn(
+        invoicing_enabled = settings.invoicing_enabled, modality = current.modality,
+        nit = settings.document, business_name = current.business_name,
+        buyer_required = settings.buyer_required, ticket_width = settings.ticket_width,
+        ticket_footer = settings.ticket_footer
+    ), owner)
+    _sell_from(shop, settings)
+    db.flush()
     message = f'Pharmacy settings stored for {owner}.'
     logger.info(message)
     return get_settings(db, owner)
+
+
+def _sell_from(
+    shop: Shop,
+    settings: BillingSettings
+) -> None:
+    '''
+        Makes the branch and point of sale the settings name the only active
+        ones, creating them if missing, with the branch's address, phone and
+        municipality.
+
+        Args:
+            shop (Shop): The shop.
+            settings (BillingSettings): Parameters as edited.
+    '''
+    branch = next((branch for branch in shop.branches if branch.sin_code == settings.branch),
+                  None)
+    if branch is None:
+        branch = Branch(sin_code = settings.branch, name = settings.trade_name)
+        shop.branches.append(branch)
+    branch.address, branch.phone = settings.address, settings.phone
+    branch.municipality = settings.municipality
+    point = next((point for point in branch.points_of_sale
+                  if point.sin_code == settings.point_of_sale), None)
+    if point is None:
+        point = PointOfSale(sin_code = settings.point_of_sale)
+        branch.points_of_sale.append(point)
+    for other in (each for each_branch in shop.branches for each in each_branch.points_of_sale):
+        other.is_active = other is point
+    branch.is_active = True
 
 
 def _peek_counter(

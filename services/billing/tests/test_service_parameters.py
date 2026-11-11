@@ -15,7 +15,8 @@ from sqlalchemy.orm import Session
 from core import utils
 from core.db_connection import ENGINE
 from core.utils import load_parameters
-from models.billing_tables import ParameterRow
+from models.billing import Parameter
+from schemas.billing import ParameterType
 from tests.conftest import PARAMETERS_DOCUMENT
 
 
@@ -43,11 +44,12 @@ def test_the_table_is_read_by_code():
     try:
         assert not utils._read_service_parameters()  # pylint: disable=protected-access
         with Session(ENGINE) as db:
-            db.add_all([ParameterRow(code = 'A', value = 1), ParameterRow(code = 'B', value = 'x')])
+            db.add_all([Parameter(code = 'A', value_type = ParameterType.NUMBER, value = '1'),
+                        Parameter(code = 'B', value_type = ParameterType.TEXT, value = 'x')])
             db.commit()
-        assert utils._read_service_parameters() == {'A': 1, 'B': 'x'}  # pylint: disable=protected-access
+        assert utils._read_service_parameters() == {'A': '1', 'B': 'x'}  # pylint: disable=protected-access
     finally:
-        ParameterRow.__table__.drop(ENGINE)
+        Parameter.__table__.drop(ENGINE)
 
 
 SEED_FILE = Path(__file__).resolve().parents[1] / 'models' / 'billing_parameters.sql'
@@ -56,18 +58,17 @@ SEED_FILE = Path(__file__).resolve().parents[1] / 'models' / 'billing_parameters
 def test_the_seed_file_is_the_document():
     '''Regenerate it with seed_service_parameters.py billing --sql when the document changes.'''
     assert SEED_FILE.read_text(encoding = 'utf-8') == PARAMETERS_DOCUMENT.parameters_sql(
-        ParameterRow.__tablename__, PARAMETERS_DOCUMENT.read_rows('billing'))
+        Parameter.__tablename__, PARAMETERS_DOCUMENT.read_rows('billing'))
 
 
 def test_the_seed_file_loads_every_value_in_its_type():
     '''Applied to the table, each value reads back as the document defines it.'''
-    ParameterRow.__table__.create(ENGINE)
+    Parameter.__table__.create(ENGINE)
     try:
         with ENGINE.begin() as connection:
             for statement in SEED_FILE.read_text(encoding = 'utf-8').split(';\n')[:-1]:
                 connection.exec_driver_sql(statement)
         stored = utils._read_service_parameters()  # pylint: disable=protected-access
     finally:
-        ParameterRow.__table__.drop(ENGINE)
-    assert stored == {code: float(value) if not isinstance(value, (str, list)) else value
-                      for code, value in PARAMETERS_DOCUMENT.values('billing').items()}
+        Parameter.__table__.drop(ENGINE)
+    assert stored == {row.code: row.raw for row in PARAMETERS_DOCUMENT.read_rows('billing')}

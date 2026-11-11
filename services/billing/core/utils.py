@@ -48,7 +48,6 @@ from core.exceptions import (
 )
 from core.environment import load_and_validate_env_vars
 from core.db_connection import ENGINE
-from models.billing_tables import ParameterRow
 
 # Loads the environment variables this module needs
 ENV_VARS = load_and_validate_env_vars(
@@ -542,8 +541,6 @@ def _caller_email(request: Request | None) -> str | None:
 #
 # The same block, word for word, in every service that has business values.
 
-SERVICE_PARAMETERS_TABLE = ParameterRow.__tablename__
-
 # {code: value} as stored, read once per container.
 _SERVICE_PARAMETERS: dict[str, Any] = {}
 
@@ -558,10 +555,12 @@ def _read_service_parameters() -> dict[str, Any]:
     # Read on import, before the service creates its tables on startup: on a
     # first deploy the table is created here, and stays empty until the
     # INSERT of docs/parametros.md is applied.
-    ParameterRow.__table__.create(ENGINE, checkfirst = True)
+    # Imported here: the models import this module for their timestamps.
+    from models.billing import Parameter  # pylint: disable=import-outside-toplevel
+    Parameter.__table__.create(ENGINE, checkfirst = True)
     with Session(ENGINE) as db:
-        rows = db.execute(select(ParameterRow.code, ParameterRow.value)).all()
-    message = f'Read {len(rows)} parameter(s) from {SERVICE_PARAMETERS_TABLE}.'
+        rows = db.execute(select(Parameter.code, Parameter.value)).all()
+    message = f'Read {len(rows)} parameter(s) from {Parameter.__tablename__}.'
     logger.info(message)
     return dict(rows)
 
@@ -611,7 +610,7 @@ def load_parameters(spec: dict[str, type]) -> dict[str, Any]:
         _SERVICE_PARAMETERS.update(_read_service_parameters())
     missing = [code for code in spec if _SERVICE_PARAMETERS.get(code) is None]
     if missing:
-        error_msg = f'Parameters missing in {SERVICE_PARAMETERS_TABLE}: {missing}.'
+        error_msg = f'Parameters missing in the service\'s table: {missing}.'
         logger.critical(error_msg)
         raise ValueError(error_msg)
     return {code: _typed_parameter(code, _SERVICE_PARAMETERS[code], kind)

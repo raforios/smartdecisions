@@ -16,7 +16,6 @@ from fastapi import Request
 
 from core.utils import audit_event, handle_service_errors
 from schemas.billing import (
-    BillingSettings,
     DateWindow,
     LotEdit,
     LotPricePatch,
@@ -32,7 +31,6 @@ from schemas.billing import (
     SaleNoteIn,
     SaleNoteOut,
     SaleNotesResponse,
-    SettingsResponse
 )
 from schemas.billing_reports import BillingDashboard
 from schemas.billing_siat import InvoiceQrOut, SaleCancellation
@@ -71,36 +69,6 @@ async def dashboard_controller(
     '''
     return billing_reports.dashboard(db, owner,
                                      window.date_from, window.date_to)
-
-
-# --- settings ----------------------------------------------------------------
-
-@handle_service_errors(SERVICE)
-async def get_settings_controller(
-    db: Session,
-    owner: str,
-    request: Request, # pylint: disable=unused-argument
-    current_user: str # pylint: disable=unused-argument
-) -> SettingsResponse:
-    '''
-        The shop's own parameters and counters.
-    '''
-    return billing.get_settings(db, owner)
-
-
-@handle_service_errors(SERVICE)
-@audit_event(SERVICE, 'Settings', 'UPSERT')
-async def save_settings_controller(
-    db: Session,
-    owner: str,
-    settings: BillingSettings,
-    request: Request, # pylint: disable=unused-argument
-    current_user: str # pylint: disable=unused-argument
-) -> SettingsResponse:
-    '''
-        Creates or replaces the shop's parameters.
-    '''
-    return billing.save_settings(db, owner, settings)
 
 
 # --- catalogue ---------------------------------------------------------------

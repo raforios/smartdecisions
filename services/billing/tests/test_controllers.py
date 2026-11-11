@@ -15,6 +15,7 @@ from core.db_connection import GET_DB_DEPENDENCY, GET_DB_TRANSACTION
 from core.exceptions import InvalidInputError, RegisterAlreadyExistsError, RegisterNotFoundError
 from controllers import billing as billing_controllers
 from controllers import billing_cash as controllers
+from controllers import billing_shop as shop_controllers
 from routes import (
     billing as billing_routes,
     billing_cash as cash_routes,
@@ -22,11 +23,11 @@ from routes import (
     billing_manual as manual_routes,
     billing_returns as returns_routes,
     billing_reversals as reversals_routes,
+    billing_shop as shop_routes,
     billing_siat as siat_routes
 )
 from schemas.billing import (
     BillingError,
-    BillingSettings,
     DateWindow,
     LotEdit,
     LotQuery,
@@ -44,7 +45,6 @@ from schemas.billing import (
     SaleNoteIn,
     SaleNoteOut,
     SaleNotesResponse,
-    SettingsResponse
 )
 from schemas.billing_reports import BillingDashboard
 from schemas.billing_cash import (
@@ -61,6 +61,19 @@ from schemas.billing_cash import (
     TillExpenseRef,
     TillQuery,
     TillRef
+)
+from schemas.billing_shop import (
+    BranchEdit,
+    BranchIn,
+    BranchOut,
+    BranchesResponse,
+    InvoiceSettingsIn,
+    InvoiceSettingsOut,
+    PointOfSaleEdit,
+    PointOfSaleNew,
+    PointOfSaleOut,
+    ShopIn,
+    ShopOut
 )
 from schemas.billing_siat import InvoiceQrOut
 from tests.test_billing import ( # pylint: disable=unused-import
@@ -173,22 +186,42 @@ def test_every_till_action_is_audited_and_returns_its_model(
                        ('CashSession', 'CANCEL_EXPENSE'), ('CashSession', 'CLOSE')]
 
 
-# --- settings and dashboard --------------------------------------------------
+# --- shop and dashboard -----------------------------------------------------
 
-def test_settings_are_saved_audited_and_read_back(
+def test_the_shop_endpoints_return_their_models_and_audit_changes(
     db,
     audited
 ):
-    '''Saving is audited and answers the settings with their counters; reading is not.'''
-    before = _call(billing_controllers.get_settings_controller, db = db)
-    assert before.trade_name == 'Farmacia Demo'
-    saved = _call(billing_controllers.save_settings_controller, db = db,
-                  settings = BillingSettings(trade_name = 'Farmacia Central', sale_series = 'B'))
-    assert isinstance(saved, SettingsResponse)
+    '''Reading is not audited; saving the shop, its invoicing and its branches is.'''
+    shop = _call(shop_controllers.get_shop_controller, db = db)
+    assert isinstance(shop, ShopOut) and shop.trade_name == 'Farmacia Demo'
+    saved = _call(shop_controllers.save_shop_controller, db = db,
+                  shop = ShopIn(trade_name = 'Farmacia Central', sale_series = 'B'))
+    assert (saved.trade_name, saved.sale_series) == ('Farmacia Central', 'B')
 
-    read = _call(billing_controllers.get_settings_controller, db = db)
-    assert (read.trade_name, read.sale_series) == ('Farmacia Central', 'B')
-    assert audited == [('Settings', 'UPSERT')]
+    invoicing = _call(shop_controllers.save_invoice_settings_controller, db = db,
+                      settings = InvoiceSettingsIn(nit = '1234567', buyer_required = True))
+    assert isinstance(invoicing, InvoiceSettingsOut)
+    assert _call(shop_controllers.get_invoice_settings_controller, db = db).buyer_required
+
+    branch = _call(shop_controllers.create_branch_controller, db = db,
+                   branch = BranchIn(sin_code = 1, name = 'Sucursal Norte'))
+    assert isinstance(branch, BranchOut)
+    changed = _call(shop_controllers.update_branch_controller, db = db,
+                    edit = BranchEdit(branch_id = branch.id, phone = '2223344'))
+    assert changed.phone == '2223344'
+    point = _call(shop_controllers.create_point_of_sale_controller, db = db,
+                  point = PointOfSaleNew(branch_id = branch.id, sin_code = 1))
+    assert isinstance(point, PointOfSaleOut)
+    stopped = _call(shop_controllers.update_point_of_sale_controller, db = db,
+                    edit = PointOfSaleEdit(point_id = point.id, is_active = False))
+    assert not stopped.is_active
+    branches = _call(shop_controllers.list_branches_controller, db = db)
+    assert isinstance(branches, BranchesResponse) and branches.total == 2
+
+    assert audited == [('Shop', 'UPSERT'), ('InvoiceSettings', 'UPDATE'),
+                       ('Branch', 'CREATE'), ('Branch', 'UPDATE'),
+                       ('PointOfSale', 'CREATE'), ('PointOfSale', 'UPDATE')]
 
 
 def test_the_dashboard_returns_its_model(db):
@@ -217,7 +250,7 @@ def test_every_route_saves_in_one_transaction_before_answering():
         the request scope would commit after answering.
     '''
     modules = (billing_routes, cash_routes, customers_routes, manual_routes,
-               returns_routes, reversals_routes, siat_routes)
+               returns_routes, reversals_routes, shop_routes, siat_routes)
     sessions = [dependency for module in modules for route in module.router.routes
                 for dependency in _dependencies(route.dependant)
                 if dependency.call in (GET_DB_DEPENDENCY, GET_DB_TRANSACTION)]

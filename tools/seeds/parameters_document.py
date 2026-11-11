@@ -5,7 +5,6 @@
     `<service>_parameters` table and the tests of that service read the same
     rows from here, so there is no second list to drift.
 '''
-import json
 import re
 from dataclasses import dataclass
 from decimal import Decimal
@@ -110,21 +109,6 @@ def _sql_text(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
 
-def _json_value(row: DocumentRow) -> str:
-    '''
-        A row's value as JSON, a NUMBER exactly as the document writes it.
-
-        Args:
-            row (DocumentRow): The row.
-
-        Returns:
-            str: The JSON text.
-    '''
-    if row.kind == 'NUMBER':
-        return row.raw
-    return json.dumps(row.value, ensure_ascii = False)
-
-
 def parameters_sql(
     table_name: str,
     rows: list[DocumentRow]
@@ -144,10 +128,10 @@ def parameters_sql(
     header = (f'-- {table_name}: generated from docs/parametros.md with\n'
               '-- tools/seeds/seed_service_parameters.py --sql. Applied with psql.\n')
     statements = [
-        f'INSERT INTO {table_name} (code, value, description)\n'
-        f'VALUES ({_sql_text(row.code)}, {_sql_text(_json_value(row))}, '
+        f'INSERT INTO {table_name} (code, value_type, value, description)\n'
+        f'VALUES ({_sql_text(row.code)}, {_sql_text(row.kind)}, {_sql_text(row.raw)}, '
         f'{_sql_text(row.description)})\n'
-        'ON CONFLICT (code) DO UPDATE SET value = excluded.value, '
-        'description = excluded.description;'
+        'ON CONFLICT (code) DO UPDATE SET value_type = excluded.value_type, '
+        'value = excluded.value, description = excluded.description;'
         for row in rows]
     return header + '\n'.join(statements) + '\n'

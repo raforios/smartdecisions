@@ -39,8 +39,15 @@ The API **endpoints**, grouped by feature. All of them require `Authorization: B
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
 | `GET` | `/v1/billing/dashboard` | The counter **dashboard**. |
-| `GET` | `/v1/billing/settings` | The shop's **settings**. |
-| `PUT` | `/v1/billing/settings` | Saves the shop's **settings**. |
+| `GET` | `/v1/billing/shop` | The **shop**: its own data and parameters, with the next numbers. |
+| `PUT` | `/v1/billing/shop` | Creates the shop the first time (with its head office, point of sale 0 and invoicing off) or changes it. |
+| `GET` | `/v1/billing/shop/invoicing` | How the shop **invoices**: whether it may, modality, NIT, business name, buyer required, ticket. |
+| `PUT` | `/v1/billing/shop/invoicing` | Changes how the shop invoices. |
+| `GET` | `/v1/billing/branches` | The shop's **branches** with their points of sale. |
+| `POST` | `/v1/billing/branches` | Adds a branch (with its point of sale 0). |
+| `PATCH` | `/v1/billing/branches/{branch_id}` | Changes a branch; its SIN number stays. |
+| `POST` | `/v1/billing/branches/{branch_id}/points-of-sale` | Adds a **point of sale** to a branch. |
+| `PATCH` | `/v1/billing/points-of-sale/{point_id}` | Puts a point of sale in or out of use. |
 
 ### Products and Batches
 

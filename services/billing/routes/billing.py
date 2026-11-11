@@ -24,7 +24,6 @@ from controllers.billing import (
     get_product_controller,
     get_purchase_controller,
     get_sale_controller,
-    get_settings_controller,
     issue_sale_controller,
     list_products_controller,
     list_purchases_controller,
@@ -34,11 +33,9 @@ from controllers.billing import (
     reprice_lot_controller,
     resend_invoice_controller,
     sale_qr_controller,
-    save_settings_controller,
     update_product_controller
 )
 from schemas.billing import (
-    BillingSettings,
     DateWindow,
     LotEdit,
     LotPricePatch,
@@ -55,7 +52,6 @@ from schemas.billing import (
     SaleNoteIn,
     SaleNoteOut,
     SaleNotesResponse,
-    SettingsResponse
 )
 from schemas.billing_reports import BillingDashboard
 from schemas.billing_siat import InvoiceQrOut, SaleCancelIn, SaleCancellation
@@ -171,37 +167,6 @@ async def dashboard_endpoint(
     logger.info(message)
     return await dashboard_controller(
         db = db, owner = owner, window = window,
-        request = request, current_user = current_user
-    )
-
-
-@router.get('/settings', response_model = SettingsResponse)
-async def get_settings_endpoint(
-    request: Request,
-    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
-    owner: str = Depends(get_current_owner),
-    current_user: str = Depends(get_current_user)
-) -> SettingsResponse:
-    ''' Endpoint for the shop's own parameters. '''
-    return await get_settings_controller(
-        db = db, owner = owner,
-        request = request, current_user = current_user
-    )
-
-
-@router.put('/settings', response_model = SettingsResponse)
-async def save_settings_endpoint(
-    request: Request,
-    settings: BillingSettings,
-    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
-    owner: str = Depends(require_roles(*MANAGERS)),
-    current_user: str = Depends(get_current_user)
-) -> SettingsResponse:
-    ''' Endpoint to set the shop up. '''
-    message = f'Shop {owner} saved its settings.'
-    logger.info(message)
-    return await save_settings_controller(
-        db = db, owner = owner, settings = settings,
         request = request, current_user = current_user
     )
 

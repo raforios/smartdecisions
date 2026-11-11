@@ -28,13 +28,15 @@ from core.db_connection import ENGINE, GET_DB_TRANSACTION, Base
 from core.security import require_roles
 from core.environment import load_and_validate_env_vars
 from core.logger_config import custom_logger as logger
-from models.billing_tables import TABLES
+from models.billing import MODEL_TABLES
+from models.billing_tables import TABLES, LegacyBase
 from routes.billing import router as billing_router
 from routes.billing_cash import router as billing_cash_router
 from routes.billing_customers import router as billing_customers_router
 from routes.billing_manual import router as billing_manual_router
 from routes.billing_returns import router as billing_returns_router
 from routes.billing_reversals import router as billing_reversals_router
+from routes.billing_shop import router as billing_shop_router
 from routes.billing_siat import router as billing_siat_router
 
 from schemas.health import TableHealth, TablesHealthResponse, TableState
@@ -75,7 +77,10 @@ async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
                 does not start on half a schema.
     '''
     try:
-        Base.metadata.create_all(bind = ENGINE, tables = TABLES)
+        Base.metadata.create_all(bind = ENGINE, tables = MODEL_TABLES)
+        # The tables the services use until they move to the model (the
+        # migration's steps 2 to 8); they go away with them.
+        LegacyBase.metadata.create_all(bind = ENGINE, tables = TABLES)
     except SQLAlchemyError as error:
         error_msg = f'Database initialization failed on startup: {error}'
         logger.critical(error_msg, exc_info = True)
@@ -217,7 +222,7 @@ def tables_health_endpoint() -> TablesHealthResponse:
         The state of every table this service uses (ADMIN only): the table
         names stay off the public health check (Rafael, 21-oct-2026).
     '''
-    return tables_health(ENGINE, 'billing', TABLES)
+    return tables_health(ENGINE, 'billing', MODEL_TABLES + TABLES)
 
 
 @app.get('/openapi.json', include_in_schema = False)
@@ -271,6 +276,7 @@ app.include_router(billing_customers_router)
 app.include_router(billing_manual_router)
 app.include_router(billing_returns_router)
 app.include_router(billing_reversals_router)
+app.include_router(billing_shop_router)
 app.include_router(billing_siat_router)
 
 
