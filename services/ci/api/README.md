@@ -519,13 +519,40 @@ Una conexión por proceso porque cada ejecución de Lambda en paralelo tiene su 
 
 Las tablas no se crean a mano: el servicio las crea con SQLAlchemy al arrancar, desde sus modelos, como LOCALIZATION y TRADE; las que ya existen no se tocan. Sin Alembic: una columna nueva en una tabla que ya existe se agrega a mano con `ALTER TABLE`.
 
-Lo único que se aplica a mano son los parámetros. El servicio los lee al arrancar: en el primer despliegue crea `<servicio>_parameters` vacía y se detiene avisando qué valores faltan. Entonces se aplica, conectado como el usuario del servicio,
+Lo único que se aplica a mano son los parámetros, con el archivo de INSERT
+de cada servicio ejecutado **directamente sobre la base a través de un túnel
+de Session Manager** (Rafael, 11-nov-2026): sin costo, sin abrir el RDS a
+internet y sin claves SSH. El servicio los lee al arrancar: en el primer
+despliegue crea `<servicio>_parameters` vacía y se detiene avisando qué
+valores faltan; se aplica el archivo y desde el siguiente arranque funciona.
 
-```bash
-psql "host=bearsoft-postgres.cwi4asu25chp.us-east-1.rds.amazonaws.com user=billing dbname=billing sslmode=require"
-```
+Requisitos en la computadora (una sola vez): el plugin de Session Manager
+(`brew install --cask session-manager-plugin`) y el cliente `psql`
+(`brew install libpq`, que lo deja en `/opt/homebrew/opt/libpq/bin`).
 
-el contenido de `models/billing_parameters.sql`, que se genera de `docs/parametros.md` con `python -m tools.seeds.seed_service_parameters billing --sql` (una prueba lo mantiene igual al documento). Se puede volver a aplicar: reescribe los valores del documento.
+1. Abrir el túnel, en una terminal que queda abierta mientras dure:
+
+   ```bash
+   aws ssm start-session --profile deploy_ml --region us-east-1 \
+       --target i-0ccca9cb40756e2f8 \
+       --document-name AWS-StartPortForwardingSessionToRemoteHost \
+       --parameters '{"host":["bearsoft-postgres.cwi4asu25chp.us-east-1.rds.amazonaws.com"],"portNumber":["5432"],"localPortNumber":["15432"]}'
+   ```
+
+   `i-0ccca9cb40756e2f8` es la instancia NAT (`bearsoft-private-nat`).
+
+2. En otra terminal, aplicar el archivo del servicio con su propio usuario
+   (`psql` pide la contraseña, la del `.env` del servicio):
+
+   ```bash
+   psql "host=localhost port=15432 user=billing dbname=billing sslmode=require" \
+       -f services/billing/models/billing_parameters.sql
+   ```
+
+El archivo se genera de `docs/parametros.md` con
+`python -m tools.seeds.seed_service_parameters billing --sql` (una prueba lo
+mantiene igual al documento) y se puede volver a aplicar: reescribe los
+valores del documento. Cada servicio sobre PostgreSQL tiene el suyo.
 
 El Lambda del servicio llega a la base porque su `deploy.config` declara `VPC_ID`, `PRIVATE_SUBNET_IDS` e `INTERNAL_SG_ID` (los imprime `create_private_network.sh`); con esas tres variables `build_and_deploy.sh` lo despliega en la red privada.
 

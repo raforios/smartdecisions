@@ -32,6 +32,7 @@ from models.billing import MODEL_TABLES
 from models.billing_tables import TABLES, LegacyBase
 from routes.billing import router as billing_router
 from routes.billing_cash import router as billing_cash_router
+from routes.billing_catalog import router as billing_catalog_router
 from routes.billing_customers import router as billing_customers_router
 from routes.billing_manual import router as billing_manual_router
 from routes.billing_returns import router as billing_returns_router
@@ -272,6 +273,7 @@ app.add_middleware(
 
 app.include_router(billing_router)
 app.include_router(billing_cash_router)
+app.include_router(billing_catalog_router)
 app.include_router(billing_customers_router)
 app.include_router(billing_manual_router)
 app.include_router(billing_returns_router)

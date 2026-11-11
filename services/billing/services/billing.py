@@ -16,13 +16,12 @@ from core.exceptions import RegisterAlreadyExistsError, RegisterNotFoundError
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt, load_parameters
 from models.billing import Branch, PointOfSale, Shop
+from models.billing_catalog import Product
 from models.billing_records import (
     LOTS_TABLE,
     OWNER_KEY,
-    PRODUCTS_TABLE,
     PRODUCT_SORT_KEY,
     PURCHASE_COUNTER_KEY,
-    ProductItem,
     SALE_COUNTER_KEY,
     SETTINGS_TABLE
 )
@@ -37,6 +36,13 @@ from schemas.billing import (
 )
 from schemas.billing_siat import InvoiceState
 from schemas.billing_shop import InvoiceSettingsIn, ShopIn
+from services.billing_catalog import (
+    category_named,
+    find_product,
+    manufacturer_named,
+    product_record,
+    shop_products
+)
 from services.billing_shop import (
     find_shop,
     save_invoice_settings,
@@ -114,8 +120,9 @@ def products_by_sku(
         Returns:
             dict[str, dict[str, Any]]: {sku: product item}.
     '''
-    return {row[PRODUCT_SORT_KEY]: row
-            for row in read_partition(db, PRODUCTS_TABLE, owner)}
+    shop = find_shop(db, owner)
+    return ({product.sku: product_record(product) for product in shop_products(db, shop)}
+            if shop else {})
 
 
 def date_window(
@@ -347,19 +354,19 @@ def create_product(
         Raises:
             RegisterAlreadyExistsError: The SKU is already in the catalogue.
     '''
-    if _read_product(db, owner, product.sku) is not None:
+    shop = shop_of(db, owner)
+    if find_product(db, shop, product.sku) is not None:
         raise RegisterAlreadyExistsError(detail = BillingError.SKU_ALREADY_EXISTS.value)
 
-    stamp = now_iso()
-    item = ProductItem(
-        owner = owner, created_at = stamp, updated_at = stamp,
-        **product.model_dump(mode = 'json')
-    )
-    write_item(db, PRODUCTS_TABLE, item.__dict__)
+    fields = product.model_dump(mode = 'json', exclude = {'laboratory', 'category'})
+    stored = Product(shop_id = shop.id, **fields,
+                     manufacturer = manufacturer_named(db, shop, product.laboratory),
+                     category = category_named(db, shop, product.category))
+    db.add(stored)
+    db.flush()
     message = f'Product {product.sku} registered for {owner}.'
     logger.info(message)
-    return ProductOut(**{key: value for key, value in item.__dict__.items()
-                         if key != OWNER_KEY})
+    return ProductOut(**product_record(stored))
 
 
 def update_product(
@@ -383,17 +390,23 @@ def update_product(
         Raises:
             RegisterNotFoundError: No such SKU in this pharmacy.
     '''
-    stored = _read_product(db, owner, sku)
+    shop = shop_of(db, owner)
+    stored = find_product(db, shop, sku)
     if stored is None:
         raise RegisterNotFoundError(detail = BillingError.PRODUCT_NOT_FOUND.value)
 
     changes = patch.model_dump(mode = 'json', exclude_none = True)
-    stored.update(changes)
-    stored['updated_at'] = now_iso()
-    write_item(db, PRODUCTS_TABLE, stored)
-    message = f'Product {sku} of {owner} updated: {sorted(changes)}.'
+    if 'laboratory' in changes:
+        stored.manufacturer = manufacturer_named(db, shop, changes.pop('laboratory'))
+    if 'category' in changes:
+        stored.category = category_named(db, shop, changes.pop('category'))
+    for field, value in changes.items():
+        setattr(stored, field, value)
+    stored.updated_at = get_current_time_gmt()
+    db.flush()
+    message = f'Product {sku} of {owner} updated: {sorted(patch.model_dump(exclude_none = True))}.'
     logger.info(message)
-    return ProductOut(**{key: value for key, value in stored.items() if key != OWNER_KEY})
+    return ProductOut(**product_record(stored))
 
 
 def list_products(
@@ -416,7 +429,7 @@ def list_products(
         Returns:
             ProductsResponse: Catalogue with availability.
     '''
-    products = read_partition(db, PRODUCTS_TABLE, owner)
+    products = list(products_by_sku(db, owner).values())
     lots = read_partition(db, LOTS_TABLE, owner)
 
     by_sku: dict[str, list[dict[str, Any]]] = {}
@@ -478,7 +491,9 @@ def _read_product(
         Returns:
             dict[str, Any] | None: The item as stored.
     '''
-    return get_item(db, PRODUCTS_TABLE, owner, sku)
+    shop = find_shop(db, owner)
+    product = find_product(db, shop, sku) if shop else None
+    return product_record(product) if product else None
 
 
 def _product_out(

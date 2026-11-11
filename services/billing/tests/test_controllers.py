@@ -15,10 +15,12 @@ from core.db_connection import GET_DB_DEPENDENCY, GET_DB_TRANSACTION
 from core.exceptions import InvalidInputError, RegisterAlreadyExistsError, RegisterNotFoundError
 from controllers import billing as billing_controllers
 from controllers import billing_cash as controllers
+from controllers import billing_catalog as catalog_controllers
 from controllers import billing_shop as shop_controllers
 from routes import (
     billing as billing_routes,
     billing_cash as cash_routes,
+    billing_catalog as catalog_routes,
     billing_customers as customers_routes,
     billing_manual as manual_routes,
     billing_returns as returns_routes,
@@ -61,6 +63,17 @@ from schemas.billing_cash import (
     TillExpenseRef,
     TillQuery,
     TillRef
+)
+from schemas.billing_catalog import (
+    CategoryEdit,
+    CategoryIn,
+    ProductSupplierNew,
+    ProductSupplierOut,
+    SupplierEdit,
+    SupplierIn,
+    SupplierTypeEdit,
+    SupplierTypeIn,
+    SuppliersResponse
 )
 from schemas.billing_shop import (
     BranchEdit,
@@ -224,6 +237,39 @@ def test_the_shop_endpoints_return_their_models_and_audit_changes(
                        ('PointOfSale', 'CREATE'), ('PointOfSale', 'UPDATE')]
 
 
+def test_the_catalogue_master_endpoints_return_their_models_and_audit_changes(
+    db,
+    audited
+):
+    '''Supplier types, suppliers, categories and who offers a product.'''
+    kind = _call(catalog_controllers.create_supplier_type_controller, db = db,
+                 data = SupplierTypeIn(name = 'Droguería'))
+    _call(catalog_controllers.update_supplier_type_controller, db = db,
+          data = SupplierTypeEdit(supplier_type_id = kind.id, name = 'Distribuidora'))
+    assert _call(catalog_controllers.list_supplier_types_controller, db = db).total == 1
+    supplier = _call(catalog_controllers.create_supplier_controller, db = db,
+                     data = SupplierIn(supplier_type_id = kind.id, name = 'Droguería Demo'))
+    _call(catalog_controllers.update_supplier_controller, db = db,
+          data = SupplierEdit(supplier_id = supplier.id, credit_days = 15))
+    assert isinstance(_call(catalog_controllers.list_suppliers_controller, db = db),
+                      SuppliersResponse)
+    category = _call(catalog_controllers.create_category_controller, db = db,
+                     data = CategoryIn(name = 'Vitaminas'))
+    _call(catalog_controllers.rename_category_controller, db = db,
+          data = CategoryEdit(category_id = category.id, name = 'Suplementos'))
+    assert _call(catalog_controllers.list_categories_controller, db = db).total == 1
+    _register(db)
+    link = _call(catalog_controllers.add_product_supplier_controller, db = db,
+                 data = ProductSupplierNew(sku = 'PARA500', supplier_id = supplier.id))
+    assert isinstance(link, ProductSupplierOut)
+    assert _call(catalog_controllers.list_product_suppliers_controller, db = db,
+                 sku = 'PARA500').total == 1
+    assert audited == [('SupplierType', 'CREATE'), ('SupplierType', 'UPDATE'),
+                       ('Supplier', 'CREATE'), ('Supplier', 'UPDATE'),
+                       ('Category', 'CREATE'), ('Category', 'UPDATE'),
+                       ('ProductSupplier', 'CREATE')]
+
+
 def test_the_dashboard_returns_its_model(db):
     '''Today's sale is on the dashboard of today.'''
     _register(db)
@@ -249,7 +295,7 @@ def test_every_route_saves_in_one_transaction_before_answering():
         A route on the plain session would lose what it writes, and one on
         the request scope would commit after answering.
     '''
-    modules = (billing_routes, cash_routes, customers_routes, manual_routes,
+    modules = (billing_routes, cash_routes, catalog_routes, customers_routes, manual_routes,
                returns_routes, reversals_routes, shop_routes, siat_routes)
     sessions = [dependency for module in modules for route in module.router.routes
                 for dependency in _dependencies(route.dependant)

@@ -48,6 +48,17 @@ The API **endpoints**, grouped by feature. All of them require `Authorization: B
 | `PATCH` | `/v1/billing/branches/{branch_id}` | Changes a branch; its SIN number stays. |
 | `POST` | `/v1/billing/branches/{branch_id}/points-of-sale` | Adds a **point of sale** to a branch. |
 | `PATCH` | `/v1/billing/points-of-sale/{point_id}` | Puts a point of sale in or out of use. |
+| `GET` | `/v1/billing/supplier-types` | The shop's **supplier types** (laboratory, drugstore, distributor…). |
+| `POST` | `/v1/billing/supplier-types` | Adds a supplier type; `is_manufacturer` marks the ones that make products. |
+| `PATCH` | `/v1/billing/supplier-types/{supplier_type_id}` | Changes a supplier type. |
+| `GET` | `/v1/billing/suppliers` | The shop's **suppliers**: one table for laboratories and the ones it buys from. |
+| `POST` | `/v1/billing/suppliers` | Adds a supplier (type, NIT, contact, credit days). |
+| `PATCH` | `/v1/billing/suppliers/{supplier_id}` | Changes a supplier. |
+| `GET` | `/v1/billing/categories` | The catalogue's **categories**. |
+| `POST` | `/v1/billing/categories` | Adds a category. |
+| `PATCH` | `/v1/billing/categories/{category_id}` | Renames a category. |
+| `GET` | `/v1/billing/products/{sku}/suppliers` | Who offers a product. |
+| `POST` | `/v1/billing/products/{sku}/suppliers` | Records that a supplier offers a product, with its code for it. |
 
 ### Products and Batches
 

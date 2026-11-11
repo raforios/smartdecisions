@@ -118,6 +118,9 @@ INSERT INTO billing_parameters (code, value_type, value, description)
 VALUES ('BILLING_MAIL_SENDER_NAME', 'TEXT', 'SmartBilling - BearSoft', 'Nombre con el que sale el correo al comprador')
 ON CONFLICT (code) DO UPDATE SET value_type = excluded.value_type, value = excluded.value, description = excluded.description;
 INSERT INTO billing_parameters (code, value_type, value, description)
+VALUES ('BILLING_MANUFACTURER_TYPE_NAME', 'TEXT', 'Laboratorio', 'Tipo de proveedor que se crea la primera vez que un producto nombra a su fabricante')
+ON CONFLICT (code) DO UPDATE SET value_type = excluded.value_type, value = excluded.value, description = excluded.description;
+INSERT INTO billing_parameters (code, value_type, value, description)
 VALUES ('BILLING_MAIL_INVOICE_SUBJECT', 'TEXT', 'Factura N° %s de %s', 'Asunto del correo con la factura; %s son el número y el comercio')
 ON CONFLICT (code) DO UPDATE SET value_type = excluded.value_type, value = excluded.value, description = excluded.description;
 INSERT INTO billing_parameters (code, value_type, value, description)
