@@ -25,12 +25,9 @@ from core.utils import get_current_time_gmt
 from models.billing_records import (
     CASH_MOVEMENT_SORT_KEY,
     CASH_MOVEMENTS_TABLE,
-    CASH_SESSION_SORT_KEY,
-    CASH_SESSIONS_TABLE,
     SALE_SORT_KEY,
     SALES_TABLE,
     CashMovementItem,
-    CashSessionItem,
     movement_key
 )
 from schemas.billing import BillingError, PaymentMethod, SaleStatus
@@ -51,14 +48,20 @@ from schemas.billing_cash import (
 )
 from services.billing import (
     MONEY_DECIMALS,
-    date_window,
     get_settings,
     new_id,
     read_partition,
     SortBounds,
     write_item
 )
-from services.billing_store import get_item
+from services.billing_cash_sessions import (
+    close,
+    find_session,
+    new_session,
+    open_sessions,
+    session_record,
+    sessions_between
+)
 from services.billing_payments import method_totals
 
 
@@ -134,7 +137,8 @@ def _read_session(
         Returns:
             dict[str, Any] | None: The stored till.
     '''
-    return get_item(db, CASH_SESSIONS_TABLE, owner, session_id)
+    row = find_session(db, owner, session_id)
+    return session_record(row) if row else None
 
 
 def _visible_session(
@@ -210,8 +214,7 @@ def _open_sessions(
         Returns:
             list[dict[str, Any]]: Open tills, oldest first.
     '''
-    return [row for row in read_partition(db, CASH_SESSIONS_TABLE, owner)
-            if row['status'] == CashSessionStatus.OPEN.value]
+    return open_sessions(db, owner)
 
 
 def _is_expired(stored: dict[str, Any]) -> bool:
@@ -303,15 +306,16 @@ def _summary(
     cash_in = sum(row.total for row in income
                   if row.payment_method is PaymentMethod.CASH)
     expenses_total = _money(sum(row['amount'] for row in active))
-    expected = stored.get('expected_cash')
-    if stored['status'] == CashSessionStatus.OPEN.value or expected is None:
-        expected = _money(stored['opening_cash'] + cash_in - expenses_total)
+    # Neither stored: what the till should hold comes from what points to it.
+    expected = _money(stored['opening_cash'] + cash_in - expenses_total)
+    counted = stored.get('counted_cash')
 
     return CashSessionOut(
         **{key: stored.get(key) for key in (
             'session_id', 'user_email', 'status', 'business_day', 'opened_at',
-            'opening_cash', 'closed_at', 'closed_by', 'counted_cash', 'difference', 'note'
+            'opening_cash', 'closed_at', 'closed_by', 'counted_cash', 'note'
         )},
+        difference = _money(counted - expected) if counted is not None else None,
         expired = _is_expired(stored),
         income = income,
         income_total = _money(sum(row.total for row in income)),
@@ -354,17 +358,10 @@ def open_session(
             raise InvalidInputError(detail = BillingError.CASH_SESSION_EXPIRED.value)
         raise RegisterAlreadyExistsError(detail = BillingError.CASH_SESSION_ALREADY_OPEN.value)
 
-    stamp = _stamp()
-    item = CashSessionItem(
-        owner = owner, session_id = f'{stamp}#{new_id()}', user_email = user_email,
-        status = CashSessionStatus.OPEN.value, business_day = stamp[:10],
-        opened_at = stamp, opening_cash = _money(opening.opening_cash)
-    )
-    write_item(db, CASH_SESSIONS_TABLE, item.__dict__)
-
-    message = f'Till opened by {user_email} for {owner} with {item.opening_cash}.'
+    stored = new_session(db, owner, user_email, _money(opening.opening_cash))
+    message = f'Till opened by {user_email} for {owner} with {stored["opening_cash"]}.'
     logger.info(message)
-    return _summary(db, owner, item.__dict__)
+    return _summary(db, owner, stored)
 
 
 def current_session(
@@ -693,13 +690,9 @@ def close_session(
         raise InvalidInputError(detail = BillingError.CLOSING_NOTE_REQUIRED.value)
 
     expected = _summary(db, owner, stored).expected_cash
-    stored.update(
-        status = CashSessionStatus.CLOSED.value, closed_at = _stamp(),
-        closed_by = viewer.email, counted_cash = _money(closing.counted_cash),
-        expected_cash = expected, difference = _money(closing.counted_cash - expected),
-        note = note
-    )
-    write_item(db, CASH_SESSIONS_TABLE, stored)
+    stored = close(db, find_session(db, owner, session_id), {
+        'closed_at': _stamp(), 'closed_by': viewer.email,
+        'counted_cash': _money(closing.counted_cash), 'note': note})
 
     message = (f'Till {session_id} of {stored["user_email"]} closed by {viewer.email}: '
                f'expected {expected}, counted {stored["counted_cash"]}.')
@@ -727,12 +720,9 @@ def list_sessions(
             CashSessionsResponse: The tills with their counts.
     '''
     till_filter = till_filter or TillFilter()
-    stored = read_partition(
-        db, CASH_SESSIONS_TABLE, owner,
-        SortBounds(CASH_SESSION_SORT_KEY,
-                   between = date_window(till_filter.date_from, till_filter.date_to)),
-        descending = True
-    )
+    days = [date.fromisoformat(day) if day else None
+            for day in (till_filter.date_from, till_filter.date_to)]
+    stored = sessions_between(db, owner, *days)
     user = viewer.email if not viewer.is_manager else till_filter.user_email
     return CashSessionsResponse(items = [
         _summary(db, owner, row) for row in stored

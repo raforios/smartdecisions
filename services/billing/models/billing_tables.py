@@ -15,9 +15,7 @@
     | billing_sales          | owner, sale_id                    |
     | billing_purchases      | owner, purchase_id                |
     | billing_settings       | owner, setting_key                |
-    | billing_cash_sessions  | owner, session_id                 |
     | billing_cash_movements | owner, session_id, movement_id    |
-    | billing_customers      | owner, document                   |
 
     The names carry the service's prefix and live here, not in the .env:
     the model is the one place that names a table.
@@ -124,25 +122,6 @@ class SettingRow(LegacyBase):  # pylint: disable=too-few-public-methods
     value: Mapped[dict[str, Any]] = mapped_column(_document(), default = dict)
 
 
-class CashSessionRow(LegacyBase):  # pylint: disable=too-few-public-methods
-    '''A till: one user's shift, for one day.'''
-    __tablename__ = 'billing_legacy_cash_sessions'
-    __table_args__ = (Index('ix_cash_sessions_owner_day', 'owner', 'business_day'),)
-    owner: Mapped[str] = mapped_column(String(OWNER_LENGTH), primary_key = True)
-    session_id: Mapped[str] = mapped_column(String(60), primary_key = True)
-    user_email: Mapped[str] = mapped_column(String(OWNER_LENGTH))
-    status: Mapped[str] = mapped_column(String(20))
-    business_day: Mapped[date] = mapped_column(Date)
-    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone = True))
-    opening_cash: Mapped[float] = mapped_column(_money())
-    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone = True))
-    closed_by: Mapped[str | None] = mapped_column(String(OWNER_LENGTH))
-    counted_cash: Mapped[float | None] = mapped_column(_money())
-    expected_cash: Mapped[float | None] = mapped_column(_money())
-    difference: Mapped[float | None] = mapped_column(_money())
-    note: Mapped[str | None] = mapped_column(Text)
-
-
 class CashMovementRow(LegacyBase):  # pylint: disable=too-few-public-methods
     '''Cash that left a till; never deleted, only cancelled.'''
     __tablename__ = 'billing_legacy_cash_movements'
@@ -160,24 +139,8 @@ class CashMovementRow(LegacyBase):  # pylint: disable=too-few-public-methods
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone = True))
 
 
-class CustomerRow(LegacyBase):  # pylint: disable=too-few-public-methods
-    '''A buyer the shop invoiced, by its NIT or CI.'''
-    __tablename__ = 'billing_legacy_customers'
-    owner: Mapped[str] = mapped_column(String(OWNER_LENGTH), primary_key = True)
-    document: Mapped[str] = mapped_column(String(40), primary_key = True)
-    name: Mapped[str | None] = mapped_column(String(200))
-    document_type: Mapped[int | None] = mapped_column(Integer)
-    email: Mapped[str | None] = mapped_column(String(200))
-    created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone = True))
-    created_by: Mapped[str | None] = mapped_column(String(OWNER_LENGTH))
-    last_invoiced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone = True))
-    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone = True))
-    updated_by: Mapped[str | None] = mapped_column(String(OWNER_LENGTH))
-
-
 # BILLING's tables, created by SQLAlchemy when the service starts. The
 # metadata is shared with anything else built on Base, so the list is explicit.
 TABLES = [row.__table__ for row in (
-    SaleRow, PurchaseRow, SettingRow, CashSessionRow,
-    CashMovementRow, CustomerRow
+    SaleRow, PurchaseRow, SettingRow, CashMovementRow
 )]

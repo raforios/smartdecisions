@@ -1,22 +1,26 @@
 '''
     The shop's customers.
 
-    Every invoice remembers its buyer. The customer is created only if it did
-    not exist, and then its row is locked while the empty fields are filled:
-    two tills invoicing the same NIT at the same second cannot overwrite each
-    other, and neither can overwrite a correction made from the customers
-    screen.
+    Every sale with a buyer remembers it, by its NIT or CI. The customer is
+    created only if it did not exist, and then its row is locked while the
+    empty fields are filled: two tills selling to the same NIT at the same
+    second cannot overwrite each other, and neither can overwrite a correction
+    made from the customers screen (`.claude/rules/datos.md`).
 '''
-from typing import Any
+from datetime import datetime
 
+from sqlalchemy import select
+from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session
 
 from core.exceptions import RegisterNotFoundError
 from core.logger_config import custom_logger as logger
-from models.billing_records import CUSTOMERS_TABLE, OWNER_KEY
+from core.utils import get_current_time_gmt
+from models.billing import Shop
+from models.billing_sales import Customer
 from schemas.billing import BillingError, Buyer
 from schemas.billing_customers import CustomerEdit, CustomerOut, CustomersResponse
-from services.billing import ensure_item, get_item, now_iso, read_partition, write_item
+from services.billing_shop import shop_of
 
 # What a buyer carries that the customer keeps.
 REMEMBERED_FIELDS = ('name', 'document_type', 'email')
@@ -34,19 +38,25 @@ def remember_customer(
         Args:
             db (Session): The database session.
             owner (str): The shop.
-            buyer (Buyer): The buyer of an invoice, with its document.
-            invoiced_by (str): Who issued the invoice.
+            buyer (Buyer): The buyer of a sale, with its document.
+            invoiced_by (str): Who sold.
     '''
+    shop = shop_of(db, owner)
     document = buyer.document.strip()
-    stamp = now_iso()
-    ensure_item(db, CUSTOMERS_TABLE, {OWNER_KEY: owner, 'document': document,
-                                      'created_at': stamp, 'created_by': invoiced_by})
-    stored = get_item(db, CUSTOMERS_TABLE, owner, document, lock = True)
+    stamp = get_current_time_gmt()
+    dialect = postgresql if db.get_bind().dialect.name == 'postgresql' else sqlite
+    db.execute(dialect.insert(Customer).values(
+        shop_id = shop.id, document = document, created_at = stamp, created_by = invoiced_by
+    ).on_conflict_do_nothing())
+    stored = db.execute(select(Customer).where(
+        Customer.shop_id == shop.id, Customer.document == document).with_for_update()
+        ).scalar_one()
     for field in REMEMBERED_FIELDS:
         value = getattr(buyer, field)
-        if value not in (None, '') and stored.get(field) in (None, ''):
-            stored[field] = value
-    write_item(db, CUSTOMERS_TABLE, {**stored, 'last_invoiced_at': stamp})
+        if value not in (None, '') and getattr(stored, field) in (None, ''):
+            setattr(stored, field, value)
+    stored.last_invoiced_at = stamp
+    db.flush()
 
     message = f'Customer {buyer.document} remembered for {owner}.'
     logger.info(message)
@@ -69,12 +79,9 @@ def get_customer(
             CustomerOut: The customer.
 
         Raises:
-            RegisterNotFoundError: The shop never invoiced that document.
+            RegisterNotFoundError: The shop never sold to that document.
     '''
-    stored = get_item(db, CUSTOMERS_TABLE, owner, document.strip())
-    if not stored:
-        raise RegisterNotFoundError(detail = BillingError.CUSTOMER_NOT_FOUND.value)
-    return _customer_out(stored)
+    return _customer_out(_customer_of(db, shop_of(db, owner), document))
 
 
 def list_customers(
@@ -91,8 +98,10 @@ def list_customers(
         Returns:
             CustomersResponse: The customers.
     '''
-    items = [_customer_out(row) for row in read_partition(db,
-                                                          CUSTOMERS_TABLE, owner)]
+    shop = shop_of(db, owner)
+    rows = db.execute(select(Customer).where(Customer.shop_id == shop.id)
+                      .order_by(Customer.document)).scalars()
+    items = [_customer_out(row) for row in rows]
     return CustomersResponse(items = items, total = len(items))
 
 
@@ -103,7 +112,7 @@ def update_customer(
     updated_by: str
 ) -> CustomerOut:
     '''
-        Corrects a customer: the explicit overwrite an invoice never does.
+        Corrects a customer: the explicit overwrite a sale never does.
 
         Args:
             db (Session): The database session.
@@ -115,27 +124,69 @@ def update_customer(
             CustomerOut: The customer as it now stands.
 
         Raises:
-            RegisterNotFoundError: The shop never invoiced that document.
+            RegisterNotFoundError: The shop never sold to that document.
     '''
-    stored = get_customer(db, owner, edit.document)
-    changes = edit.model_dump(include = set(REMEMBERED_FIELDS), exclude_unset = True)
-    corrected = stored.model_copy(update = {**changes, 'updated_at': now_iso(),
-                                            'updated_by': updated_by})
-    write_item(db, CUSTOMERS_TABLE, {OWNER_KEY: owner, **corrected.model_dump()})
+    stored = _customer_of(db, shop_of(db, owner), edit.document)
+    for field, value in edit.model_dump(include = set(REMEMBERED_FIELDS),
+                                        exclude_unset = True).items():
+        setattr(stored, field, value)
+    stored.updated_at, stored.updated_by = get_current_time_gmt(), updated_by
+    db.flush()
 
     message = f'Customer {edit.document} corrected by {updated_by} for {owner}.'
     logger.info(message)
-    return corrected
+    return _customer_out(stored)
 
 
-def _customer_out(stored: dict[str, Any]) -> CustomerOut:
+def _customer_of(
+    db: Session,
+    shop: Shop,
+    document: str
+) -> Customer:
     '''
-        A stored customer as the API returns it.
+        One customer of the shop, or CUSTOMER_NOT_FOUND.
 
         Args:
-            stored (dict[str, Any]): The item.
+            db (Session): The database session.
+            shop (Shop): The shop.
+            document (str): Its NIT or CI.
+
+        Returns:
+            Customer: The customer.
+    '''
+    stored = db.execute(select(Customer).where(
+        Customer.shop_id == shop.id, Customer.document == document.strip())
+        ).scalar_one_or_none()
+    if stored is None:
+        raise RegisterNotFoundError(detail = BillingError.CUSTOMER_NOT_FOUND.value)
+    return stored
+
+
+def _iso(stamp: datetime | None) -> str | None:
+    '''
+        A time as the API returns it.
+
+        Args:
+            stamp (datetime | None): The time.
+
+        Returns:
+            str | None: ISO, to the second.
+    '''
+    return stamp.isoformat(timespec = 'seconds') if stamp else None
+
+
+def _customer_out(stored: Customer) -> CustomerOut:
+    '''
+        A customer as the API returns it.
+
+        Args:
+            stored (Customer): The customer.
 
         Returns:
             CustomerOut: The customer.
     '''
-    return CustomerOut(**{key: value for key, value in stored.items() if key != OWNER_KEY})
+    return CustomerOut(document = stored.document, document_type = stored.document_type,
+                       name = stored.name, email = stored.email,
+                       created_at = _iso(stored.created_at), created_by = stored.created_by,
+                       last_invoiced_at = _iso(stored.last_invoiced_at),
+                       updated_at = _iso(stored.updated_at), updated_by = stored.updated_by)

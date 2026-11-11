@@ -16,8 +16,6 @@ from typing import Any
 
 from models.billing_tables import (
     CashMovementRow,
-    CashSessionRow,
-    CustomerRow,
     PurchaseRow,
     SaleRow,
     SettingRow
@@ -27,15 +25,12 @@ from models.billing_tables import (
 SALES_TABLE = SaleRow.__tablename__
 PURCHASES_TABLE = PurchaseRow.__tablename__
 SETTINGS_TABLE = SettingRow.__tablename__
-CASH_SESSIONS_TABLE = CashSessionRow.__tablename__
 CASH_MOVEMENTS_TABLE = CashMovementRow.__tablename__
-CUSTOMERS_TABLE = CustomerRow.__tablename__
 
 OWNER_KEY = 'owner'
 SALE_SORT_KEY = 'sale_id'
 PURCHASE_SORT_KEY = 'purchase_id'
 SETTING_SORT_KEY = 'setting_key'
-CASH_SESSION_SORT_KEY = 'session_id'
 CASH_MOVEMENT_SORT_KEY = 'movement_key'
 CUSTOMER_SORT_KEY = 'document'
 
@@ -139,27 +134,6 @@ def movement_key(
             str: "session_id#movement_id", so a whole shift is one begins_with.
     '''
     return f'{session_id}#{movement_id}'
-
-
-@dataclass
-class CashSessionItem:
-    '''
-        A till: one user's shift, for one day. The identifier starts with the
-        opening time, so the tills of a day are a bounded Query.
-    '''
-    owner: str
-    session_id: str
-    user_email: str
-    status: str
-    business_day: str
-    opened_at: str
-    opening_cash: float
-    closed_at: str | None = None
-    closed_by: str | None = None
-    counted_cash: float | None = None
-    expected_cash: float | None = None
-    difference: float | None = None
-    note: str | None = None
 
 
 @dataclass

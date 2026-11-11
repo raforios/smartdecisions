@@ -8,7 +8,6 @@ import pytest
 from core.db_connection import ENGINE, GET_DB_DEPENDENCY, Base
 from models.billing_records import (
     CASH_MOVEMENTS_TABLE,
-    CUSTOMERS_TABLE,
     SALES_TABLE,
     SETTINGS_TABLE
 )
@@ -110,6 +109,6 @@ def test_a_counter_hands_out_each_number_once(db):
 
 def test_ensure_creates_once_and_keeps_what_exists(db):
     '''A second creation does not overwrite the first.'''
-    store.ensure_item(db, CUSTOMERS_TABLE, {'owner': SHOP, 'document': '123', 'name': 'Ana'})
-    store.ensure_item(db, CUSTOMERS_TABLE, {'owner': SHOP, 'document': '123', 'name': 'Otra'})
-    assert store.get_item(db, CUSTOMERS_TABLE, SHOP, '123')['name'] == 'Ana'
+    store.ensure_item(db, CASH_MOVEMENTS_TABLE, _movement('M1'))
+    store.ensure_item(db, CASH_MOVEMENTS_TABLE, _movement('M1', amount = 99))
+    assert store.get_item(db, CASH_MOVEMENTS_TABLE, SHOP, 'S1#M1')['amount'] == 10

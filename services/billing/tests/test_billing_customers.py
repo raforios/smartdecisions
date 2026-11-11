@@ -16,7 +16,8 @@ from core.exceptions import RegisterNotFoundError
 from controllers import billing_customers as controllers
 from schemas.billing import BillingError, Buyer
 from schemas.billing_customers import CustomerEdit, CustomerOut, CustomersResponse
-from services import billing_customers
+from schemas.billing_shop import ShopIn
+from services import billing_customers, billing_shop
 from tests.test_billing import CASHIER, OTHER_OWNER, OWNER, _database # pylint: disable=unused-import
 
 MANAGER = 'gerente@farmacia.bo'
@@ -85,6 +86,7 @@ def test_one_shop_never_reads_anothers_customers(db):
         Another shop's customer answers exactly like one that does not exist.
     '''
     billing_customers.remember_customer(db, OWNER, Buyer(document = '4567890'), CASHIER)
+    billing_shop.save_shop(db, OTHER_OWNER, ShopIn(trade_name = 'Otra'), OTHER_OWNER)
 
     with pytest.raises(RegisterNotFoundError) as missing:
         billing_customers.get_customer(db, OTHER_OWNER, '4567890')
