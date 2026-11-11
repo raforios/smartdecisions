@@ -59,6 +59,12 @@ from services.billing import (
     read_partition,
     write_item
 )
+from services.billing_contingency_records import (
+    contingencies_due,
+    end_contingency,
+    open_contingency,
+    save_contingency
+)
 from services.billing_store import scan_prefix
 from services.billing_siat import siat_stamp
 from services.billing_siat_client import Emitter, InvoiceCancellation
@@ -67,7 +73,6 @@ from services.billing_siat_codes import current_codes, emitter_for, get_catalog,
 PARAMETERS = load_parameters({'BILLING_OFFLINE_RETRY_MINUTES': int})
 RETRY_MINUTES = PARAMETERS['BILLING_OFFLINE_RETRY_MINUTES']
 
-CONTINGENCY_PREFIX = 'siat#contingency#'
 PACKAGE_PREFIX = 'siat#package#'
 
 # What the SIN answers about a package or an invoice.
@@ -78,19 +83,6 @@ STATE_VALID = '908'
 # The reason an online sending the SIN did register is cancelled with: its
 # offline twin, with another CUF, is the invoice the buyer holds.
 DUPLICATE_REASON = 1
-
-
-def contingency_key(emitter: Emitter) -> str:
-    '''
-        Where the contingency of one branch and point of sale is stored.
-
-        Args:
-            emitter (Emitter): Who is issuing.
-
-        Returns:
-            str: The setting key.
-    '''
-    return f'{CONTINGENCY_PREFIX}{emitter.branch}#{emitter.point_of_sale or 0}'
 
 
 def active_contingency(
@@ -109,7 +101,7 @@ def active_contingency(
         Returns:
             dict[str, Any] | None: The stored record.
     '''
-    return get_item(db, SETTINGS_TABLE, owner, contingency_key(emitter))
+    return open_contingency(db, owner, emitter)
 
 
 def enter_contingency(
@@ -138,18 +130,18 @@ def enter_contingency(
     emitter = emitter_for(db, owner)
     record = active_contingency(db, owner, emitter)
     if record is None:
-        record = {OWNER_KEY: owner, SETTING_SORT_KEY: contingency_key(emitter),
+        record = {'owner': owner,
                   'event': int(event), 'started_at': siat_stamp(get_current_time_gmt()),
                   'last_check_at': siat_stamp(get_current_time_gmt()),
                   'uncertain_cufs': [],
                   **codes.model_dump(include = {'cuis', 'cuis_valid_until', 'cufd',
                                                 'control_code', 'address', 'cufd_valid_until'})}
-        error_msg = f'{owner} enters contingency ({event.name}) at {record[SETTING_SORT_KEY]}.'
+        error_msg = (f'{owner} enters contingency ({event.name}) at branch {emitter.branch}, '
+                     f'point of sale {emitter.point_of_sale or 0}.')
         logger.warning(error_msg)
     if uncertain_cuf and uncertain_cuf not in record['uncertain_cufs']:
         record['uncertain_cufs'].append(uncertain_cuf)
-    write_item(db, SETTINGS_TABLE, record)
-    return record
+    return save_contingency(db, owner, emitter, record)
 
 
 def start_contingency(
@@ -236,13 +228,14 @@ def recover(
 
     record['last_check_at'] = siat_stamp(get_current_time_gmt())
     if not packages.verify_communication():
-        write_item(db, SETTINGS_TABLE, record)
+        save_contingency(db, owner, emitter, record)
         message = f'{owner} stays offline: the SIN does not answer.'
         logger.info(message)
         return RecoveryOut(recovered = False)
 
     codes = register_event_once(db, owner, record,
                                 siat_stamp(get_current_time_gmt()))
+    save_contingency(db, owner, emitter, record)
 
     uncertain_cancelled = _settle_uncertain(emitter, codes, record)
     sales = _offline_sales(db, owner, record)
@@ -252,7 +245,7 @@ def recover(
         for start in range(0, len(sales), packages.MAX_PACKAGE_INVOICES)
     ]
 
-    delete_item(db, SETTINGS_TABLE, owner, record[SETTING_SORT_KEY])
+    end_contingency(db, record)
     message = (f'{owner} left contingency: event {record["event_reception_code"]}, '
                f'{len(sales)} invoice(s) in {len(receipts)} package(s).')
     logger.info(message)
@@ -271,8 +264,9 @@ def register_event_once(
     '''
         The first steps of every sending, in the SIN's order: a new CUFD,
         then the event with the CUFD the invoices were issued with. The
-        event's reception code is stored as soon as the SIN gives it, so a
-        sending cut halfway does not register the same event twice.
+        event's reception code goes into the record, and the caller stores
+        it at once, so a sending cut halfway does not register the same event
+        twice.
 
         Args:
             db (Session): The database session.
@@ -299,7 +293,6 @@ def register_event_once(
         )
         record['event_reception_code'] = packages.register_event(
             emitter_for(db, owner), event)
-        write_item(db, SETTINGS_TABLE, record)
     return codes
 
 
@@ -317,22 +310,23 @@ def run_scheduled(db: Session) -> list[str]:
         Returns:
             list[str]: One line per shop touched, for the invocation's result.
     '''
-    rows = _scan_prefix(db, 'siat#')
-    due = siat_stamp(get_current_time_gmt() - timedelta(minutes = RETRY_MINUTES))
+    due = get_current_time_gmt() - timedelta(minutes = RETRY_MINUTES)
+    work = ([(record['owner'], 'contingency', record) for record in contingencies_due(db, due)]
+            + [(row[OWNER_KEY], row[SETTING_SORT_KEY], row)
+               for row in _scan_prefix(db, PACKAGE_PREFIX)])
     done: list[str] = []
-    for row in rows:
-        key = row[SETTING_SORT_KEY]
+    for owner, key, row in work:
         try:
-            if key.startswith(CONTINGENCY_PREFIX) and row.get('last_check_at', '') <= due:
-                outcome = recover(db, row[OWNER_KEY])
-                done.append(f'{row[OWNER_KEY]} {key}: recovered={outcome.recovered}')
-            elif key.startswith(PACKAGE_PREFIX):
+            if key == 'contingency':
+                outcome = recover(db, owner)
+                done.append(f'{owner} {key}: recovered={outcome.recovered}')
+            else:
                 settle_package(db, row)
-                done.append(f'{row[OWNER_KEY]} {key}: validated')
+                done.append(f'{owner} {key}: validated')
         except (HTTPException, BotoCoreError, ClientError) as error:
             # One shop's failure must not leave the others offline: it is
             # logged with its cause and tried again on the next run.
-            error_msg = f'Scheduled contingency run failed for {row[OWNER_KEY]} {key}: {error}'
+            error_msg = f'Scheduled contingency run failed for {owner} {key}: {error}'
             logger.error(error_msg)
     return done
 

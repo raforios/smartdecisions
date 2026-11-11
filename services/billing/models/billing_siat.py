@@ -66,6 +66,9 @@ class Contingency(Base):  # pylint: disable=too-few-public-methods
     started_at = Column(DateTime(timezone = True), nullable = False)
     last_check_at = Column(DateTime(timezone = True), nullable = False)
     ended_at = Column(DateTime(timezone = True), nullable = True)
+    # Kept as soon as the SIN gives it: a sending cut halfway must not
+    # register the same event twice.
+    event_reception_code = Column(Integer, nullable = True)
     created_at = created_stamp()
 
     cufd = relationship('Cufd')

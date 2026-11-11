@@ -258,6 +258,7 @@ def send_manual_contingency(
 
     emitter = emitter_for(db, owner)
     codes = register_event_once(db, owner, record, record['ended_at'])
+    write_item(db, SETTINGS_TABLE, record)
 
     sales = _sales_by_number(db, owner, record['sale_ids'])
     receipts = [send_batch(db, owner, (emitter, codes, record),
