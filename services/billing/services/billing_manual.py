@@ -36,7 +36,7 @@ from core.exceptions import (
 )
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt
-from models.billing_records import OWNER_KEY, SALES_TABLE, SETTINGS_TABLE, SETTING_SORT_KEY
+from models.billing_records import SALES_TABLE
 from models.billing_siat import Cafc
 from schemas.billing import SaleLineIn, SaleNoteIn, SaleNoteOut
 from schemas.billing_manual import (
@@ -52,16 +52,16 @@ from schemas.billing_manual import (
 )
 from schemas.billing_siat import RecoveryOut, SiatCodesOut
 from services import billing_siat_packages as packages
-from services.billing import document_id, get_settings, now_iso, write_item
-from services.billing_store import SortBounds, get_item, read_partition
+from services.billing import get_settings, now_iso
+from services.billing_store import get_item, read_partition
 from services.billing_contingency import register_event_once, send_batch
+from services.billing_contingency_records import find_manual, manual_contingencies, save_manual
 from services.billing_invoicing import CONTINGENCY_CODES, ManualIssue
 from services.billing_sales import PaperSale, issue_sale
 from services.billing_siat import siat_stamp
 from services.billing_shop import shop_of
 from services.billing_siat_codes import codes_at, emitter_for
 
-MANUAL_PREFIX = 'siat#manual#'
 
 
 def register_cafc(
@@ -141,14 +141,13 @@ def open_manual_contingency(
     if codes is None:
         raise InvalidInputError(detail = ManualError.CUFD_NOT_KEPT.value)
     record = {
-        OWNER_KEY: owner, SETTING_SORT_KEY: f'{MANUAL_PREFIX}{document_id()}',
         'cafc': contingency.cafc, 'event': int(contingency.event),
         'started_at': siat_stamp(started), 'ended_at': siat_stamp(_local(contingency.ended_at)),
         'status': ManualContingencyStatus.OPEN.value, 'sale_ids': [],
         'created_by': created_by, 'created_at': now_iso(),
         **codes.model_dump(include = set(CONTINGENCY_CODES))
     }
-    write_item(db, SETTINGS_TABLE, record)
+    record = save_manual(db, owner, record)
     message = f'{owner}: {created_by} opened a manual contingency with CAFC {contingency.cafc}.'
     logger.info(message)
     return _contingency_out(record)
@@ -168,8 +167,8 @@ def list_manual_contingencies(
         Returns:
             ManualContingenciesResponse: Every one, open or sent.
     '''
-    rows = _settings_with_prefix(db, owner, MANUAL_PREFIX)
-    return ManualContingenciesResponse(items = [_contingency_out(row) for row in reversed(rows)])
+    return ManualContingenciesResponse(items = [_contingency_out(row)
+                                                for row in manual_contingencies(db, owner)])
 
 
 def transcribe_invoice(
@@ -224,7 +223,7 @@ def transcribe_invoice(
         prices = {line.sku: line.unit_price for line in paper.lines}
     ))
     record['sale_ids'].append(sale.sale_id)
-    write_item(db, SETTINGS_TABLE, record)
+    save_manual(db, owner, record)
     return sale
 
 
@@ -260,14 +259,14 @@ def send_manual_contingency(
 
     emitter = emitter_for(db, owner)
     codes = register_event_once(db, owner, record, record['ended_at'])
-    write_item(db, SETTINGS_TABLE, record)
+    save_manual(db, owner, record)
 
     sales = _sales_by_number(db, owner, record['sale_ids'])
     receipts = [send_batch(db, owner, (emitter, codes, record),
                            sales[start:start + packages.MAX_PACKAGE_INVOICES])
                 for start in range(0, len(sales), packages.MAX_PACKAGE_INVOICES)]
     record['status'] = ManualContingencyStatus.SENT.value
-    write_item(db, SETTINGS_TABLE, record)
+    save_manual(db, owner, record)
 
     message = (f'{owner} sent manual contingency {contingency_id}: event '
                f'{record["event_reception_code"]}, {len(sales)} invoice(s).')
@@ -294,7 +293,7 @@ def _open_contingency(
             RegisterNotFoundError: No such contingency in this shop.
             InvalidInputError: It was sent already.
     '''
-    record = get_item(db, SETTINGS_TABLE, owner, f'{MANUAL_PREFIX}{contingency_id}')
+    record = find_manual(db, owner, contingency_id)
     if not record:
         raise RegisterNotFoundError(detail = ManualError.MANUAL_CONTINGENCY_NOT_FOUND.value)
     if record['status'] != ManualContingencyStatus.OPEN.value:
@@ -348,23 +347,6 @@ def _cafc_record(
             'used_numbers': used, 'registered_at': row.created_at.isoformat(timespec = 'seconds')}
 
 
-def _settings_with_prefix(
-    db: Session,
-    owner: str,
-    prefix: str
-) -> list[dict[str, Any]]:
-    '''
-        The shop's settings rows under one prefix, in key order.
-
-        Args:
-            db (Session): The database session.
-            owner (str): The shop.
-            prefix (str): The sort-key prefix.
-    '''
-    return read_partition(db, SETTINGS_TABLE, owner,
-                          bounds = SortBounds(sort_key = SETTING_SORT_KEY, begins_with = prefix))
-
-
 def _sales_by_number(
     db: Session,
     owner: str,
@@ -391,7 +373,7 @@ def _contingency_out(record: dict[str, Any]) -> ManualContingencyOut:
         Args:
             record (dict[str, Any]): The contingency as stored.
     '''
-    return ManualContingencyOut(contingency_id = record[SETTING_SORT_KEY][len(MANUAL_PREFIX):],
+    return ManualContingencyOut(contingency_id = record['contingency_id'],
                                 **{field: record.get(field) for field in (
                                     'cafc', 'event', 'started_at', 'ended_at', 'cufd', 'status',
                                     'sale_ids', 'event_reception_code', 'created_by',

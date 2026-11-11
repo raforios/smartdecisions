@@ -66,6 +66,9 @@ ACCOUNTS = load_parameters({
     'BILLING_FINANCE_INVENTORY': str
 })
 # The accounts whose amounts carry the invoice's taxes: FINANCE asks it of them.
+# When a sale happened: its id no longer carries the moment.
+SALE_MOMENT = 'created_at'
+
 _INVOICED = frozenset({ACCOUNTS['BILLING_FINANCE_SALES_INVOICED'],
                        ACCOUNTS['BILLING_FINANCE_SERVICES_INVOICED'],
                        ACCOUNTS['BILLING_FINANCE_PURCHASES_INVOICED']})
@@ -225,7 +228,7 @@ def _closing_inventory(
                  for purchase in later['purchases'] if purchase[PURCHASE_SORT_KEY] >= after)
     sales = _standing_sales(later['sales'])
     sold = sum(_cost_of(sale['lines'], factor) for sale in sales
-               if sale[SALE_SORT_KEY] >= after)
+               if sale[SALE_MOMENT][:7] >= after)
     returned = sum(_cost_of(note['lines'], factor) for sale in sales
                    for note in accepted_notes(sale) if str(note['issued_at'])[:7] >= after)
     return shelf - bought + sold - returned
@@ -252,7 +255,7 @@ def _month_amounts(
     '''
     amounts = {code: 0.0 for code in ACCOUNTS.values()}
     amounts.update(_sales_accounts(
-        [sale for sale in _standing_sales(data['sales']) if sale[SALE_SORT_KEY].startswith(month)],
+        [sale for sale in _standing_sales(data['sales']) if sale[SALE_MOMENT].startswith(month)],
         units))
     amounts[ACCOUNTS['BILLING_FINANCE_RETURNS']] = sum(
         float(note['amount_returned']) for note in _notes_in(data['sales'], month))

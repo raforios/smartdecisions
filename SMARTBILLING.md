@@ -76,6 +76,12 @@ venta o de la devolución abierta; aviso al comprador por correo.
   sandbox el 5-nov-2026 (caso 179319997000226; comprobado en AWS:
   `ProductionAccessEnabled`, 50.000 correos al día, 14 por segundo): el
   correo ya le llega a un comprador real.
+- **Modelo relacional en PostgreSQL** (pasos en `docs/billing/modelo_datos_tecnico.md`
+  §0): hechos 1 a 4c —tienda y configuración, catálogo y proveedores, stock y
+  kárdex, cajas y clientes, SIAT (contadores, CUIS/CUFD, catálogos,
+  contingencias, CAFC) y ventas con factura, notas de crédito, contingencias
+  manuales y paquetes—. Sigue 4d (venta a crédito). Sin desplegar; al
+  retomar el SIN se repiten las pruebas del piloto sobre las tablas nuevas.
 
 ## Pendiente para retomar
 

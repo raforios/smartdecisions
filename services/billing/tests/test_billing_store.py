@@ -8,7 +8,6 @@ import pytest
 from core.db_connection import ENGINE, GET_DB_DEPENDENCY, Base
 from models.billing_records import (
     CASH_MOVEMENTS_TABLE,
-    SALES_TABLE,
     SETTINGS_TABLE
 )
 from models.billing_tables import TABLES
@@ -81,24 +80,13 @@ def test_a_setting_keeps_every_field_it_carries(db):
 
 
 def test_reads_narrow_by_prefix_and_by_range(db):
-    '''A till's movements by prefix; a day's sales by the time their id starts with.'''
+    '''A till's movements by the prefix of their key.'''
     store.write_item(db, CASH_MOVEMENTS_TABLE, _movement('M1'))
     store.write_item(db, CASH_MOVEMENTS_TABLE, {**_movement('M2'), 'movement_key': 'S2#M2',
                                                 'session_id': 'S2'})
     movements = store.read_partition(db, CASH_MOVEMENTS_TABLE, SHOP,
                                      store.SortBounds('movement_key', 'S1#'))
     assert [movement['movement_id'] for movement in movements] == ['M1']
-    for stamp in ('2026-11-09T10:00:00', '2026-11-10T10:00:00', '2026-11-11T10:00:00'):
-        store.write_item(db, SALES_TABLE, {
-            'owner': SHOP, 'sale_id': f'{stamp}#x', 'number': 'A-1', 'status': 'ISSUED',
-            'payment_method': 'CASH', 'lines': [], 'subtotal': 1, 'discount': 0, 'total': 1,
-            'cost': 0.5, 'created_by': 'cajero', 'created_at': f'{stamp}-04:00'})
-    window = store.SortBounds('sale_id', between = {'from': '2026-11-10',
-                                                   'to': '2026-11-10T23:59:59￿'})
-    sales = store.read_partition(db, SALES_TABLE, SHOP, window)
-    assert [sale['sale_id'][:10] for sale in sales] == ['2026-11-10']
-    newest = store.read_partition(db, SALES_TABLE, SHOP, descending = True)
-    assert newest[0]['sale_id'].startswith('2026-11-11')
 
 
 def test_a_counter_hands_out_each_number_once(db):

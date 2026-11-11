@@ -182,6 +182,8 @@ class Invoice(Base):  # pylint: disable=too-few-public-methods
 
     sale = relationship('Sale', back_populates = 'invoice')
     cufd = relationship('Cufd')
+    package = relationship('SiatPackage', back_populates = 'invoices')
+    manual_contingency = relationship('ManualContingency', back_populates = 'invoices')
     messages = relationship('InvoiceMessage', back_populates = 'invoice',
                             cascade = 'all, delete-orphan')
 

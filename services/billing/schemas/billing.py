@@ -450,6 +450,7 @@ class SaleAllocation(BaseModel):
     unit_price: float
     unit_cost: float
     amount: float
+    movement_id: int | None = Field(None, description = 'Its movement on the stock card.')
 
 
 class SaleLineOut(BaseModel):

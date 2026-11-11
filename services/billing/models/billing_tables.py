@@ -63,34 +63,6 @@ def _quantity() -> Numeric:
     return Numeric(14, 3, asdecimal = False)
 
 
-class SaleRow(LegacyBase):  # pylint: disable=too-few-public-methods
-    '''A sale note, with its lines and their allocations to lots.'''
-    __tablename__ = 'billing_legacy_sales'
-    __table_args__ = (Index('ix_sales_owner_created', 'owner', 'created_at'),)
-    owner: Mapped[str] = mapped_column(String(OWNER_LENGTH), primary_key = True)
-    sale_id: Mapped[str] = mapped_column(String(60), primary_key = True)
-    number: Mapped[str] = mapped_column(String(40))
-    status: Mapped[str] = mapped_column(String(20))
-    payment_method: Mapped[str] = mapped_column(String(30))
-    lines: Mapped[list[dict[str, Any]]] = mapped_column(_document())
-    subtotal: Mapped[float] = mapped_column(_money())
-    discount: Mapped[float] = mapped_column(_money())
-    total: Mapped[float] = mapped_column(_money())
-    cost: Mapped[float] = mapped_column(_money())
-    created_by: Mapped[str] = mapped_column(String(OWNER_LENGTH))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone = True))
-    buyer: Mapped[dict[str, Any]] = mapped_column(_document(), default = dict)
-    notes: Mapped[str | None] = mapped_column(Text)
-    card_number: Mapped[str | None] = mapped_column(String(20))
-    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone = True))
-    cancelled_by: Mapped[str | None] = mapped_column(String(OWNER_LENGTH))
-    cash_session_id: Mapped[str | None] = mapped_column(String(60))
-    invoice: Mapped[dict[str, Any] | None] = mapped_column(_document())
-    invoice_xml: Mapped[str | None] = mapped_column(Text)
-    payments: Mapped[list[dict[str, Any]]] = mapped_column(_document(), default = list)
-    credit_notes: Mapped[list[dict[str, Any]]] = mapped_column(_document(), default = list)
-
-
 class PurchaseRow(LegacyBase):  # pylint: disable=too-few-public-methods
     '''A purchase note: what a supplier delivered and the lots it created.'''
     __tablename__ = 'billing_legacy_purchases'
@@ -141,5 +113,5 @@ class CashMovementRow(LegacyBase):  # pylint: disable=too-few-public-methods
 # BILLING's tables, created by SQLAlchemy when the service starts. The
 # metadata is shared with anything else built on Base, so the list is explicit.
 TABLES = [row.__table__ for row in (
-    SaleRow, PurchaseRow, SettingRow, CashMovementRow
+    PurchaseRow, SettingRow, CashMovementRow
 )]

@@ -103,7 +103,7 @@ class SiatPackage(Base):  # pylint: disable=too-few-public-methods
     state = Column(enum_of(PackageState), nullable = False, default = PackageState.PENDING)
     created_at = created_stamp()
 
-    invoices = relationship('Invoice')
+    invoices = relationship('Invoice', back_populates = 'package')
 
 
 class Cafc(Base):  # pylint: disable=too-few-public-methods
@@ -144,4 +144,4 @@ class ManualContingency(Base):  # pylint: disable=too-few-public-methods
 
     cafc = relationship('Cafc', back_populates = 'manual_contingencies')
     cufd = relationship('Cufd')
-    invoices = relationship('Invoice')
+    invoices = relationship('Invoice', back_populates = 'manual_contingency')

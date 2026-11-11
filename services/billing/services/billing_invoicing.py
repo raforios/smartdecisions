@@ -15,14 +15,12 @@
 import gzip
 import random
 from datetime import date, datetime
-from urllib.parse import urlencode
 from dataclasses import dataclass
 from typing import Any, Final
 
 import segno
 from sqlalchemy.orm import Session
 
-from core.environment import load_and_validate_env_vars
 from core.exceptions import InvalidInputError, ServiceUnavailableError
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt, load_parameters
@@ -51,17 +49,9 @@ from services.billing_contingency import active_contingency, enter_contingency
 from services.billing_invoice_xml import build_invoice_xml, require_homologated
 from services.billing_payments import sin_payment_code
 from services.billing_shop import take_invoice_number
-from services.billing_siat import build_cuf, siat_stamp
+from services.billing_siat import build_cuf, siat_stamp, sin_qr_url
 from services.billing_siat_client import Emitter, InvoiceCancellation, InvoiceSubmission
 from services.billing_siat_codes import current_codes, emitter_for, get_catalog, last_codes
-
-# Where the SIN checks an invoice from its QR. It changes with the SIN's
-# environment, so it is configuration and not a constant.
-ENV_VARS = load_and_validate_env_vars({'SIAT_QR_URL': str})
-
-# The QR's `t`: how the SIN's page previews the invoice, 1 being the roll the
-# till prints on.
-QR_ROLL_PREVIEW: Final[int] = 1
 
 # Code of the boliviano in the SIN's currency catalogue. Every note of the
 # shop is charged in bolivianos, so the rate against itself is one.
@@ -467,26 +457,6 @@ def qr_svg(url: str) -> str:
     return segno.make(url, error = QR_ERROR_CORRECTION).svg_inline(
         omitsize = True, border = QR_BORDER_MODULES
     )
-
-
-def sin_qr_url(
-    nit: str,
-    cuf: str,
-    number: int
-) -> str:
-    '''
-        The link the invoice's QR carries, to check it at the SIN.
-
-        Args:
-            nit (str): The issuer's NIT.
-            cuf (str): The invoice's CUF.
-            number (int): The invoice number.
-
-        Returns:
-            str: The URL, as the SIN documents it.
-    '''
-    query = urlencode({'nit': nit, 'cuf': cuf, 'numero': number, 't': QR_ROLL_PREVIEW})
-    return f'{ENV_VARS["SIAT_QR_URL"]}?{query}'
 
 
 def invoice_lines(

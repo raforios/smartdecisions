@@ -21,6 +21,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from types import ModuleType
 from typing import Any
 
 from sqlalchemy import Date, DateTime, event, select
@@ -37,7 +38,6 @@ from models.billing_records import (
 from models.billing_tables import (
     CashMovementRow,
     PurchaseRow,
-    SaleRow,
     SettingRow
 )
 
@@ -69,7 +69,6 @@ class TableShape:
 
 
 SHAPES: dict[str, TableShape] = {
-    SALES_TABLE: TableShape(SaleRow, 'sale_id'),
     PURCHASES_TABLE: TableShape(PurchaseRow, 'purchase_id'),
     SETTINGS_TABLE: TableShape(SettingRow, 'setting_key', document = True),
     CASH_MOVEMENTS_TABLE: TableShape(CashMovementRow, 'movement_key',
@@ -241,6 +240,8 @@ def get_item(
         Returns:
             dict[str, Any] | None: The record.
     '''
+    if table == SALES_TABLE:
+        return _sale_records().find_sale(db, owner, sort_value)
     shape = _shape(table)
     query = select(shape.model).filter_by(owner = owner, **_key_filter(shape, sort_value))
     if lock:
@@ -262,6 +263,9 @@ def write_item(
             table (str): The table, by the name the services use.
             record (dict[str, Any]): The record, with its owner and sort key.
     '''
+    if table == SALES_TABLE:
+        _sale_records().save_sale(db, record[OWNER_KEY], record)
+        return
     shape = _shape(table)
     row = to_row(table, record)
     keys = {name: getattr(row, name)
@@ -320,6 +324,9 @@ def read_partition(
         Returns:
             list[dict[str, Any]]: The records.
     '''
+    if table == SALES_TABLE:
+        return _sale_records().sales_between(db, owner, bounds.between if bounds else None,
+                                             descending)
     shape = _shape(table)
     model = shape.model
     query = select(model).filter_by(owner = owner)
@@ -406,29 +413,6 @@ def take_counter(
     return taken
 
 
-def scan_prefix(
-    db: Session,
-    table: str,
-    prefix: str
-) -> list[dict[str, Any]]:
-    '''
-        Every record of every owner whose sort key starts with a prefix. Only
-        for the scheduler, which looks across shops (open contingencies).
-
-        Args:
-            db (Session): The database session.
-            table (str): The table, by the name the services use.
-            prefix (str): Start of the sort key.
-
-        Returns:
-            list[dict[str, Any]]: The records.
-    '''
-    shape = _shape(table)
-    query = select(shape.model).where(
-        _sort_column(shape).startswith(prefix, autoescape = True))
-    return [to_record(table, row) for row in db.execute(query).scalars()]
-
-
 def after_commit(
     db: Session,
     action: Callable[[], None]
@@ -474,3 +458,16 @@ def _drop_after_commit(db: Session) -> None:
         message = f'{len(dropped)} action(s) dropped with the rollback.'
         logger.info(message)
     db.info[AFTER_COMMIT_KEY] = []
+
+
+def _sale_records() -> ModuleType:
+    '''
+        The sales' own records: sales live on the relational model, and the
+        services that still read them here get them from there.
+
+        Returns:
+            ModuleType: `services.billing_sale_records`.
+    '''
+    # Imported here: the sale records build on the modules that import this one.
+    from services import billing_sale_records  # pylint: disable=import-outside-toplevel
+    return billing_sale_records

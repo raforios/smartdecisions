@@ -19,8 +19,19 @@
 import base64
 import gzip
 from datetime import datetime
+from typing import Final
+from urllib.parse import urlencode
 
+from core.environment import load_and_validate_env_vars
 from schemas.billing import CufInput
+
+# Where the SIN checks an invoice from its QR. It changes with the SIN's
+# environment, so it is configuration and not a constant.
+ENV_VARS = load_and_validate_env_vars({'SIAT_QR_URL': str})
+
+# The QR's `t`: how the SIN's page previews the invoice, 1 being the roll the
+# till prints on.
+QR_ROLL_PREVIEW: Final[int] = 1
 
 # Width of each CUF field, in the order they are concatenated. They add up to
 # 53; the self-check digit takes it to 54.
@@ -190,3 +201,23 @@ def siat_stamp(moment: datetime) -> str:
             str: The stamp, with milliseconds.
     '''
     return moment.strftime('%Y-%m-%dT%H:%M:%S.') + f'{moment.microsecond // 1000:03d}'
+
+
+def sin_qr_url(
+    nit: str,
+    cuf: str,
+    number: int
+) -> str:
+    '''
+        The link the invoice's QR carries, to check it at the SIN.
+
+        Args:
+            nit (str): The issuer's NIT.
+            cuf (str): The invoice's CUF.
+            number (int): The invoice number.
+
+        Returns:
+            str: The URL, as the SIN documents it.
+    '''
+    query = urlencode({'nit': nit, 'cuf': cuf, 'numero': number, 't': QR_ROLL_PREVIEW})
+    return f'{ENV_VARS["SIAT_QR_URL"]}?{query}'

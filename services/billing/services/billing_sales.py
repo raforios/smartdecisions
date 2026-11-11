@@ -22,6 +22,7 @@ from core.exceptions import (
 )
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt
+from models.billing_inventory import InventoryMovement
 from models.billing_records import (
     OWNER_KEY,
     SALES_TABLE,
@@ -151,14 +152,14 @@ def issue_sale(
         priced = _at_paper_prices(priced, paper.prices)
     money = _totals(priced.lines)
     payments = resolve_payments(note, money['total'])
-    card = masked_card(note, [payment.method for payment in payments])
     # Also before any stock moves: a sale that cannot be invoiced is refused
     # with the shelf untouched.
     plan = (prepare_invoice(db, owner, settings,
                             InvoiceDraft(priced.lines, priced.products, payments,
                                          paper.codes if paper else None))
             if settings.invoicing_enabled else None)
-    draw_down(db, owner, priced.consumption, StockMove(MovementType.SALE, created_by))
+    _keep_movements(priced.lines, draw_down(db, owner, priced.consumption,
+                                            StockMove(MovementType.SALE, created_by)))
 
     stamp = now_iso()
     item = SaleItem(
@@ -171,7 +172,8 @@ def issue_sale(
         lines = [line.model_dump(mode = 'json') for line in priced.lines],
         created_by = created_by, created_at = stamp,
         buyer = note.buyer.model_dump(mode = 'json'), notes = note.notes,
-        card_number = card, cash_session_id = session_id,
+        card_number = masked_card(note, [payment.method for payment in payments]),
+        cash_session_id = session_id,
         **money
     )
     if plan is not None:
@@ -188,6 +190,23 @@ def issue_sale(
                f'{len(priced.lines)} line(s), total {money["total"]}.')
     logger.info(message)
     return sale_out(item.__dict__)
+
+
+def _keep_movements(
+    lines: list[SaleLineOut],
+    moved: list[InventoryMovement]
+) -> None:
+    '''
+        Each unit sold keeps the stock movement it left with: the lines walk
+        the allocations in the order the stock card took them.
+
+        Args:
+            lines (list[SaleLineOut]): The priced lines.
+            moved (list[InventoryMovement]): The movements, in that order.
+    '''
+    allocations = [allocation for line in lines for allocation in line.allocations]
+    for allocation, movement in zip(allocations, moved, strict = True):
+        allocation.movement_id = movement.id
 
 
 def _price_lines(

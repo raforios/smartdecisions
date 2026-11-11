@@ -522,12 +522,13 @@ def test_an_internal_note_has_no_qr(
     assert not sent
 
 
-def test_an_invoice_remembers_its_buyer_and_an_internal_note_does_not(
+def test_every_sale_with_a_document_remembers_its_buyer(
     db,
     sent
 ):
     '''
-        The customers are those the shop invoiced.
+        Every sale registers its customer by NIT or CI, with or without
+        invoice (flow step 6); only the invoice is mailed.
     '''
     _invoicing_shop(db)
     _sell(db, buyer = Buyer(name = 'Ana Quispe', document = '4567890',
@@ -536,7 +537,8 @@ def test_an_invoice_remembers_its_buyer_and_an_internal_note_does_not(
     _sell(db, buyer = Buyer(document = '9999999'))
 
     customers = billing_customers.list_customers(db, OWNER).items
-    assert [(c.document, c.email) for c in customers] == [('4567890', 'ana@correo.bo')]
+    assert [(c.document, c.email) for c in customers] == \
+        [('4567890', 'ana@correo.bo'), ('9999999', None)]
     assert len(sent) == 1
 
 

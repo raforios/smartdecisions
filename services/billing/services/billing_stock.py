@@ -332,7 +332,7 @@ def draw_down(
     owner: str,
     consumption: dict[str, list[SaleAllocation]],
     move: StockMove
-) -> None:
+) -> list[InventoryMovement]:
     '''
         Takes the allocated units out of their batches, all or nothing: if
         one batch no longer holds its units, the error rolls the operation
@@ -344,11 +344,14 @@ def draw_down(
             consumption (dict[str, list[SaleAllocation]]): Allocations per SKU.
             move (StockMove): Why they leave and who moves them.
 
+        Returns:
+            list[InventoryMovement]: One movement per allocation, in order.
+
         Raises:
             InvalidInputError: A batch no longer holds the units it was
                 promised — another till got there first.
     '''
-    _apply(db, owner, consumption, move, sign = -1)
+    return _apply(db, owner, consumption, move, sign = -1)
 
 
 def give_back(
@@ -356,7 +359,7 @@ def give_back(
     owner: str,
     consumption: dict[str, list[SaleAllocation]],
     move: StockMove
-) -> None:
+) -> list[InventoryMovement]:
     '''
         Returns units to the batches they left.
 
@@ -365,8 +368,11 @@ def give_back(
             owner (str): The pharmacy.
             consumption (dict[str, list[SaleAllocation]]): Allocations per SKU.
             move (StockMove): Why they come back and who moves them.
+
+        Returns:
+            list[InventoryMovement]: One movement per allocation, in order.
     '''
-    _apply(db, owner, consumption, move, sign = 1)
+    return _apply(db, owner, consumption, move, sign = 1)
 
 
 def _apply(
@@ -375,7 +381,7 @@ def _apply(
     consumption: dict[str, list[SaleAllocation]],
     move: StockMove,
     sign: int
-) -> None:
+) -> list[InventoryMovement]:
     '''
         Moves the units of every allocation in the branch the shop sells
         from, inside the caller's transaction.
@@ -386,11 +392,13 @@ def _apply(
             consumption (dict[str, list[SaleAllocation]]): Allocations per SKU.
             move (StockMove): Why and who.
             sign (int): -1 to take, +1 to return.
+
+        Returns:
+            list[InventoryMovement]: One movement per allocation, in order.
     '''
     branch, _point = working_point(shop_of(db, owner))
-    for allocations in consumption.values():
-        for allocation in allocations:
-            move_units(db, branch, int(allocation.lot_id), sign * allocation.quantity, move)
+    return [move_units(db, branch, int(allocation.lot_id), sign * allocation.quantity, move)
+            for allocations in consumption.values() for allocation in allocations]
 
 
 def move_units(

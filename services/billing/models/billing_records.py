@@ -14,15 +14,15 @@
 from dataclasses import dataclass, field
 from typing import Any
 
+from models.billing_sales import Sale
 from models.billing_tables import (
     CashMovementRow,
     PurchaseRow,
-    SaleRow,
     SettingRow
 )
 
 # The names the services pass to `billing_store`, taken from the models.
-SALES_TABLE = SaleRow.__tablename__
+SALES_TABLE = Sale.__tablename__
 PURCHASES_TABLE = PurchaseRow.__tablename__
 SETTINGS_TABLE = SettingRow.__tablename__
 CASH_MOVEMENTS_TABLE = CashMovementRow.__tablename__

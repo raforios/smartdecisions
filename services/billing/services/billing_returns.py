@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 from core.exceptions import InvalidInputError, RegisterNotFoundError, ServiceUnavailableError
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt, load_parameters
+from models.billing_inventory import InventoryMovement
 from models.billing_records import SALES_TABLE
 from schemas.billing import (
     BillingError,
@@ -75,11 +76,11 @@ from services.billing_cash import (
     write_movement
 )
 from services.billing_credit_note_xml import as_sold_line, build_credit_note_xml
-from services.billing_invoicing import cancellation_deadline, invoice_lines, qr_svg, sin_qr_url
+from services.billing_invoicing import cancellation_deadline, invoice_lines, qr_svg
 from services.billing_mail import CreditNoteMail, send_credit_note, send_credit_note_cancellation
 from services.billing_sales import read_sale, sale_out
 from services.billing_shop import take_credit_note_number
-from services.billing_siat import build_cuf, siat_stamp
+from services.billing_siat import build_cuf, siat_stamp, sin_qr_url
 from services.billing_siat_client import Emitter, InvoiceCancellation, InvoiceSubmission
 from services.billing_siat_codes import current_codes, emitter_for, get_catalog
 from services.billing_stock import StockMove, draw_down, give_back
@@ -520,8 +521,9 @@ def return_sale(
 
     issued = _issue_note(db, owner, stored, lines, returned_by)
 
-    give_back(db, owner, {line.sku: line.allocations for line in lines},
-              StockMove(MovementType.RETURN, returned_by))
+    lines = _with_movements(lines, give_back(
+        db, owner, {line.sku: line.allocations for line in lines},
+        StockMove(MovementType.RETURN, returned_by)))
     movement_id = (write_movement(db, owner, returned_by, session_id, ExpenseIn(
         expense_type = ExpenseType.REFUND, amount = cash, concept = stored['number']))
         if cash > 0 else None)
@@ -540,12 +542,36 @@ def return_sale(
     stored.setdefault('credit_notes', []).append(
         {**note.model_dump(mode = 'json'), 'xml': issued.xml})
     write_item(db, SALES_TABLE, stored)
+    # The note is known by the id the database gave it.
+    note = note.model_copy(
+        update = {'credit_note_id': stored['credit_notes'][-1]['credit_note_id']})
     note = _mail_note(db, owner, stored, note)
 
     message = (f'Credit note {stamp.number} of sale {stored["number"]} accepted for '
                f'{owner}: returned {amount}.')
     logger.info(message)
     return note
+
+
+def _with_movements(
+    lines: list[CreditNoteLineOut],
+    moved: list[InventoryMovement]
+) -> list[CreditNoteLineOut]:
+    '''
+        Each unit returned keeps the stock movement it came back with: the
+        stock card took the allocations in the order the lines carry them.
+
+        Args:
+            lines (list[CreditNoteLineOut]): The returned lines.
+            moved (list[InventoryMovement]): The movements, in that order.
+
+        Returns:
+            list[CreditNoteLineOut]: The lines, each allocation with its movement.
+    '''
+    movements = iter(moved)
+    return [line.model_copy(update = {'allocations': [
+        allocation.model_copy(update = {'movement_id': next(movements).id})
+        for allocation in line.allocations]}) for line in lines]
 
 
 def _mail_note(

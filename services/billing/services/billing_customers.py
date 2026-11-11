@@ -81,7 +81,7 @@ def get_customer(
         Raises:
             RegisterNotFoundError: The shop never sold to that document.
     '''
-    return _customer_out(_customer_of(db, shop_of(db, owner), document))
+    return _customer_out(customer_row(db, shop_of(db, owner), document))
 
 
 def list_customers(
@@ -126,7 +126,7 @@ def update_customer(
         Raises:
             RegisterNotFoundError: The shop never sold to that document.
     '''
-    stored = _customer_of(db, shop_of(db, owner), edit.document)
+    stored = customer_row(db, shop_of(db, owner), edit.document)
     for field, value in edit.model_dump(include = set(REMEMBERED_FIELDS),
                                         exclude_unset = True).items():
         setattr(stored, field, value)
@@ -138,7 +138,7 @@ def update_customer(
     return _customer_out(stored)
 
 
-def _customer_of(
+def customer_row(
     db: Session,
     shop: Shop,
     document: str

@@ -9,12 +9,9 @@
     the sendings that were cut without an answer, and sends the offline
     invoices in packages.
 
-    Stored beside the codes, in `billing_settings`:
-
-    | setting_key                              | What                              |
-    |------------------------------------------|-----------------------------------|
-    | siat#contingency#<branch>#<point_of_sale>| The contingency in course         |
-    | siat#package#<reception_code>            | A package the SIN has not settled |
+    The contingencies and the packages live on their own tables
+    (`billing_contingency_records.py`): a contingency stays open until the
+    point of sale is online again, a package pending until the SIN settles it.
 
     The order of a recovery is the SIN's own (`docs/siat/SIAT.md` and its
     pages on contingency): a new CUFD first, then the event, then the
@@ -31,13 +28,7 @@ from fastapi import HTTPException
 from core.exceptions import RegisterNotFoundError, ServiceUnavailableError
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt, load_parameters
-from models.billing_records import (
-    OWNER_KEY,
-    SALES_TABLE,
-    SALE_SORT_KEY,
-    SETTINGS_TABLE,
-    SETTING_SORT_KEY
-)
+from models.billing_records import SALES_TABLE, SALE_SORT_KEY
 from schemas.billing import BillingError
 from schemas.billing_siat import (
     ContingencyOut,
@@ -54,7 +45,6 @@ from services import billing_siat_packages as packages
 from services.billing import (
     SortBounds,
     date_window,
-    delete_item,
     get_item,
     read_partition,
     write_item
@@ -62,10 +52,12 @@ from services.billing import (
 from services.billing_contingency_records import (
     contingencies_due,
     end_contingency,
+    keep_package,
     open_contingency,
-    save_contingency
+    pending_packages,
+    save_contingency,
+    settle_package_state
 )
-from services.billing_store import scan_prefix
 from services.billing_siat import siat_stamp
 from services.billing_siat_client import Emitter, InvoiceCancellation
 from services.billing_siat_codes import current_codes, emitter_for, get_catalog, last_codes
@@ -73,7 +65,6 @@ from services.billing_siat_codes import current_codes, emitter_for, get_catalog,
 PARAMETERS = load_parameters({'BILLING_OFFLINE_RETRY_MINUTES': int})
 RETRY_MINUTES = PARAMETERS['BILLING_OFFLINE_RETRY_MINUTES']
 
-PACKAGE_PREFIX = 'siat#package#'
 
 # What the SIN answers about a package or an invoice.
 STATE_PENDING = '901'
@@ -312,8 +303,8 @@ def run_scheduled(db: Session) -> list[str]:
     '''
     due = get_current_time_gmt() - timedelta(minutes = RETRY_MINUTES)
     work = ([(record['owner'], 'contingency', record) for record in contingencies_due(db, due)]
-            + [(row[OWNER_KEY], row[SETTING_SORT_KEY], row)
-               for row in _scan_prefix(db, PACKAGE_PREFIX)])
+            + [(row['owner'], f'package {row["reception_code"]}', row)
+               for row in pending_packages(db)])
     done: list[str] = []
     for owner, key, row in work:
         try:
@@ -345,14 +336,14 @@ def settle_package(
         Returns:
             PackageReceipt: What the SIN answers now.
     '''
-    owner = row[OWNER_KEY]
+    owner = row['owner']
     emitter = emitter_for(db, owner)
     codes = current_codes(db, owner)
     receipt = packages.validate_package(emitter, (codes.cuis, codes.cufd),
                                         row['reception_code'])
     if receipt.state != STATE_PENDING:
         _mark_batch(db, owner, row['sale_ids'], receipt)
-        delete_item(db, SETTINGS_TABLE, owner, row[SETTING_SORT_KEY])
+        settle_package_state(db, row['reception_code'], receipt.state == STATE_OBSERVED)
     return receipt
 
 
@@ -390,10 +381,7 @@ def send_batch(
     sale_ids = [sale[SALE_SORT_KEY] for sale in batch]
     receipt = packages.validate_package(emitter, (codes.cuis, codes.cufd), received.reception_code)
     if receipt.state == STATE_PENDING:
-        write_item(db, SETTINGS_TABLE, {
-            OWNER_KEY: owner, SETTING_SORT_KEY: f'{PACKAGE_PREFIX}{received.reception_code}',
-            'reception_code': received.reception_code, 'sale_ids': sale_ids
-        })
+        keep_package(db, received.reception_code, sale_ids)
     else:
         _mark_batch(db, owner, sale_ids, receipt)
     return receipt
@@ -512,24 +500,3 @@ def event_description(
         if entry.code == str(event):
             return entry.description
     raise RegisterNotFoundError(detail = BillingError.CATALOG_NOT_SYNCED.value)
-
-
-def _scan_prefix(
-    db: Session,
-    prefix: str
-) -> list[dict[str, Any]]:
-    '''
-        Every settings row of every shop whose key starts with a prefix.
-
-        A scan, on purpose: it runs from the scheduler and not per request,
-        the settings table holds a handful of rows per shop, and the rows it
-        looks for exist only while a shop is offline.
-
-        Args:
-            db (Session): The database session.
-            prefix (str): Start of the setting key.
-
-        Returns:
-            list[dict[str, Any]]: The rows.
-    '''
-    return scan_prefix(db, SETTINGS_TABLE, prefix)
