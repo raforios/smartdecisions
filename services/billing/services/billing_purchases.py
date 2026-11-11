@@ -19,7 +19,6 @@ from models.billing_records import (
     LotItem,
     OWNER_KEY,
     PURCHASES_TABLE,
-    PURCHASE_COUNTER_KEY,
     PURCHASE_SORT_KEY,
     PurchaseItem
 )
@@ -36,7 +35,7 @@ from services.billing import (
     date_window,
     document_id,
     get_settings,
-    next_number,
+    purchase_number,
     now_iso,
     products_by_sku,
     read_partition,
@@ -93,8 +92,7 @@ def receive_purchase(
 
     item = PurchaseItem(
         owner = owner, purchase_id = purchase_id,
-        number = next_number(db, owner,
-                             PURCHASE_COUNTER_KEY, settings.purchase_series),
+        number = purchase_number(db, owner, settings.purchase_series),
         supplier_name = note.supplier_name,
         supplier_document = note.supplier_document,
         invoice_number = note.invoice_number,

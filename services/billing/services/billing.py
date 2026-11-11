@@ -17,11 +17,6 @@ from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt, load_parameters
 from models.billing import Branch, PointOfSale, Shop
 from models.billing_catalog import Product
-from models.billing_records import (
-    PURCHASE_COUNTER_KEY,
-    SALE_COUNTER_KEY,
-    SETTINGS_TABLE
-)
 from schemas.billing import (
     BillingError,
     BillingSettings,
@@ -40,6 +35,8 @@ from services.billing_catalog import (
     shop_products
 )
 from services.billing_shop import (
+    take_purchase_number,
+    take_sale_number,
     find_shop,
     save_invoice_settings,
     save_shop,
@@ -52,7 +49,6 @@ from services.billing_store import (  # pylint: disable=unused-import
     ensure_item,
     get_item,
     read_partition,
-    take_counter as store_take_counter,
     write_item
 )
 
@@ -186,8 +182,8 @@ def get_settings(
         invoicing_enabled = invoicing.invoicing_enabled,
         cash_alert_time = shop.cash_alert_time,
         send_to_smartdecisions = shop.send_to_smartdecisions,
-        next_sale_number = _peek_counter(db, owner, SALE_COUNTER_KEY),
-        next_purchase_number = _peek_counter(db, owner, PURCHASE_COUNTER_KEY)
+        next_sale_number = shop.last_sale_number + 1,
+        next_purchase_number = shop.last_purchase_number + 1
     )
 
 
@@ -265,68 +261,42 @@ def _sell_from(
     branch.is_active = True
 
 
-def _peek_counter(
+def sale_number(
     db: Session,
     owner: str,
-    counter_key: str
-) -> int:
-    '''
-        The number the next document will take, without consuming it.
-
-        Args:
-            db (Session): The database session.
-            owner (str): The pharmacy.
-            counter_key (str): Which counter.
-
-        Returns:
-            int: Next number, 1 when nothing was issued yet.
-    '''
-    stored = get_item(db, SETTINGS_TABLE, owner, counter_key) or {}
-    return int(stored.get('last_number', 0)) + 1
-
-
-def next_number(
-    db: Session,
-    owner: str,
-    counter_key: str,
     series: str
 ) -> str:
     '''
-        Takes the next number of one counter, atomically.
-
-        Each pharmacy numbers its own documents, and two tills selling at the
-        same second must not both get number 41 — so the counter row stays
-        locked until the transaction that took it ends.
+        Takes the next sale note number, as the pharmacy prints it.
 
         Args:
             db (Session): The database session.
             owner (str): The pharmacy.
-            counter_key (str): Which counter.
             series (str): Prefix the pharmacy prints, e.g. "A".
 
         Returns:
             str: Formatted number, e.g. "A-000041".
     '''
-    return f'{series}-{take_counter(db, owner, counter_key):06d}'
+    return f'{series}-{take_sale_number(db, owner):06d}'
 
 
-def take_counter(
+def purchase_number(
     db: Session,
     owner: str,
-    counter_key: str
-) -> int:
+    series: str
+) -> str:
     '''
-        Takes the next value of one counter, atomically, unformatted.
+        Takes the next purchase note number, as the pharmacy prints it.
 
         Args:
             db (Session): The database session.
             owner (str): The pharmacy.
-            counter_key (str): Which counter.
+            series (str): Prefix the pharmacy prints, e.g. "C".
 
         Returns:
-            int: The value taken, 1 the first time.
+            str: Formatted number, e.g. "C-000007".
     '''
-    return store_take_counter(db, owner, counter_key)
+    return f'{series}-{take_purchase_number(db, owner):06d}'
 
 
 # --- catalogue ---------------------------------------------------------------

@@ -46,10 +46,11 @@ from schemas.billing_siat import (
     SignificantEvent
 )
 from services import billing_siat_client as siat_client
-from services.billing import MONEY_DECIMALS, take_counter
+from services.billing import MONEY_DECIMALS
 from services.billing_contingency import active_contingency, enter_contingency
 from services.billing_invoice_xml import build_invoice_xml, require_homologated
 from services.billing_payments import sin_payment_code
+from services.billing_shop import take_invoice_number
 from services.billing_siat import build_cuf, siat_stamp
 from services.billing_siat_client import Emitter, InvoiceCancellation, InvoiceSubmission
 from services.billing_siat_codes import current_codes, emitter_for, get_catalog, last_codes
@@ -77,7 +78,6 @@ DOCUMENT_TYPE_NIT: Final[int] = 5
 
 # The invoice number is the SIN's sequence, apart from the shop's note series,
 # and one per branch and point of sale: each issues its own CUFD.
-INVOICE_COUNTER_PREFIX = 'counter#invoice#'
 
 
 # Medium error correction: the roll is thermal paper, and a smudged corner
@@ -219,8 +219,7 @@ def issue_invoice(
             InvalidInputError: SIAT_REFUSED, with the SIN's messages in the log.
     '''
     emitter = plan.emitter
-    number = take_counter(db, owner, f'{INVOICE_COUNTER_PREFIX}'
-                          f'{emitter.branch}#{emitter.point_of_sale or 0}')
+    number = take_invoice_number(db, owner, emitter.branch, emitter.point_of_sale or 0)
     if not plan.offline:
         document = _build(plan, sale, number, EMISSION_ONLINE)
         try:

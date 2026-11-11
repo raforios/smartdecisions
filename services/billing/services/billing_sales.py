@@ -25,7 +25,6 @@ from core.utils import get_current_time_gmt
 from models.billing_records import (
     OWNER_KEY,
     SALES_TABLE,
-    SALE_COUNTER_KEY,
     SALE_SORT_KEY,
     SaleItem
 )
@@ -68,7 +67,7 @@ from services.billing import (
     date_window,
     document_id,
     get_settings,
-    next_number,
+    sale_number,
     now_iso,
     products_by_sku,
     read_partition,
@@ -165,8 +164,7 @@ def issue_sale(
     item = SaleItem(
         owner = owner,
         sale_id = document_id(stamp),
-        number = next_number(db, owner,
-                             SALE_COUNTER_KEY, settings.sale_series),
+        number = sale_number(db, owner, settings.sale_series),
         status = SaleStatus.ISSUED.value,
         payment_method = primary_method(payments).value,
         payments = [payment.model_dump(mode = 'json') for payment in payments],

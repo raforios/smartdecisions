@@ -441,3 +441,125 @@ def _point_out(point: PointOfSale) -> PointOfSaleOut:
     '''
     return PointOfSaleOut(id = point.id, branch_id = point.branch_id, sin_code = point.sin_code,
                           is_active = point.is_active, cuis_valid_until = point.cuis_valid_until)
+
+
+def take_sale_number(
+    db: Session,
+    owner: str
+) -> int:
+    '''
+        The next number of the shop's sale notes. The shop's row stays locked
+        until the transaction ends: two tills never take the same number.
+
+        Args:
+            db (Session): The database session.
+            owner (str): The `client` of the token.
+
+        Returns:
+            int: The number taken, 1 the first time.
+    '''
+    shop = shop_of(db, owner, lock = True)
+    shop.last_sale_number += 1
+    db.flush()
+    return shop.last_sale_number
+
+
+def take_purchase_number(
+    db: Session,
+    owner: str
+) -> int:
+    '''
+        The next number of the shop's purchase notes, locked as a sale's.
+
+        Args:
+            db (Session): The database session.
+            owner (str): The `client` of the token.
+
+        Returns:
+            int: The number taken, 1 the first time.
+    '''
+    shop = shop_of(db, owner, lock = True)
+    shop.last_purchase_number += 1
+    db.flush()
+    return shop.last_purchase_number
+
+
+def take_invoice_number(
+    db: Session,
+    owner: str,
+    branch: int,
+    point: int
+) -> int:
+    '''
+        The next invoice number of a point of sale: the SIN numbers invoices
+        per branch and point of sale. Its row stays locked until the
+        transaction ends.
+
+        Args:
+            db (Session): The database session.
+            owner (str): The `client` of the token.
+            branch (int): The branch, by its SIN number.
+            point (int): The point of sale, by its SIN number.
+
+        Returns:
+            int: The number taken, 1 the first time.
+    '''
+    row = point_of_sale_at(db, owner, branch, point, lock = True)
+    row.last_invoice_number += 1
+    db.flush()
+    return row.last_invoice_number
+
+
+def take_credit_note_number(
+    db: Session,
+    owner: str,
+    branch: int,
+    point: int
+) -> int:
+    '''
+        The next credit note number of a point of sale, locked as an invoice's.
+
+        Args:
+            db (Session): The database session.
+            owner (str): The `client` of the token.
+            branch (int): The branch, by its SIN number.
+            point (int): The point of sale, by its SIN number.
+
+        Returns:
+            int: The number taken, 1 the first time.
+    '''
+    row = point_of_sale_at(db, owner, branch, point, lock = True)
+    row.last_credit_note_number += 1
+    db.flush()
+    return row.last_credit_note_number
+
+
+def point_of_sale_at(
+    db: Session,
+    owner: str,
+    branch: int,
+    point: int,
+    lock: bool = False
+) -> PointOfSale:
+    '''
+        A point of sale of the shop by the SIN numbers of its branch and its
+        own, or POINT_OF_SALE_NOT_FOUND.
+
+        Args:
+            db (Session): The database session.
+            owner (str): The `client` of the token.
+            branch (int): The branch, by its SIN number.
+            point (int): The point of sale, by its SIN number.
+            lock (bool): Hold the row until the transaction ends.
+
+        Returns:
+            PointOfSale: The point of sale.
+    '''
+    query = (select(PointOfSale).join(Branch).join(Shop).where(
+        Shop.owner == owner, Branch.sin_code == branch, PointOfSale.sin_code == point))
+    if lock:
+        query = query.with_for_update()
+    row = db.execute(query).scalar_one_or_none()
+    if row is None:
+        raise RegisterNotFoundError(detail = ShopError.POINT_OF_SALE_NOT_FOUND.value)
+    return row

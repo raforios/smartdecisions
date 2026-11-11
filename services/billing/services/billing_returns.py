@@ -65,7 +65,6 @@ from services.billing import (
     now_iso,
     products_by_sku,
     stored_payments,
-    take_counter,
     write_item
 )
 from services.billing_cash import (
@@ -79,6 +78,7 @@ from services.billing_credit_note_xml import as_sold_line, build_credit_note_xml
 from services.billing_invoicing import cancellation_deadline, invoice_lines, qr_svg, sin_qr_url
 from services.billing_mail import CreditNoteMail, send_credit_note, send_credit_note_cancellation
 from services.billing_sales import read_sale, sale_out
+from services.billing_shop import take_credit_note_number
 from services.billing_siat import build_cuf, siat_stamp
 from services.billing_siat_client import Emitter, InvoiceCancellation, InvoiceSubmission
 from services.billing_siat_codes import current_codes, emitter_for, get_catalog
@@ -93,7 +93,6 @@ PARAMETERS = load_parameters({'BILLING_VAT_RATE': float,
 
 # The note's number is its own sequence, apart from the invoices', and one per
 # branch and point of sale like theirs.
-CREDIT_NOTE_COUNTER_PREFIX = 'counter#credit_note#'
 
 
 def return_deadline(issued_at: str) -> date:
@@ -410,8 +409,7 @@ def _stamp_note(
     '''
     codes = current_codes(db, owner)
     emitter = emitter_for(db, owner)
-    number = take_counter(db, owner, f'{CREDIT_NOTE_COUNTER_PREFIX}'
-                          f'{emitter.branch}#{emitter.point_of_sale or 0}')
+    number = take_credit_note_number(db, owner, emitter.branch, emitter.point_of_sale or 0)
     now = get_current_time_gmt()
     # The CUF carries milliseconds and the XML the same moment: cut once.
     moment = now.replace(microsecond = now.microsecond // 1000 * 1000)
