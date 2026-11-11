@@ -52,6 +52,7 @@ from tests.test_billing import ( # pylint: disable=unused-import
     LATER,
     OWNER,
     _database,
+    _laboratory,
     _receive
 )
 from tests.test_billing_invoicing import XSD_PATH
@@ -112,7 +113,7 @@ def _invoicing_shop(
     codes = {'sin_activity_code': ACTIVITY, 'sin_product_code': '83131',
              'sin_unit_code': 58} if homologated else {}
     billing.create_product(db, OWNER, ProductIn(
-        sku = 'CONS1', description = 'Consultoría en TI', laboratory = 'Propio', **codes
+        sku = 'CONS1', description = 'Consultoría en TI', manufacturer_id = _laboratory(db), **codes
     ))
     _receive(db, [PurchaseLineIn(sku = 'CONS1', quantity = 10, unit_cost = 50.0,
                                        sale_price = 100.0, expiry_date = LATER)])

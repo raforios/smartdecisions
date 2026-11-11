@@ -43,8 +43,7 @@ class Supplier(Base):  # pylint: disable=too-few-public-methods
     id = Column(Integer, primary_key = True, index = True)
     shop_id = parent('billing_shops')
     supplier_type_id = parent('billing_supplier_types')
-    # Empty for a laboratory named from a product before its NIT is known.
-    document = Column(String(40), nullable = True)
+    document = Column(String(40), nullable = False)
     name = Column(String(200), nullable = False)
     address = Column(String(300), nullable = True)
     contact_name = Column(String(200), nullable = True)

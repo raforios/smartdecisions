@@ -94,6 +94,7 @@ from tests.test_billing import ( # pylint: disable=unused-import
     LATER,
     OWNER,
     _database,
+    _laboratory,
     _receive,
     _register,
     _sell
@@ -246,9 +247,11 @@ def test_the_catalogue_master_endpoints_return_their_models_and_audit_changes(
                  data = SupplierTypeIn(name = 'Droguería'))
     _call(catalog_controllers.update_supplier_type_controller, db = db,
           data = SupplierTypeEdit(supplier_type_id = kind.id, name = 'Distribuidora'))
-    assert _call(catalog_controllers.list_supplier_types_controller, db = db).total == 1
+    # The fixture's laboratory and its type are there already.
+    assert _call(catalog_controllers.list_supplier_types_controller, db = db).total == 2
     supplier = _call(catalog_controllers.create_supplier_controller, db = db,
-                     data = SupplierIn(supplier_type_id = kind.id, name = 'Droguería Demo'))
+                     data = SupplierIn(supplier_type_id = kind.id, name = 'Droguería Demo',
+                                       document = '555'))
     _call(catalog_controllers.update_supplier_controller, db = db,
           data = SupplierEdit(supplier_id = supplier.id, credit_days = 15))
     assert isinstance(_call(catalog_controllers.list_suppliers_controller, db = db),
@@ -315,11 +318,12 @@ def test_the_catalogue_endpoints_return_their_models(
     '''
     created = _call(billing_controllers.create_product_controller, db = db,
                     product = ProductIn(sku = 'PARA500', description = 'Paracetamol 500 mg',
-                                        laboratory = 'Lab Demo'))
+                                        manufacturer_id = _laboratory(db)))
     assert isinstance(created, ProductOut)
     with pytest.raises(RegisterAlreadyExistsError) as repeated:
         _call(billing_controllers.create_product_controller, db = db,
-              product = ProductIn(sku = 'PARA500', description = 'Otro', laboratory = 'Lab'))
+              product = ProductIn(sku = 'PARA500', description = 'Otro',
+                                  manufacturer_id = _laboratory(db)))
     assert repeated.value.detail == BillingError.SKU_ALREADY_EXISTS.value
 
     edited = _call(billing_controllers.update_product_controller, db = db,

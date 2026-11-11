@@ -215,8 +215,8 @@ class ProductIn(BaseModel):
     '''
     sku: str = Field(..., min_length = 1, max_length = 40)
     description: str = Field(..., min_length = 1, max_length = 300)
-    laboratory: str = Field(..., min_length = 1, max_length = 150,
-                            description = 'Laboratory or importer that supplies it.')
+    manufacturer_id: int = Field(..., ge = 1, description = 'The laboratory: a registered '
+                                 'supplier whose type can manufacture.')
     unit: ProductUnit = ProductUnit.UNIT
     # What the shop groups it under: SmartDecisions' analyses by category read it.
     category: str | None = Field(None, min_length = 1, max_length = 100)
@@ -248,7 +248,7 @@ class ProductPatch(BaseModel):
         never does: it is the key the lots and the sold lines point at.
     '''
     description: str | None = Field(None, min_length = 1, max_length = 300)
-    laboratory: str | None = Field(None, min_length = 1, max_length = 150)
+    manufacturer_id: int | None = Field(None, ge = 1)
     unit: ProductUnit | None = None
     category: str | None = Field(None, min_length = 1, max_length = 100)
     barcode: str | None = Field(None, max_length = 60)
@@ -271,7 +271,8 @@ class ProductOut(BaseModel):
     '''
     sku: str
     description: str
-    laboratory: str
+    manufacturer_id: int
+    laboratory: str = Field(..., description = 'Name of the manufacturer.')
     unit: ProductUnit
     category: str | None = None
     barcode: str | None = None

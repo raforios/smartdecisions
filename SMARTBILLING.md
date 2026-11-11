@@ -139,6 +139,10 @@ El orden de trabajo vive en el plan único,
   pagar con plazos); 11) cierre de caja y conciliación diaria con boleta de
   egreso. Después: ventas en rutas y otros procesos, definidos antes.
   Modelo de datos en revisión: `docs/billing/modelo_datos_tecnico.md`.
+- **Proveedores registrados antes** (Rafael, 11-nov-2026): todo proveedor
+  se registra con su NIT (obligatorio); el laboratorio de un producto y el
+  proveedor de un pedido son siempre proveedores ya registrados, nunca se
+  crean desde el producto o el pedido.
 - El interruptor de facturación va en Configuración, apagado por defecto.
 - El QR se genera en el backend (`segno`).
 - El correo sale de BearSoft, no del comercio, porque es nuestro SaaS (Amazon

@@ -3,10 +3,10 @@
     categories and who offers each product — and how a product reads.
 
     One table of suppliers with types the shop defines (Rafael, 10-nov-2026):
-    the laboratory of a product is a supplier whose type can manufacture. A
-    product names its laboratory and its category by name, as the API always
-    took them; the one that does not exist yet is created then, the type of
-    a first laboratory included (`BILLING_MANUFACTURER_TYPE_NAME`).
+    the laboratory of a product is a supplier whose type can manufacture, and
+    every supplier is registered before with its NIT — a product or an order
+    only points to one (Rafael, 11-nov-2026). The category is named by name
+    and created when the shop does not have it.
 '''
 from typing import Any
 
@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import RegisterAlreadyExistsError, RegisterNotFoundError
 from core.logger_config import custom_logger as logger
-from core.utils import get_current_time_gmt, load_parameters
+from core.utils import get_current_time_gmt
 from models.billing import Shop
 from models.billing_catalog import Category, Product, ProductSupplier, Supplier, SupplierType
 from schemas.billing import BillingError
@@ -39,11 +39,9 @@ from schemas.billing_catalog import (
 )
 from services.billing_shop import shop_of
 
-MANUFACTURER_TYPE_NAME = load_parameters(
-    {'BILLING_MANUFACTURER_TYPE_NAME': str})['BILLING_MANUFACTURER_TYPE_NAME']
-
 # What a product says about itself, as the services read it.
-PRODUCT_FIELDS = ('sku', 'description', 'unit', 'barcode', 'min_stock', 'suggested_price',
+PRODUCT_FIELDS = ('sku', 'description', 'manufacturer_id', 'unit', 'barcode', 'min_stock',
+                  'suggested_price',
                   'requires_prescription', 'is_active', 'sin_activity_code',
                   'sin_product_code', 'sin_unit_code')
 
@@ -99,7 +97,7 @@ def product_record(product: Product) -> dict[str, Any]:
     '''
     record = {field: getattr(product, field) for field in PRODUCT_FIELDS}
     record.update(
-        laboratory = product.manufacturer.name if product.manufacturer else '',
+        laboratory = product.manufacturer.name,
         category = product.category.name if product.category else None,
         created_at = product.created_at.isoformat(timespec = 'seconds'),
         updated_at = (product.updated_at.isoformat(timespec = 'seconds')
@@ -108,39 +106,31 @@ def product_record(product: Product) -> dict[str, Any]:
     return record
 
 
-def manufacturer_named(
+def manufacturer_of(
     db: Session,
     shop: Shop,
-    name: str
+    supplier_id: int
 ) -> Supplier:
     '''
-        The laboratory of that name, created when the shop does not have it
-        yet — with the manufacturer type, created too if it is the first.
+        The laboratory of a product: a supplier of the shop, registered
+        before with its NIT, whose type can manufacture.
 
         Args:
             db (Session): The database session.
             shop (Shop): The shop.
-            name (str): The laboratory's name.
+            supplier_id (int): The supplier.
 
         Returns:
             Supplier: The laboratory.
+
+        Raises:
+            RegisterNotFoundError: MANUFACTURER_NOT_FOUND.
     '''
-    found = db.execute(select(Supplier).join(SupplierType).where(
-        Supplier.shop_id == shop.id, Supplier.name == name,
-        SupplierType.is_manufacturer.is_(True))).scalars().first()
-    if found is not None:
-        return found
-    kind = db.execute(select(SupplierType).where(
-        SupplierType.shop_id == shop.id, SupplierType.is_manufacturer.is_(True))
-        .order_by(SupplierType.id)).scalars().first()
-    if kind is None:
-        kind = SupplierType(shop_id = shop.id, name = MANUFACTURER_TYPE_NAME,
-                            is_manufacturer = True)
-    laboratory = Supplier(shop_id = shop.id, supplier_type = kind, name = name)
-    db.add(laboratory)
-    db.flush()
-    message = f'Laboratory {name} registered for shop {shop.id} from a product.'
-    logger.info(message)
+    laboratory = db.execute(select(Supplier).join(SupplierType).where(
+        Supplier.shop_id == shop.id, Supplier.id == supplier_id,
+        SupplierType.is_manufacturer.is_(True))).scalar_one_or_none()
+    if laboratory is None:
+        raise RegisterNotFoundError(detail = CatalogError.MANUFACTURER_NOT_FOUND.value)
     return laboratory
 
 

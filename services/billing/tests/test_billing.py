@@ -34,8 +34,10 @@ from schemas.billing import (
     SaleStatus
 )
 from schemas.billing_cash import CashOpenIn
+from schemas.billing_catalog import SupplierIn, SupplierTypeIn
 from services import (
     billing,
+    billing_catalog,
     billing_cash,
     billing_purchases,
     billing_reports,
@@ -46,6 +48,7 @@ from services import (
 OWNER = 'farmacia.demo@bearsoft.com.bo'
 OTHER_OWNER = 'otra.farmacia@bearsoft.com.bo'
 CASHIER = 'cajera@farmacia.bo'
+LAB_NIT = '1020304050'
 
 TODAY = date(2026, 9, 22)
 SOON = TODAY + timedelta(days = 30)
@@ -69,11 +72,30 @@ def _database():
         trade_name = 'Farmacia Demo', document = '1234567', sale_series = 'A'
     ))
     billing_cash.open_session(session, OWNER, CASHIER, CashOpenIn(opening_cash = 0))
+    laboratory = billing_catalog.create_supplier_type(session, OWNER, SupplierTypeIn(
+        name = 'Laboratorio', is_manufacturer = True))
+    billing_catalog.create_supplier(session, OWNER, SupplierIn(
+        supplier_type_id = laboratory.id, name = 'Lab Demo', document = LAB_NIT))
     yield session
     session.rollback()
     source.close()
     LegacyBase.metadata.drop_all(ENGINE, tables = TABLES)
     Base.metadata.drop_all(ENGINE, tables = MODEL_TABLES)
+
+
+def _laboratory(db) -> int:
+    '''
+        The demo shop's laboratory: a supplier registered with its NIT, of a
+        type that manufactures.
+
+        Args:
+            db (Session): The database session.
+
+        Returns:
+            int: Its id.
+    '''
+    return next(supplier.id for supplier in billing_catalog.list_suppliers(db, OWNER).items
+                if supplier.document == LAB_NIT)
 
 
 def _register(
@@ -93,7 +115,7 @@ def _register(
             ProductOut: The stored product.
     '''
     return billing.create_product(db, OWNER, ProductIn(
-        sku = sku, description = description, laboratory = 'Lab Demo'
+        sku = sku, description = description, manufacturer_id = _laboratory(db)
     ))
 
 
@@ -174,7 +196,7 @@ def test_catalogue_reports_stock_and_the_price_that_will_be_charged(db):
 def test_a_product_below_its_minimum_is_flagged(db):
     '''The pharmacy has to see what it is about to run out of.'''
     billing.create_product(db, OWNER, ProductIn(
-        sku = 'IBU400', description = 'Ibuprofeno 400 mg', laboratory = 'Lab Demo',
+        sku = 'IBU400', description = 'Ibuprofeno 400 mg', manufacturer_id = _laboratory(db),
         min_stock = 20
     ))
     _receive(db, [PurchaseLineIn(sku = 'IBU400', quantity = 5,
@@ -189,7 +211,7 @@ def test_a_product_below_its_minimum_is_flagged(db):
 def test_the_suggested_price_is_the_products_and_can_change(db):
     '''The supplier's price lives on the product, apart from what each lot charges.'''
     billing.create_product(db, OWNER, ProductIn(
-        sku = 'IBU400', description = 'Ibuprofeno 400 mg', laboratory = 'Lab Demo',
+        sku = 'IBU400', description = 'Ibuprofeno 400 mg', manufacturer_id = _laboratory(db),
         suggested_price = 4.5
     ))
     _receive(db, [PurchaseLineIn(sku = 'IBU400', quantity = 5,
@@ -563,7 +585,7 @@ def test_dashboard_lists_what_is_running_out(db):
         not "low", it is simply not tracked.
     '''
     billing.create_product(db, OWNER, ProductIn(
-        sku = 'IBU400', description = 'Ibuprofeno 400 mg', laboratory = 'Lab Demo',
+        sku = 'IBU400', description = 'Ibuprofeno 400 mg', manufacturer_id = _laboratory(db),
         min_stock = 10
     ))
     _register(db)
@@ -582,7 +604,7 @@ def test_dashboard_ranks_products_by_what_they_charged(db):
     '''What sold most is measured in money, not in boxes.'''
     _register(db)
     billing.create_product(db, OWNER, ProductIn(
-        sku = 'VIT-C', description = 'Vitamina C 1 g', laboratory = 'Lab Demo'
+        sku = 'VIT-C', description = 'Vitamina C 1 g', manufacturer_id = _laboratory(db)
     ))
     _receive(db, [
         PurchaseLineIn(sku = 'PARA500', quantity = 50, unit_cost = 3.0, sale_price = 6.0),

@@ -19,7 +19,7 @@ from schemas.billing_catalog import (
 )
 from schemas.billing_shop import ShopIn
 from services import billing, billing_catalog, billing_shop
-from tests.test_billing import OTHER_OWNER, OWNER, _database # pylint: disable=unused-import
+from tests.test_billing import OTHER_OWNER, OWNER, _database, _laboratory # pylint: disable=unused-import
 
 
 def _distributor(db) -> int:
@@ -28,17 +28,17 @@ def _distributor(db) -> int:
         name = 'Droguería')).id
 
 
-def test_a_laboratory_named_by_a_product_is_a_supplier_that_manufactures(db):
-    '''The first laboratory brings the manufacturer type; the second reuses both.'''
+def test_a_product_points_to_a_registered_laboratory(db):
+    '''Its laboratory is a supplier registered before, of a type that manufactures.'''
     billing.create_product(db, OWNER, ProductIn(sku = 'PARA500', description = 'Paracetamol',
-                                                laboratory = 'Lab Demo', category = 'Analgésicos'))
-    billing.create_product(db, OWNER, ProductIn(sku = 'IBU400', description = 'Ibuprofeno',
-                                                laboratory = 'Lab Demo'))
-    suppliers = billing_catalog.list_suppliers(db, OWNER)
-    kinds = billing_catalog.list_supplier_types(db, OWNER)
-    assert (suppliers.total, kinds.total) == (1, 1)
-    assert kinds.items[0].is_manufacturer
-    assert kinds.items[0].name == billing_catalog.MANUFACTURER_TYPE_NAME
+                                                manufacturer_id = _laboratory(db),
+                                                category = 'Analgésicos'))
+    distributor = billing_catalog.create_supplier(db, OWNER, SupplierIn(
+        supplier_type_id = _distributor(db), name = 'Droguería', document = '777'))
+    with pytest.raises(RegisterNotFoundError) as not_a_maker:
+        billing.create_product(db, OWNER, ProductIn(sku = 'IBU400', description = 'Ibuprofeno',
+                                                    manufacturer_id = distributor.id))
+    assert not_a_maker.value.detail == CatalogError.MANUFACTURER_NOT_FOUND.value
     assert [category.name for category in billing_catalog.list_categories(db, OWNER).items] == [
         'Analgésicos']
 
@@ -46,12 +46,13 @@ def test_a_laboratory_named_by_a_product_is_a_supplier_that_manufactures(db):
 def test_a_product_reads_its_laboratory_and_category_by_name(db):
     '''What the rest of the service reads is the same record as before.'''
     billing.create_product(db, OWNER, ProductIn(sku = 'PARA500', description = 'Paracetamol',
-                                                laboratory = 'Lab Demo'))
-    billing.update_product(db, OWNER, 'PARA500', ProductPatch(laboratory = 'Lab Nuevo',
-                                                               category = 'Fiebre'))
+                                                manufacturer_id = _laboratory(db)))
+    billing.update_product(db, OWNER, 'PARA500', ProductPatch(category = 'Fiebre'))
     shop = billing_shop.shop_of(db, OWNER)
     record = billing_catalog.product_record(billing_catalog.find_product(db, shop, 'PARA500'))
-    assert (record['laboratory'], record['category']) == ('Lab Nuevo', 'Fiebre')
+    assert (record['laboratory'], record['category']) == ('Lab Demo', 'Fiebre')
+    assert record['manufacturer_id'] == _laboratory(db)
+    assert billing_catalog.manufacturer_of(db, shop, _laboratory(db)).name == 'Lab Demo'
     assert [product.sku for product in billing_catalog.shop_products(db, shop)] == ['PARA500']
 
 
@@ -98,23 +99,23 @@ def test_another_shop_does_not_reach_a_supplier_or_its_type(db):
     '''Another shop's supplier answers like one that does not exist.'''
     billing_shop.save_shop(db, OTHER_OWNER, ShopIn(trade_name = 'Otra'), OTHER_OWNER)
     supplier = billing_catalog.create_supplier(db, OWNER, SupplierIn(
-        supplier_type_id = _distributor(db), name = 'Droguería Demo'))
+        supplier_type_id = _distributor(db), name = 'Droguería Demo', document = '555'))
     with pytest.raises(RegisterNotFoundError) as foreign:
         billing_catalog.update_supplier(db, OTHER_OWNER, SupplierEdit(
             supplier_id = supplier.id, name = 'x'))
     assert foreign.value.detail == CatalogError.SUPPLIER_NOT_FOUND.value
     with pytest.raises(RegisterNotFoundError) as foreign_type:
         billing_catalog.create_supplier(db, OTHER_OWNER, SupplierIn(
-            supplier_type_id = supplier.supplier_type_id, name = 'x'))
+            supplier_type_id = supplier.supplier_type_id, name = 'x', document = '1'))
     assert foreign_type.value.detail == CatalogError.SUPPLIER_TYPE_NOT_FOUND.value
 
 
 def test_who_offers_a_product_is_recorded_once(db):
     '''A supplier offers a product once, with its own code for it.'''
     billing.create_product(db, OWNER, ProductIn(sku = 'PARA500', description = 'Paracetamol',
-                                                laboratory = 'Lab Demo'))
+                                                manufacturer_id = _laboratory(db)))
     supplier = billing_catalog.create_supplier(db, OWNER, SupplierIn(
-        supplier_type_id = _distributor(db), name = 'Droguería Demo'))
+        supplier_type_id = _distributor(db), name = 'Droguería Demo', document = '555'))
     link = billing_catalog.add_product_supplier(db, OWNER, ProductSupplierNew(
         sku = 'PARA500', supplier_id = supplier.id, supplier_code = 'D-77'))
     assert (link.supplier_name, link.supplier_code) == ('Droguería Demo', 'D-77')

@@ -19,6 +19,7 @@ class CatalogError(str, Enum):
     CATEGORY_NOT_FOUND = 'CATEGORY_NOT_FOUND'
     CATEGORY_ALREADY_EXISTS = 'CATEGORY_ALREADY_EXISTS'
     PRODUCT_SUPPLIER_ALREADY_EXISTS = 'PRODUCT_SUPPLIER_ALREADY_EXISTS'
+    MANUFACTURER_NOT_FOUND = 'MANUFACTURER_NOT_FOUND'
 
 
 class SupplierTypeIn(BaseModel):
@@ -68,7 +69,7 @@ class SupplierIn(BaseModel):
     '''
     supplier_type_id: int
     name: str = Field(..., min_length = 1, max_length = 200)
-    document: str | None = Field(None, max_length = 40, description = 'NIT.')
+    document: str = Field(..., min_length = 1, max_length = 40, description = 'NIT.')
     address: str | None = Field(None, max_length = 300)
     contact_name: str | None = Field(None, max_length = 200)
     phone: str | None = Field(None, max_length = 40)
@@ -83,7 +84,7 @@ class SupplierPatch(BaseModel):
     '''
     supplier_type_id: int | None = None
     name: str | None = Field(None, min_length = 1, max_length = 200)
-    document: str | None = Field(None, max_length = 40)
+    document: str | None = Field(None, min_length = 1, max_length = 40)
     address: str | None = Field(None, max_length = 300)
     contact_name: str | None = Field(None, max_length = 200)
     phone: str | None = Field(None, max_length = 40)

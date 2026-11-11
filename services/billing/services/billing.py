@@ -39,7 +39,7 @@ from schemas.billing_shop import InvoiceSettingsIn, ShopIn
 from services.billing_catalog import (
     category_named,
     find_product,
-    manufacturer_named,
+    manufacturer_of,
     product_record,
     shop_products
 )
@@ -358,9 +358,9 @@ def create_product(
     if find_product(db, shop, product.sku) is not None:
         raise RegisterAlreadyExistsError(detail = BillingError.SKU_ALREADY_EXISTS.value)
 
-    fields = product.model_dump(mode = 'json', exclude = {'laboratory', 'category'})
+    fields = product.model_dump(mode = 'json', exclude = {'manufacturer_id', 'category'})
     stored = Product(shop_id = shop.id, **fields,
-                     manufacturer = manufacturer_named(db, shop, product.laboratory),
+                     manufacturer = manufacturer_of(db, shop, product.manufacturer_id),
                      category = category_named(db, shop, product.category))
     db.add(stored)
     db.flush()
@@ -396,8 +396,8 @@ def update_product(
         raise RegisterNotFoundError(detail = BillingError.PRODUCT_NOT_FOUND.value)
 
     changes = patch.model_dump(mode = 'json', exclude_none = True)
-    if 'laboratory' in changes:
-        stored.manufacturer = manufacturer_named(db, shop, changes.pop('laboratory'))
+    if 'manufacturer_id' in changes:
+        stored.manufacturer = manufacturer_of(db, shop, changes.pop('manufacturer_id'))
     if 'category' in changes:
         stored.category = category_named(db, shop, changes.pop('category'))
     for field, value in changes.items():

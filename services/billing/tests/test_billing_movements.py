@@ -12,6 +12,7 @@ from tests.test_billing import ( # pylint: disable=unused-import
     LATER,
     OWNER,
     _database,
+    _laboratory,
     _receive,
     _register,
     _sell
@@ -72,6 +73,6 @@ def test_a_credit_note_sends_itself_and_its_movement_on_its_day(db):
 def test_the_category_travels_with_the_product(db):
     '''What the shop groups a product under reaches SmartDecisions' master.'''
     product = billing.create_product(db, OWNER, ProductIn(
-        sku = 'IBU400', description = 'Ibuprofeno 400', laboratory = 'Lab',
+        sku = 'IBU400', description = 'Ibuprofeno 400', manufacturer_id = _laboratory(db),
         category = 'Analgésicos'))
     assert billing_bridge.product_record(product)['category'] == 'Analgésicos'
