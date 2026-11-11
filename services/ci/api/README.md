@@ -528,8 +528,17 @@ claves SSH.
 
 **Requisitos en la computadora (una sola vez):** el plugin de Session Manager
 (`brew install --cask session-manager-plugin`) y el cliente `psql`
-(`brew install libpq`; queda en `/opt/homebrew/opt/libpq/bin`, que conviene
-agregar al `PATH`).
+(`brew install libpq`). Homebrew no enlaza `libpq` al `PATH`; se agrega así:
+
+```bash
+echo 'export PATH="/opt/homebrew/opt/libpq/bin:$PATH"' >> ~/.zshrc
+source ~/.zshrc
+```
+
+Las sesiones las abre el usuario IAM del perfil `deploy_ml` (`terraform`):
+por eso se llaman `terraform-…`. Un túnel sin tráfico se cierra solo a los
+20 minutos (*«timed out due to inactivity»*). Con el túnel abierto,
+`nc -vz 127.0.0.1 15432` comprueba que el puerto local llega a la base.
 
 **La primera vez de un servicio, en este orden** (ejemplo con BILLING):
 
@@ -558,7 +567,7 @@ agregar al `PATH`).
 
    ```bash
    cd services/billing
-   DB_HOST=localhost DB_PORT=15432 ../../../.venv/bin/python -c "
+   DB_HOST=127.0.0.1 DB_PORT=15432 ../../../.venv/bin/python -c "
    from core.db_connection import ENGINE, Base
    from models.billing import MODEL_TABLES
    from models.billing_tables import TABLES, LegacyBase
@@ -576,7 +585,7 @@ agregar al `PATH`).
    contraseña, la del `.env` del servicio):
 
    ```bash
-   psql "host=localhost port=15432 user=billing dbname=billing sslmode=require" \
+   psql "host=127.0.0.1 port=15432 user=billing dbname=billing sslmode=require" \
        -f services/billing/models/billing_parameters.sql
    ```
 
@@ -600,7 +609,7 @@ Con el usuario del servicio, que es el dueño de su base (ejemplo con
 `billing`). Desde la computadora, con el túnel abierto (paso 6.2):
 
 ```bash
-psql "host=localhost port=15432 user=billing dbname=billing sslmode=require"
+psql "host=127.0.0.1 port=15432 user=billing dbname=billing sslmode=require"
 ```
 
 o desde la sesión de la NAT (paso 3), sin túnel:
