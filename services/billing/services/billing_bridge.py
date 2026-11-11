@@ -37,7 +37,7 @@ from core.environment import load_and_validate_env_vars
 from core.exceptions import RegisterNotFoundError
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt, load_parameters
-from models.billing_records import LOTS_TABLE, PURCHASES_TABLE, PURCHASE_SORT_KEY
+from models.billing_records import PURCHASES_TABLE
 from schemas.billing import PaymentMethod, ProductOut, PurchaseNoteOut, SaleNoteOut, SaleStatus
 from schemas.billing_returns import CreditNoteOut
 from schemas.billing_siat import InvoiceState, SiatCatalog
@@ -52,6 +52,7 @@ from services.billing import (
 from services.billing_returns import net_of_returns
 from services.billing_sales import read_sale, sale_out
 from services.billing_siat_codes import get_catalog
+from services.billing_stock import shop_lots
 from services.billing_store import after_commit
 
 VAT_RATE = load_parameters({'BILLING_VAT_RATE': float})['BILLING_VAT_RATE']
@@ -434,7 +435,8 @@ def lot_shares(
     purchases: list[dict[str, Any]]
 ) -> dict[str, float]:
     '''
-        Each lot's merchandise share, from the purchase it came in.
+        Each lot's merchandise share, from the purchase it came in: every
+        purchase keeps, line by line, the lot it created.
 
         Args:
             lots (list[dict[str, Any]]): Stored lots.
@@ -443,8 +445,9 @@ def lot_shares(
         Returns:
             dict[str, float]: Share per lot id.
     '''
-    share = {purchase[PURCHASE_SORT_KEY]: merchandise_share(purchase) for purchase in purchases}
-    return {lot['lot_id']: share.get(lot['purchase_id'], 1.0) for lot in lots}
+    share = {line['lot_id']: merchandise_share(purchase)
+             for purchase in purchases for line in purchase['lines']}
+    return {lot['lot_id']: share.get(lot['lot_id'], 1.0) for lot in lots}
 
 
 def stock_rows(
@@ -465,7 +468,7 @@ def stock_rows(
         Returns:
             list[dict[str, Any]]: Rows in SmartDecisions' stock contract.
     '''
-    stored = read_partition(db, LOTS_TABLE, owner)
+    stored = shop_lots(db, owner)
     shares = lot_shares(stored, read_partition(db, PURCHASES_TABLE, owner))
     lots: dict[str, list[dict[str, Any]]] = {}
     for lot in stored:

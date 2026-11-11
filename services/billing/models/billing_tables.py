@@ -12,8 +12,6 @@
 
     | Table                  | Primary key                       |
     |------------------------|-----------------------------------|
-    | billing_products       | owner, sku                        |
-    | billing_lots           | owner, sku, lot_id                |
     | billing_sales          | owner, sale_id                    |
     | billing_purchases      | owner, purchase_id                |
     | billing_settings       | owner, setting_key                |
@@ -29,7 +27,6 @@ from typing import Any
 
 from sqlalchemy import (
     JSON,
-    Boolean,
     Date,
     DateTime,
     Index,
@@ -67,43 +64,6 @@ def _document() -> JSON:
 def _quantity() -> Numeric:
     '''Units, which a fractioned sale (a blister of a box) makes non-integer.'''
     return Numeric(14, 3, asdecimal = False)
-
-
-class ProductRow(LegacyBase):  # pylint: disable=too-few-public-methods
-    '''A SKU in one shop's catalogue.'''
-    __tablename__ = 'billing_legacy_products'
-    owner: Mapped[str] = mapped_column(String(OWNER_LENGTH), primary_key = True)
-    sku: Mapped[str] = mapped_column(String(40), primary_key = True)
-    description: Mapped[str] = mapped_column(String(200))
-    laboratory: Mapped[str] = mapped_column(String(120))
-    category: Mapped[str | None] = mapped_column(String(80))
-    unit: Mapped[str] = mapped_column(String(20), default = 'UNIT')
-    barcode: Mapped[str | None] = mapped_column(String(60))
-    min_stock: Mapped[float] = mapped_column(_quantity(), default = 0)
-    suggested_price: Mapped[float | None] = mapped_column(_money())
-    requires_prescription: Mapped[bool] = mapped_column(Boolean, default = False)
-    is_active: Mapped[bool] = mapped_column(Boolean, default = True)
-    sin_activity_code: Mapped[str | None] = mapped_column(String(20))
-    sin_product_code: Mapped[str | None] = mapped_column(String(20))
-    sin_unit_code: Mapped[int | None] = mapped_column(Integer)
-    created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone = True))
-    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone = True))
-
-
-class LotRow(LegacyBase):  # pylint: disable=too-few-public-methods
-    '''One batch of one SKU, with the cost it came in at and its sale price.'''
-    __tablename__ = 'billing_legacy_lots'
-    owner: Mapped[str] = mapped_column(String(OWNER_LENGTH), primary_key = True)
-    sku: Mapped[str] = mapped_column(String(40), primary_key = True)
-    lot_id: Mapped[str] = mapped_column(String(60), primary_key = True)
-    unit_cost: Mapped[float] = mapped_column(_money())
-    sale_price: Mapped[float] = mapped_column(_money())
-    quantity_received: Mapped[float] = mapped_column(_quantity())
-    quantity_remaining: Mapped[float] = mapped_column(_quantity())
-    received_at: Mapped[datetime] = mapped_column(DateTime(timezone = True))
-    lot_code: Mapped[str | None] = mapped_column(String(60))
-    expiry_date: Mapped[date | None] = mapped_column(Date)
-    purchase_id: Mapped[str | None] = mapped_column(String(60))
 
 
 class SaleRow(LegacyBase):  # pylint: disable=too-few-public-methods
@@ -218,6 +178,6 @@ class CustomerRow(LegacyBase):  # pylint: disable=too-few-public-methods
 # BILLING's tables, created by SQLAlchemy when the service starts. The
 # metadata is shared with anything else built on Base, so the list is explicit.
 TABLES = [row.__table__ for row in (
-    ProductRow, LotRow, SaleRow, PurchaseRow, SettingRow, CashSessionRow,
+    SaleRow, PurchaseRow, SettingRow, CashSessionRow,
     CashMovementRow, CustomerRow
 )]

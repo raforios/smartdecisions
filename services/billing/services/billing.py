@@ -18,9 +18,6 @@ from core.utils import get_current_time_gmt, load_parameters
 from models.billing import Branch, PointOfSale, Shop
 from models.billing_catalog import Product
 from models.billing_records import (
-    LOTS_TABLE,
-    OWNER_KEY,
-    PRODUCT_SORT_KEY,
     PURCHASE_COUNTER_KEY,
     SALE_COUNTER_KEY,
     SETTINGS_TABLE
@@ -31,7 +28,6 @@ from schemas.billing import (
     ProductIn,
     ProductOut,
     ProductPatch,
-    ProductsResponse,
     SettingsResponse
 )
 from schemas.billing_siat import InvoiceState
@@ -409,73 +405,7 @@ def update_product(
     return ProductOut(**product_record(stored))
 
 
-def list_products(
-    db: Session,
-    owner: str,
-    only_active: bool = False
-) -> ProductsResponse:
-    '''
-        The catalogue with the stock its lots add up to.
-
-        One query for the products and one for every lot of the pharmacy: the
-        alternative — a query per SKU — turned a shelf of six hundred articles
-        into six hundred round trips.
-
-        Args:
-            db (Session): The database session.
-            owner (str): The pharmacy.
-            only_active (bool): Leave out what was deactivated.
-
-        Returns:
-            ProductsResponse: Catalogue with availability.
-    '''
-    products = list(products_by_sku(db, owner).values())
-    lots = read_partition(db, LOTS_TABLE, owner)
-
-    by_sku: dict[str, list[dict[str, Any]]] = {}
-    for lot in lots:
-        if lot.get('quantity_remaining', 0) > 0:
-            by_sku.setdefault(lot['sku'], []).append(lot)
-
-    items: list[ProductOut] = []
-    for stored in sorted(products, key = lambda row: row[PRODUCT_SORT_KEY]):
-        if only_active and not stored.get('is_active', True):
-            continue
-        items.append(_product_out(stored, by_sku.get(stored[PRODUCT_SORT_KEY], [])))
-
-    return ProductsResponse(items = items, total = len(items))
-
-
-def get_product(
-    db: Session,
-    owner: str,
-    sku: str
-) -> ProductOut:
-    '''
-        One SKU with its availability.
-
-        Args:
-            db (Session): The database session.
-            owner (str): The pharmacy.
-            sku (str): Product to read.
-
-        Returns:
-            ProductOut: The product.
-
-        Raises:
-            RegisterNotFoundError: No such SKU in this pharmacy.
-    '''
-    stored = _read_product(db, owner, sku)
-    if stored is None:
-        raise RegisterNotFoundError(detail = BillingError.PRODUCT_NOT_FOUND.value)
-    lots = [lot for lot in read_partition(
-                db, LOTS_TABLE, owner,
-                bounds = SortBounds(sort_key = 'lot_key', begins_with = f'{sku}#'))
-            if lot.get('quantity_remaining', 0) > 0]
-    return _product_out(stored, lots)
-
-
-def _read_product(
+def read_product(
     db: Session,
     owner: str,
     sku: str
@@ -494,40 +424,6 @@ def _read_product(
     shop = find_shop(db, owner)
     product = find_product(db, shop, sku) if shop else None
     return product_record(product) if product else None
-
-
-def _product_out(
-    stored: dict[str, Any],
-    lots: list[dict[str, Any]]
-) -> ProductOut:
-    '''
-        A stored product plus what its lots say about stock and price.
-
-        Args:
-            stored (dict[str, Any]): The product item.
-            lots (list[dict[str, Any]]): Its lots with units left.
-
-        Returns:
-            ProductOut: The product as the API returns it.
-    '''
-    available = sum(lot['quantity_remaining'] for lot in lots)
-    # The price that will actually be charged is the one on the batch that
-    # leaves first, which is the one expiring soonest.
-    ordered = sorted(lots, key = expiry_order)
-    fields = {key: value for key, value in stored.items() if key != OWNER_KEY}
-    fields.pop('available_quantity', None)
-    fields.pop('ready_to_invoice', None)
-    return ProductOut(
-        **fields,
-        available_quantity = available,
-        sale_price = ordered[0]['sale_price'] if ordered else None,
-        next_expiry = ordered[0].get('expiry_date') if ordered else None,
-        below_minimum = available < stored.get('min_stock', 0),
-        # The screen must be able to show what is still un-homologated before
-        # the SIN rejects the first invoice, not after.
-        ready_to_invoice = all(stored.get(code) for code in
-                               ('sin_activity_code', 'sin_product_code', 'sin_unit_code'))
-    )
 
 
 def expiry_order(lot: dict[str, Any]) -> tuple:

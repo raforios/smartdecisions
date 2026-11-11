@@ -23,7 +23,6 @@ from core.exceptions import (
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt
 from models.billing_records import (
-    LOTS_TABLE,
     OWNER_KEY,
     SALES_TABLE,
     SALE_COUNTER_KEY,
@@ -45,6 +44,7 @@ from schemas.billing import (
 from schemas.billing_siat import InvoiceQrOut, InvoiceState, SaleInvoice, SiatCatalog, SiatCodesOut
 from schemas.billing_returns import ReturnError
 from schemas.billing_reversals import ReversalError
+from schemas.billing_inventory import MovementType
 from services.billing_cash import require_sale_session
 from services.billing_customers import remember_customer
 from services.billing_sale_checks import masked_card, reject_repeated_lines, require_buyer
@@ -78,7 +78,7 @@ from services.billing import (
 )
 from services.billing_store import get_item
 from services.billing_siat_codes import get_catalog
-from services.billing_stock import allocate, draw_down, give_back
+from services.billing_stock import StockMove, allocate, draw_down, give_back, shop_lots
 
 # Money is rounded where it is charged, never where it is added: totals come
 # from already-rounded line amounts, so the printed note adds up.
@@ -159,7 +159,7 @@ def issue_sale(
                             InvoiceDraft(priced.lines, priced.products, payments,
                                          paper.codes if paper else None))
             if settings.invoicing_enabled else None)
-    draw_down(db, owner, priced.consumption)
+    draw_down(db, owner, priced.consumption, StockMove(MovementType.SALE, created_by))
 
     stamp = now_iso()
     item = SaleItem(
@@ -339,7 +339,7 @@ def cancel_sale(
         line['sku']: [SaleAllocation(**allocation) for allocation in line['allocations']]
         for line in stored['lines']
     }
-    give_back(db, owner, consumption)
+    give_back(db, owner, consumption, StockMove(MovementType.SALE_REVERSAL, cancelled_by))
 
     stored['status'] = SaleStatus.CANCELLED.value
     stored['cancelled_at'] = now_iso()
@@ -460,7 +460,8 @@ def _attach_invoice(
                                      sale_out(item.__dict__)))
     except (InvalidInputError, ServiceUnavailableError):
         # Refused, the sale is not issued: its units go back.
-        give_back(db, item.owner, consumption)
+        give_back(db, item.owner, consumption,
+                  StockMove(MovementType.SALE_REVERSAL, item.created_by))
         raise
     item.invoice = issued.invoice.model_dump(mode = 'json')
     item.invoice_xml = issued.xml
@@ -671,7 +672,7 @@ def _available_lots_by_sku(
             dict[str, list[dict[str, Any]]]: {sku: lots}.
     '''
     grouped: dict[str, list[dict[str, Any]]] = {}
-    for row in read_partition(db, LOTS_TABLE, owner):
+    for row in shop_lots(db, owner):
         if row.get('quantity_remaining', 0) > 0:
             grouped.setdefault(row['sku'], []).append(row)
     return grouped

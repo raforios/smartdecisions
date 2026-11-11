@@ -32,8 +32,6 @@ from models.billing_records import (
     CASH_MOVEMENTS_TABLE,
     CASH_SESSIONS_TABLE,
     CUSTOMERS_TABLE,
-    LOTS_TABLE,
-    PRODUCTS_TABLE,
     PURCHASES_TABLE,
     SALES_TABLE,
     SETTINGS_TABLE
@@ -42,8 +40,6 @@ from models.billing_tables import (
     CashMovementRow,
     CashSessionRow,
     CustomerRow,
-    LotRow,
-    ProductRow,
     PurchaseRow,
     SaleRow,
     SettingRow
@@ -77,8 +73,6 @@ class TableShape:
 
 
 SHAPES: dict[str, TableShape] = {
-    PRODUCTS_TABLE: TableShape(ProductRow, 'sku'),
-    LOTS_TABLE: TableShape(LotRow, 'lot_key', ('sku', 'lot_id')),
     SALES_TABLE: TableShape(SaleRow, 'sale_id'),
     PURCHASES_TABLE: TableShape(PurchaseRow, 'purchase_id'),
     SETTINGS_TABLE: TableShape(SettingRow, 'setting_key', document = True),
@@ -416,35 +410,6 @@ def take_counter(
     row.value = {**(row.value or {}), 'last_number': taken}
     db.flush()
     return taken
-
-
-def add_to_lot(
-    db: Session,
-    owner: str,
-    lot_key_value: str,
-    units: float
-) -> bool:
-    '''
-        Moves units in (positive) or out (negative) of one lot, only while it
-        still holds what is taken out. One UPDATE with the condition inside,
-        so two tills cannot both sell the last box.
-
-        Args:
-            db (Session): The database session.
-            owner (str): The shop.
-            lot_key_value (str): "sku#lot_id".
-            units (float): Units to add, negative to take.
-
-        Returns:
-            bool: False when the lot is gone or no longer holds the units.
-    '''
-    sku, lot_id = lot_key_value.split('#', 1)
-    statement = (LotRow.__table__.update()
-                 .where(LotRow.owner == owner, LotRow.sku == sku, LotRow.lot_id == lot_id)
-                 .values(quantity_remaining = LotRow.quantity_remaining + units))
-    if units < 0:
-        statement = statement.where(LotRow.quantity_remaining >= -units)
-    return db.execute(statement).rowcount == 1
 
 
 def scan_prefix(

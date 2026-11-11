@@ -16,12 +16,14 @@ from core.exceptions import InvalidInputError, RegisterAlreadyExistsError, Regis
 from controllers import billing as billing_controllers
 from controllers import billing_cash as controllers
 from controllers import billing_catalog as catalog_controllers
+from controllers import billing_inventory as inventory_controllers
 from controllers import billing_shop as shop_controllers
 from routes import (
     billing as billing_routes,
     billing_cash as cash_routes,
     billing_catalog as catalog_routes,
     billing_customers as customers_routes,
+    billing_inventory as inventory_routes,
     billing_manual as manual_routes,
     billing_returns as returns_routes,
     billing_reversals as reversals_routes,
@@ -74,6 +76,17 @@ from schemas.billing_catalog import (
     SupplierTypeEdit,
     SupplierTypeIn,
     SuppliersResponse
+)
+from schemas.billing_inventory import (
+    AdjustmentIn,
+    AdjustmentLineIn,
+    AdjustmentOut,
+    AdjustmentReason,
+    MovementQuery,
+    MovementsResponse,
+    TransferIn,
+    TransferLineIn,
+    TransferOut
 )
 from schemas.billing_shop import (
     BranchEdit,
@@ -273,6 +286,34 @@ def test_the_catalogue_master_endpoints_return_their_models_and_audit_changes(
                        ('ProductSupplier', 'CREATE')]
 
 
+def test_the_inventory_endpoints_return_their_models_and_audit_changes(
+    db,
+    audited
+):
+    '''The initial inventory, a transfer and the stock card.'''
+    _register(db)
+    branch = _call(shop_controllers.list_branches_controller, db = db).items[0]
+    adjustment = _call(inventory_controllers.adjust_inventory_controller, db = db,
+                       adjustment = AdjustmentIn(
+                           branch_id = branch.id, reason = AdjustmentReason.INITIAL_LOAD,
+                           lines = [AdjustmentLineIn(sku = 'PARA500', quantity = 5,
+                                                     unit_cost = 3.0, sale_price = 6.0)]))
+    assert isinstance(adjustment, AdjustmentOut)
+    north = _call(shop_controllers.create_branch_controller, db = db,
+                  branch = BranchIn(sin_code = 1, name = 'Norte'))
+    transfer = _call(inventory_controllers.transfer_stock_controller, db = db,
+                     transfer = TransferIn(from_branch_id = branch.id, to_branch_id = north.id,
+                                           lines = [TransferLineIn(
+                                               lot_id = adjustment.movements[0].lot_id,
+                                               quantity = 2)]))
+    assert isinstance(transfer, TransferOut)
+    card = _call(inventory_controllers.list_movements_controller, db = db,
+                 query = MovementQuery(sku = 'PARA500'))
+    assert isinstance(card, MovementsResponse) and card.total == 3
+    assert audited == [('InventoryAdjustment', 'CREATE'), ('Branch', 'CREATE'),
+                       ('Transfer', 'CREATE')]
+
+
 def test_the_dashboard_returns_its_model(db):
     '''Today's sale is on the dashboard of today.'''
     _register(db)
@@ -298,7 +339,8 @@ def test_every_route_saves_in_one_transaction_before_answering():
         A route on the plain session would lose what it writes, and one on
         the request scope would commit after answering.
     '''
-    modules = (billing_routes, cash_routes, catalog_routes, customers_routes, manual_routes,
+    modules = (billing_routes, cash_routes, catalog_routes, customers_routes, inventory_routes,
+               manual_routes,
                returns_routes, reversals_routes, shop_routes, siat_routes)
     sessions = [dependency for module in modules for route in module.router.routes
                 for dependency in _dependencies(route.dependant)

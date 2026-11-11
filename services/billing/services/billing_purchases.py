@@ -36,7 +36,6 @@ from services.billing import (
     date_window,
     document_id,
     get_settings,
-    new_id,
     next_number,
     now_iso,
     products_by_sku,
@@ -81,16 +80,14 @@ def receive_purchase(
             raise RegisterNotFoundError(detail = BillingError.PRODUCT_NOT_FOUND.value)
 
         lot = LotItem(
-            owner = owner, sku = line.sku, lot_id = new_id(),
-            unit_cost = line.unit_cost, sale_price = line.sale_price,
-            quantity_received = line.quantity, quantity_remaining = line.quantity,
-            received_at = stamp, lot_code = line.lot_code,
+            sku = line.sku, unit_cost = line.unit_cost, sale_price = line.sale_price,
+            quantity_received = line.quantity, lot_code = line.lot_code,
             expiry_date = line.expiry_date.isoformat() if line.expiry_date else None,
             purchase_id = purchase_id
         )
-        create_lot(db, owner, lot)
+        created = create_lot(db, owner, lot, created_by)
         lines.append(PurchaseLineOut(
-            **line.model_dump(mode = 'json'), lot_id = lot.lot_id,
+            **line.model_dump(mode = 'json'), lot_id = created.lot_id,
             total_cost = round(line.quantity * line.unit_cost, MONEY_DECIMALS)
         ))
 

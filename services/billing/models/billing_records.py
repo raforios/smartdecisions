@@ -8,6 +8,9 @@
     the sale and purchase identifiers start with their timestamp, so a date
     window is a range on that key and not a filter over the table.
 '''
+# The records mirror the stored documents field by field until the services
+# move to the relational model, when this module goes away.
+# pylint: disable=too-many-instance-attributes
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -15,16 +18,12 @@ from models.billing_tables import (
     CashMovementRow,
     CashSessionRow,
     CustomerRow,
-    LotRow,
-    ProductRow,
     PurchaseRow,
     SaleRow,
     SettingRow
 )
 
 # The names the services pass to `billing_store`, taken from the models.
-PRODUCTS_TABLE = ProductRow.__tablename__
-LOTS_TABLE = LotRow.__tablename__
 SALES_TABLE = SaleRow.__tablename__
 PURCHASES_TABLE = PurchaseRow.__tablename__
 SETTINGS_TABLE = SettingRow.__tablename__
@@ -33,8 +32,6 @@ CASH_MOVEMENTS_TABLE = CashMovementRow.__tablename__
 CUSTOMERS_TABLE = CustomerRow.__tablename__
 
 OWNER_KEY = 'owner'
-PRODUCT_SORT_KEY = 'sku'
-LOT_SORT_KEY = 'lot_key'
 SALE_SORT_KEY = 'sale_id'
 PURCHASE_SORT_KEY = 'purchase_id'
 SETTING_SORT_KEY = 'setting_key'
@@ -50,51 +47,6 @@ SALE_COUNTER_KEY = 'counter#sale'
 PURCHASE_COUNTER_KEY = 'counter#purchase'
 
 
-def lot_key(
-    sku: str,
-    lot_id: str
-) -> str:
-    '''
-        The sort key of a lot.
-
-        Args:
-            sku (str): Product the lot belongs to.
-            lot_id (str): Identifier of the lot.
-
-        Returns:
-            str: "sku#lot_id".
-    '''
-    return f'{sku}#{lot_id}'
-
-
-@dataclass
-class ProductItem:
-    '''
-        A SKU in one shop's catalogue.
-    '''
-    owner: str
-    sku: str
-    description: str
-    laboratory: str
-    category: str | None = None
-    unit: str = 'UNIT'
-    barcode: str | None = None
-    min_stock: float = 0
-    # The supplier's suggested price is the product's; what the shop charges
-    # is each lot's `sale_price` (Rafael, 3-nov-2026).
-    suggested_price: float | None = None
-    requires_prescription: bool = False
-    is_active: bool = True
-    # Homologation before the SIN: economic activity, product code and unit of
-    # measure, each from its catalogue. Empty until the pharmacy fills them in;
-    # without them the product cannot travel on an electronic invoice.
-    sin_activity_code: str | None = None
-    sin_product_code: str | None = None
-    sin_unit_code: int | None = None
-    created_at: str | None = None
-    updated_at: str | None = None
-
-
 @dataclass
 class LotItem:
     '''
@@ -102,27 +54,14 @@ class LotItem:
         sells at. Both belong to the batch: the laboratory sets them per
         purchase, so the same product on the same shelf can carry two prices.
     '''
-    owner: str
     sku: str
-    lot_id: str
     unit_cost: float
     sale_price: float
     quantity_received: float
-    quantity_remaining: float
-    received_at: str
     lot_code: str | None = None
     expiry_date: str | None = None
     purchase_id: str | None = None
 
-    @property
-    def sort_key(self) -> str:
-        '''
-            The sort key this lot is stored under.
-
-            Returns:
-                str: "sku#lot_id".
-        '''
-        return lot_key(self.sku, self.lot_id)
 
 
 @dataclass

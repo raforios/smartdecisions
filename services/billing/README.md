@@ -59,6 +59,9 @@ The API **endpoints**, grouped by feature. All of them require `Authorization: B
 | `PATCH` | `/v1/billing/categories/{category_id}` | Renames a category. |
 | `GET` | `/v1/billing/products/{sku}/suppliers` | Who offers a product. |
 | `POST` | `/v1/billing/products/{sku}/suppliers` | Records that a supplier offers a product, with its code for it. |
+| `POST` | `/v1/billing/inventory/adjustments` | Adjusts stock in a branch: the **initial inventory** (`INITIAL_LOAD`, each line creates a lot), a count, damage, expiry. |
+| `POST` | `/v1/billing/inventory/transfers` | Sends units of lots from one branch to another, out and in at once. |
+| `GET` | `/v1/billing/inventory/movements` | The **stock card** (kárdex): every movement, by product, branch and days. |
 
 ### Products and Batches
 

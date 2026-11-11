@@ -266,7 +266,7 @@ def update_branch(
         Raises:
             RegisterNotFoundError: SHOP_NOT_FOUND or BRANCH_NOT_FOUND.
     '''
-    branch = _branch_of(shop_of(db, owner), edit.branch_id)
+    branch = branch_of(shop_of(db, owner), edit.branch_id)
     for field, value in edit.model_dump(exclude_unset = True, exclude = {'branch_id'}).items():
         setattr(branch, field, value)
     db.flush()
@@ -295,7 +295,7 @@ def create_point_of_sale(
             RegisterNotFoundError: SHOP_NOT_FOUND or BRANCH_NOT_FOUND.
             RegisterAlreadyExistsError: The branch has one with that number.
     '''
-    branch = _branch_of(shop_of(db, owner), data.branch_id)
+    branch = branch_of(shop_of(db, owner), data.branch_id)
     if any(point.sin_code == data.sin_code for point in branch.points_of_sale):
         raise RegisterAlreadyExistsError(detail = ShopError.POINT_OF_SALE_ALREADY_EXISTS.value)
     point = PointOfSale(sin_code = data.sin_code)
@@ -358,7 +358,7 @@ def working_point(shop: Shop) -> tuple[Branch, PointOfSale]:
     raise RegisterNotFoundError(detail = ShopError.POINT_OF_SALE_NOT_FOUND.value)
 
 
-def _branch_of(
+def branch_of(
     shop: Shop,
     branch_id: int
 ) -> Branch:

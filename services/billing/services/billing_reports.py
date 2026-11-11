@@ -16,7 +16,6 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from core.utils import load_parameters
-from models.billing_records import LOTS_TABLE
 from schemas.billing import SaleStatus
 from schemas.billing_reports import (
     BillingDashboard,
@@ -24,7 +23,8 @@ from schemas.billing_reports import (
     LowStockProduct,
     TopProduct
 )
-from services.billing import MONEY_DECIMALS, products_by_sku, read_partition
+from services.billing import MONEY_DECIMALS, products_by_sku
+from services.billing_stock import shop_lots
 from services.billing_payments import method_totals
 from services.billing_returns import net_of_returns
 from services.billing_sales import sale_out, stored_sales
@@ -74,7 +74,7 @@ def dashboard(
     issued = [sale_out(row) for row in kept if row is not None]
 
     products = products_by_sku(db, owner)
-    lots = read_partition(db, LOTS_TABLE, owner)
+    lots = shop_lots(db, owner)
     expiring, expired = _expiry_lists(lots, products, reference)
 
     return BillingDashboard(

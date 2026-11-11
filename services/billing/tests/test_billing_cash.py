@@ -31,7 +31,7 @@ from schemas.billing_cash import (
     ExpenseType,
     MovementStatus
 )
-from services import billing, billing_cash, billing_reports, billing_sales
+from services import billing, billing_cash, billing_reports, billing_sales, billing_stock
 from services.billing_cash import Viewer
 from tests.test_billing import ( # pylint: disable=unused-import
     CASHIER,
@@ -176,7 +176,7 @@ def test_no_sale_without_an_open_till_and_stock_untouched(db):
     with pytest.raises(InvalidInputError) as error:
         _sell_as(db, SELLER, 3)
     assert error.value.detail == BillingError.CASH_SESSION_REQUIRED.value
-    assert billing.get_product(db, OWNER, 'PARA500').available_quantity == 100
+    assert billing_stock.get_product(db, OWNER, 'PARA500').available_quantity == 100
     assert not billing_sales.list_sales(db, OWNER).items
 
 

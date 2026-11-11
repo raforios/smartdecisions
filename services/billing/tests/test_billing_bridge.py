@@ -16,7 +16,7 @@ from schemas.billing import (
     PurchaseLineIn,
     SaleLineIn
 )
-from services import billing, billing_bridge, billing_sales
+from services import billing, billing_bridge, billing_sales, billing_stock
 from tests.test_billing import ( # pylint: disable=unused-import
     CASHIER,
     LATER,
@@ -138,7 +138,7 @@ def test_with_the_switch_on_sale_and_product_are_queued_with_the_token(db):
         'method': 'POST', 'path': billing_bridge.LIVE_SALES_PATH,
         'body': {'rows': billing_bridge.sale_rows(sale)},
         'authorization': AUTHORIZATION})]
-    product = billing.get_product(db, OWNER, 'PARA500')
+    product = billing_stock.get_product(db, OWNER, 'PARA500')
     queued = _shared(billing_bridge.share_product, db, product)
     assert queued[0][1]['path'] == billing_bridge.PRODUCTS_PATH
     assert queued[0][1]['body'] == {'products': [billing_bridge.product_record(product)]}

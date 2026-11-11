@@ -184,7 +184,7 @@ def test_catalogue_reports_stock_and_the_price_that_will_be_charged(db):
                        sale_price = 7.5, expiry_date = SOON)
     ])
 
-    catalogue = billing.list_products(db, OWNER)
+    catalogue = billing_stock.list_products(db, OWNER)
 
     assert catalogue.total == 1
     product = catalogue.items[0]
@@ -202,7 +202,7 @@ def test_a_product_below_its_minimum_is_flagged(db):
     _receive(db, [PurchaseLineIn(sku = 'IBU400', quantity = 5,
                                        unit_cost = 2.0, sale_price = 4.0)])
 
-    product = billing.get_product(db, OWNER, 'IBU400')
+    product = billing_stock.get_product(db, OWNER, 'IBU400')
 
     assert product.available_quantity == 5
     assert product.below_minimum is True
@@ -221,7 +221,7 @@ def test_the_suggested_price_is_the_products_and_can_change(db):
                                      ProductPatch(suggested_price = 5.0))
 
     assert changed.suggested_price == 5.0
-    product = billing.get_product(db, OWNER, 'IBU400')
+    product = billing_stock.get_product(db, OWNER, 'IBU400')
     assert (product.suggested_price, product.sale_price) == (5.0, 4.0)
 
 
@@ -483,9 +483,9 @@ def test_one_pharmacy_never_sees_another(db):
     '''
     _register(db)
 
-    assert billing.list_products(db, OTHER_OWNER).total == 0
+    assert billing_stock.list_products(db, OTHER_OWNER).total == 0
     with pytest.raises(RegisterNotFoundError):
-        billing.get_product(db, OTHER_OWNER, 'PARA500')
+        billing_stock.get_product(db, OTHER_OWNER, 'PARA500')
 
 
 def test_repricing_a_batch_leaves_its_cost_alone(db):

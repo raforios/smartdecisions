@@ -31,6 +31,7 @@ from schemas.billing_cash import ExpenseIn, ExpenseType
 from schemas.billing_returns import CreditNoteOut, CreditNoteRef, ReturnError
 from schemas.billing_reversals import ReversalError
 from schemas.billing_siat import InvoiceState, SaleInvoice
+from schemas.billing_inventory import MovementType
 from services import billing_siat_client as siat_client
 from services.billing import buyer_email, get_settings, now_iso, write_item
 from services.billing_cash import require_cash, require_till_open, write_movement
@@ -45,7 +46,7 @@ from services.billing_siat_client import (
     SiatDocument
 )
 from services.billing_siat_codes import current_codes, emitter_for
-from services.billing_stock import draw_down, give_back
+from services.billing_stock import StockMove, draw_down, give_back
 
 
 def _check_revertible(
@@ -170,12 +171,12 @@ def revert_sale_cancellation(
     }
     # Taken before the SIN is asked, as a sale takes them: a sale the shelf
     # can no longer serve must not become valid again.
-    draw_down(db, owner, consumption)
+    draw_down(db, owner, consumption, StockMove(MovementType.SALE, reverted_by))
     try:
         receipt = _ask_sin(db, owner, invoice.cuf, invoice.number,
                            INVOICE_DOCUMENT)
     except (InvalidInputError, ServiceUnavailableError):
-        give_back(db, owner, consumption)
+        give_back(db, owner, consumption, StockMove(MovementType.SALE_REVERSAL, reverted_by))
         raise
 
     stored['invoice'] = invoice.model_copy(update = {
@@ -258,7 +259,8 @@ def revert_credit_note_cancellation(
     receipt = _ask_sin(db, owner, note.cuf, note.number,
                        CREDIT_NOTE_DOCUMENT)
 
-    give_back(db, owner, {line.sku: line.allocations for line in note.lines})
+    give_back(db, owner, {line.sku: line.allocations for line in note.lines},
+              StockMove(MovementType.RETURN, reverted_by))
     movement_id = (write_movement(db, owner, reverted_by, note.refund_session_id,
                                   ExpenseIn(expense_type = ExpenseType.REFUND, amount = cash,
                                             concept = stored['number']))

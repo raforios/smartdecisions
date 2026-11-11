@@ -119,7 +119,7 @@ async def list_products_controller(
     '''
         The catalogue with availability and the price that would be charged.
     '''
-    return billing.list_products(db, owner, only_active)
+    return billing_stock.list_products(db, owner, only_active)
 
 
 @handle_service_errors(SERVICE)
@@ -133,7 +133,7 @@ async def get_product_controller(
     '''
         One SKU with its availability.
     '''
-    return billing.get_product(db, owner, sku)
+    return billing_stock.get_product(db, owner, sku)
 
 
 # --- lots --------------------------------------------------------------------

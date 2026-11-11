@@ -54,6 +54,7 @@ from schemas.billing_returns import (
 )
 from schemas.billing_reversals import ReversalError
 from schemas.billing_siat import InvoiceQrOut, InvoiceState, SaleInvoice, SiatCatalog, SiatCodesOut
+from schemas.billing_inventory import MovementType
 from services import billing_siat_client as siat_client
 from services.billing import (
     MONEY_DECIMALS,
@@ -81,7 +82,7 @@ from services.billing_sales import read_sale, sale_out
 from services.billing_siat import build_cuf, siat_stamp
 from services.billing_siat_client import Emitter, InvoiceCancellation, InvoiceSubmission
 from services.billing_siat_codes import current_codes, emitter_for, get_catalog
-from services.billing_stock import draw_down, give_back
+from services.billing_stock import StockMove, draw_down, give_back
 
 
 # The VAT rate applied to what is returned (montoEfectivoCreditoDebito), and
@@ -521,7 +522,8 @@ def return_sale(
 
     issued = _issue_note(db, owner, stored, lines, returned_by)
 
-    give_back(db, owner, {line.sku: line.allocations for line in lines})
+    give_back(db, owner, {line.sku: line.allocations for line in lines},
+              StockMove(MovementType.RETURN, returned_by))
     movement_id = (write_movement(db, owner, returned_by, session_id, ExpenseIn(
         expense_type = ExpenseType.REFUND, amount = cash, concept = stored['number']))
         if cash > 0 else None)
@@ -648,16 +650,16 @@ def cancel_credit_note(
         require_till_open(db, owner, note.refund_session_id)
 
     units = {line.sku: line.allocations for line in note.lines}
-    draw_down(db, owner, units)
+    draw_down(db, owner, units, StockMove(MovementType.RETURN_REVERSAL, cancelled_by))
     try:
         receipt = siat_client.cancel_credit_note(
             emitter_for(db, owner),
             _cancellation_request(db, owner, note.cuf, cancellation.reason_code))
     except ServiceUnavailableError:
-        give_back(db, owner, units)
+        give_back(db, owner, units, StockMove(MovementType.RETURN, cancelled_by))
         raise
     if not receipt.accepted:
-        give_back(db, owner, units)
+        give_back(db, owner, units, StockMove(MovementType.RETURN, cancelled_by))
         error_msg = (f'SIAT refused to cancel credit note {note.number} of sale '
                      f'{stored["number"]} for {owner}: {receipt.messages or "no messages"}')
         logger.error(error_msg)

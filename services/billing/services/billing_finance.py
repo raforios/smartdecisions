@@ -32,7 +32,6 @@ from fastapi import Request
 from core.environment import load_and_validate_env_vars
 from core.utils import get_current_time_gmt, load_parameters
 from models.billing_records import (
-    LOTS_TABLE,
     PURCHASES_TABLE,
     PURCHASE_SORT_KEY,
     SALES_TABLE,
@@ -47,6 +46,7 @@ from services.billing import (
     products_by_sku,
     read_partition
 )
+from services.billing_stock import shop_lots
 from services.billing_bridge import lot_shares, merchandise_share, share_if_wanted
 
 FINANCE_QUEUE_URL = load_and_validate_env_vars({'FINANCE_LIVE_QUEUE_URL': str})[
@@ -293,7 +293,7 @@ def finance_rows(
     # Every purchase, not only the recent ones: a lot on the shelf may come
     # from any of them, and its invoice decides what it is worth.
     purchases = read_partition(db, PURCHASES_TABLE, owner)
-    lots = read_partition(db, LOTS_TABLE, owner)
+    lots = shop_lots(db, owner)
     data = {'sales': _documents(db, owner, (SALES_TABLE, SALE_SORT_KEY), reach),
             'purchases': purchases, 'lot_factor': lot_shares(lots, purchases)}
     units = {sku: product.get('unit') for sku, product in
