@@ -26,6 +26,7 @@
 from datetime import datetime
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core.exceptions import (
@@ -36,6 +37,7 @@ from core.exceptions import (
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt
 from models.billing_records import OWNER_KEY, SALES_TABLE, SETTINGS_TABLE, SETTING_SORT_KEY
+from models.billing_siat import Cafc
 from schemas.billing import SaleLineIn, SaleNoteIn, SaleNoteOut
 from schemas.billing_manual import (
     CafcIn,
@@ -56,9 +58,9 @@ from services.billing_contingency import register_event_once, send_batch
 from services.billing_invoicing import CONTINGENCY_CODES, ManualIssue
 from services.billing_sales import PaperSale, issue_sale
 from services.billing_siat import siat_stamp
+from services.billing_shop import shop_of
 from services.billing_siat_codes import codes_at, emitter_for
 
-CAFC_PREFIX = 'siat#cafc#'
 MANUAL_PREFIX = 'siat#manual#'
 
 
@@ -83,10 +85,11 @@ def register_cafc(
     '''
     if _cafc_record(db, owner, cafc.cafc):
         raise RegisterAlreadyExistsError(detail = ManualError.CAFC_ALREADY_REGISTERED.value)
-    record = {OWNER_KEY: owner, SETTING_SORT_KEY: f'{CAFC_PREFIX}{cafc.cafc}',
-              **cafc.model_dump(), 'used_numbers': [], 'registered_at': now_iso()}
-    write_item(db, SETTINGS_TABLE, record)
-    return CafcOut(**record)
+    row = Cafc(shop_id = shop_of(db, owner).id, code = cafc.cafc,
+               first_number = cafc.first_number, last_number = cafc.last_number)
+    db.add(row)
+    db.flush()
+    return CafcOut(**_cafc_record(db, owner, cafc.cafc))
 
 
 def list_cafcs(
@@ -103,8 +106,9 @@ def list_cafcs(
         Returns:
             CafcsResponse: Every CAFC, with the numbers used.
     '''
-    return CafcsResponse(items = [CafcOut(**row) for row in
-                                  _settings_with_prefix(db, owner, CAFC_PREFIX)])
+    rows = db.execute(select(Cafc.code).where(Cafc.shop_id == shop_of(db, owner).id)
+                      .order_by(Cafc.code)).scalars()
+    return CafcsResponse(items = [CafcOut(**_cafc_record(db, owner, code)) for code in rows])
 
 
 def open_manual_contingency(
@@ -219,8 +223,6 @@ def transcribe_invoice(
         codes = _contingency_codes(db, owner, record),
         prices = {line.sku: line.unit_price for line in paper.lines}
     ))
-    cafc['used_numbers'] = sorted([*cafc['used_numbers'], paper.number])
-    write_item(db, SETTINGS_TABLE, cafc)
     record['sale_ids'].append(sale.sale_id)
     write_item(db, SETTINGS_TABLE, record)
     return sale
@@ -324,14 +326,26 @@ def _cafc_record(
     cafc: str
 ) -> dict[str, Any] | None:
     '''
-        A stored CAFC, or None.
+        A CAFC of the shop with the numbers its transcribed invoices used,
+        or None.
 
         Args:
             db (Session): The database session.
             owner (str): The shop.
             cafc (str): The CAFC code.
+
+        Returns:
+            dict[str, Any] | None: The CAFC as `CafcOut` reads it.
     '''
-    return get_item(db, SETTINGS_TABLE, owner, f'{CAFC_PREFIX}{cafc}')
+    row = db.execute(select(Cafc).where(Cafc.shop_id == shop_of(db, owner).id,
+                                        Cafc.code == cafc)).scalar_one_or_none()
+    if row is None:
+        return None
+    # The numbers used are not stored: they are the invoices of this CAFC.
+    used = sorted(int(sale['invoice']['number']) for sale in read_partition(db, SALES_TABLE, owner)
+                  if (sale.get('invoice') or {}).get('cafc') == cafc)
+    return {'cafc': row.code, 'first_number': row.first_number, 'last_number': row.last_number,
+            'used_numbers': used, 'registered_at': row.created_at.isoformat(timespec = 'seconds')}
 
 
 def _settings_with_prefix(
