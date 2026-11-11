@@ -8,6 +8,7 @@
     change, done with Alembic when it comes.
 '''
 import re
+from datetime import datetime
 from enum import Enum as PyEnum
 
 from sqlalchemy import Column, DateTime, Enum, ForeignKey, Integer, Numeric, String, func
@@ -79,3 +80,22 @@ def parent(
 def user() -> Column:
     '''Who did it: an AUTH e-mail.'''
     return Column(String(USER_LENGTH), nullable = True)
+
+
+def stored_time(stamp: datetime | None) -> str | None:
+    '''
+        A stored time as the services read it: ISO, with its zone. A time read
+        back without one (SQLite, the tests' database, keeps none) is in the
+        service's zone, the one it was written in.
+
+        Args:
+            stamp (datetime | None): The time as the column returns it.
+
+        Returns:
+            str | None: ISO 8601 with its offset.
+    '''
+    if stamp is None:
+        return None
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo = get_current_time_gmt().tzinfo)
+    return stamp.isoformat()

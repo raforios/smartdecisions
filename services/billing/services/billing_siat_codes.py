@@ -1,9 +1,9 @@
 '''
     The codes and catalogues a shop needs from the SIN before it invoices.
 
-    Both are stored in `billing_settings`, beside the shop's configuration,
-    because they are the same kind of thing: per-tenant values read and
-    written by the same owner. A CUIS is asked for once a year and a CUFD once
+    The CUIS lives on its point of sale and every CUFD obtained is a row of
+    `billing_cufds`; the catalogues are still in `billing_settings` until
+    they move. A CUIS is asked for once a year and a CUFD once
     a day; asking the tax office on every invoice would make each sale wait on
     a service we do not control.
 
@@ -11,20 +11,18 @@
     manual contingency invoices are transcribed with the CUFD that was in
     force when the contingency began, which may have been replaced since.
 
-    | setting_key                          | What                         |
-    |--------------------------------------|------------------------------|
-    | siat#codes#<branch>#<point_of_sale>  | CUIS and CUFD in force, and  |
-    |                                      | the CUFDs of the last days   |
-    | siat#catalog#<catalogue>             | One synchronised catalogue   |
 '''
 from datetime import datetime, timedelta
 from typing import Any, Final
 
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from core.exceptions import InvalidInputError, RegisterNotFoundError
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt, load_parameters
+from models.billing import Cufd, PointOfSale
+from models.billing_columns import stored_time
 from models.billing_records import OWNER_KEY, SETTINGS_TABLE, SETTING_SORT_KEY
 from schemas.billing import BillingError
 from schemas.billing_siat import (
@@ -36,10 +34,10 @@ from schemas.billing_siat import (
 )
 from services import billing_siat_client as siat_client
 from services.billing import get_settings, now_iso, write_item
+from services.billing_shop import point_of_sale_at
 from services.billing_store import get_item
 from services.billing_siat_client import Emitter
 
-CODES_PREFIX = 'siat#codes#'
 CATALOG_PREFIX = 'siat#catalog#'
 
 # BILLING_CUFD_STRETCH_HOURS: how long the norm stretches a CUFD when the SIN
@@ -76,19 +74,6 @@ def emitter_for(
         raise InvalidInputError(detail = BillingError.SIAT_ISSUER_INCOMPLETE.value)
     return Emitter(nit = settings.document, branch = settings.branch,
                    point_of_sale = settings.point_of_sale)
-
-
-def _codes_key(emitter: Emitter) -> str:
-    '''
-        Where the codes of one branch and point of sale are stored.
-
-        Args:
-            emitter (Emitter): Who is issuing.
-
-        Returns:
-            str: The setting key.
-    '''
-    return f'{CODES_PREFIX}{emitter.branch}#{emitter.point_of_sale or 0}'
 
 
 def _moment(stamp: str) -> datetime:
@@ -146,11 +131,10 @@ def current_codes(
             InvalidInputError: The tax office refused, or the shop has no NIT.
     '''
     emitter = emitter_for(db, owner)
-    key = _codes_key(emitter)
-    stored = _stored(db, owner, key)
-    previous = _cufd_entry(stored)
+    point = point_of_sale_at(db, owner, emitter.branch, emitter.point_of_sale or 0)
+    stored = _stored(db, point)
 
-    renewed = False
+    renewed = obtained = False
     if _expired(stored.get('cuis_valid_until')):
         cuis = siat_client.request_cuis(emitter)
         stored.update(cuis = cuis.cuis, cuis_valid_until = cuis.valid_until, cufd = None)
@@ -158,19 +142,22 @@ def current_codes(
     if force_cufd or _expired(stored.get('cufd_valid_until')) or not stored.get('cufd'):
         cufd = siat_client.request_cufd(emitter, stored['cuis'])
         stored.update(cufd = cufd.cufd, control_code = cufd.control_code,
-                      cufd_valid_until = cufd.valid_until, address = cufd.address,
-                      cufd_obtained_at = now_iso(),
-                      cufd_history = _recent(stored.get('cufd_history', []) + previous))
-        renewed = True
+                      cufd_valid_until = cufd.valid_until, address = cufd.address)
+        renewed = obtained = True
 
     codes = _codes_out(emitter, stored)
     if renewed:
-        write_item(db, SETTINGS_TABLE, {
-            OWNER_KEY: owner, SETTING_SORT_KEY: key, **codes.model_dump(),
-            'cufd_obtained_at': stored.get('cufd_obtained_at'),
-            'cufd_history': stored.get('cufd_history', []), 'updated_at': now_iso()
-        })
-        message = f'SIAT codes renewed for {owner} at {key}.'
+        point.cuis, point.cuis_valid_until = stored['cuis'], _moment(stored['cuis_valid_until'])
+        if obtained:
+            # A CUFD replaced stays: a paper invoice is transcribed with the
+            # one in force when its contingency began.
+            _forget_old_cufds(db, point)
+            db.add(Cufd(point_of_sale_id = point.id, code = stored['cufd'],
+                        control_code = stored['control_code'], address = stored['address'],
+                        valid_until = _moment(stored['cufd_valid_until'])))
+        db.flush()
+        message = (f'SIAT codes renewed for {owner} at branch {emitter.branch}, point of sale '
+                   f'{emitter.point_of_sale or 0}.')
         logger.info(message)
     return codes
 
@@ -194,7 +181,7 @@ def last_codes(
             SiatCodesOut | None: The codes, or None when there are none usable.
     '''
     emitter = emitter_for(db, owner)
-    stored = _stored(db, owner, _codes_key(emitter))
+    stored = _stored(db, point_of_sale_at(db, owner, emitter.branch, emitter.point_of_sale or 0))
     if not stored.get('cufd') or not stored.get('cufd_valid_until'):
         return None
     stretched = (_moment(stored['cufd_valid_until'])
@@ -221,7 +208,7 @@ def codes_at(
                 that moment.
     '''
     emitter = emitter_for(db, owner)
-    stored = _stored(db, owner, _codes_key(emitter))
+    stored = _stored(db, point_of_sale_at(db, owner, emitter.branch, emitter.point_of_sale or 0))
     when = _moment(moment)
     earlier = [entry for entry in stored.get('cufd_history', []) + _cufd_entry(stored)
                if entry.get('cufd_obtained_at') and _moment(entry['cufd_obtained_at']) <= when]
@@ -245,36 +232,47 @@ def _cufd_entry(stored: dict[str, Any]) -> list[dict[str, Any]]:
     return [{field: stored.get(field) for field in _CUFD_FIELDS}] if stored.get('cufd') else []
 
 
-def _recent(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _forget_old_cufds(
+    db: Session,
+    point: PointOfSale
+) -> None:
     '''
-        The history entries obtained within the days kept; one with no
-        obtaining moment, stored before the history existed, is dropped.
+        Drops the CUFDs of a point of sale obtained before the days the
+        history keeps (`BILLING_CUFD_HISTORY_DAYS`), when a new one arrives.
 
         Args:
-            history (list[dict[str, Any]]): The replaced CUFDs.
+            db (Session): The database session.
+            point (PointOfSale): The point of sale.
     '''
     since = get_current_time_gmt() - timedelta(days = PARAMETERS['BILLING_CUFD_HISTORY_DAYS'])
-    return [entry for entry in history
-            if entry.get('cufd_obtained_at') and _moment(entry['cufd_obtained_at']) >= since]
+    db.execute(delete(Cufd).where(Cufd.point_of_sale_id == point.id, Cufd.created_at < since))
 
 
 def _stored(
     db: Session,
-    owner: str,
-    key: str
+    point: PointOfSale
 ) -> dict[str, Any]:
     '''
-        The codes item, or an empty one.
+        The codes of a point of sale as the logic reads them: its CUIS, the
+        last CUFD it obtained and the ones replaced in the days kept.
 
         Args:
             db (Session): The database session.
-            owner (str): The shop.
-            key (str): Its setting key.
+            point (PointOfSale): The point of sale.
 
         Returns:
-            dict[str, Any]: The stored fields.
+            dict[str, Any]: The codes; empty fields when it has none yet.
     '''
-    return get_item(db, SETTINGS_TABLE, owner, key) or {}
+    cufds = [{'cufd': row.code, 'control_code': row.control_code, 'address': row.address,
+              'cufd_valid_until': stored_time(row.valid_until),
+              'cufd_obtained_at': stored_time(row.created_at)}
+             for row in db.execute(select(Cufd).where(Cufd.point_of_sale_id == point.id)
+                                   .order_by(Cufd.id.desc())).scalars()]
+    stored: dict[str, Any] = {'cuis': point.cuis,
+                              'cuis_valid_until': stored_time(point.cuis_valid_until)}
+    if cufds:
+        stored.update(cufds[0], cufd_history = cufds[1:])
+    return stored
 
 
 def _codes_out(

@@ -8,15 +8,16 @@
     pilot is exercised by hand, not by the suite.
 '''
 import asyncio
-from datetime import timedelta
+from datetime import datetime, timedelta
 from unittest.mock import patch
 
 import pytest
+from sqlalchemy import select
 
 from core import utils
 from core.exceptions import InvalidInputError, RegisterNotFoundError
 from controllers import billing_siat as controllers
-from models.billing_records import SETTINGS_TABLE
+from models.billing import Cufd
 from schemas.billing import BillingError, BillingSettings, CufdResponse, CuisResponse
 from schemas.billing_siat import (
     CatalogEntry,
@@ -25,7 +26,7 @@ from schemas.billing_siat import (
     SiatCatalog,
     SiatCodesOut
 )
-from services import billing, billing_siat_codes, billing_store
+from services import billing, billing_shop, billing_siat_codes
 from services import billing_siat_client as siat_client
 from tests.test_billing import OTHER_OWNER, OWNER, _database # pylint: disable=unused-import
 
@@ -90,10 +91,20 @@ def _age_codes(
 
         Args:
             db (Session): The database session.
-            **valid_until: cuis_valid_until and/or cufd_valid_until.
+            **valid_until: cuis_valid_until, cufd_valid_until and/or
+                cufd_obtained_at, as ISO strings.
     '''
-    item = billing_store.get_item(db, SETTINGS_TABLE, OWNER, 'siat#codes#0#0')
-    billing_store.write_item(db, SETTINGS_TABLE, {**item, **valid_until})
+    point = billing_shop.point_of_sale_at(db, OWNER, 0, 0)
+    latest = db.execute(select(Cufd).where(Cufd.point_of_sale_id == point.id)
+                        .order_by(Cufd.id.desc())).scalars().first()
+    moments = {key: datetime.fromisoformat(value) for key, value in valid_until.items()}
+    if 'cuis_valid_until' in moments:
+        point.cuis_valid_until = moments['cuis_valid_until']
+    if 'cufd_valid_until' in moments:
+        latest.valid_until = moments['cufd_valid_until']
+    if 'cufd_obtained_at' in moments:
+        latest.created_at = moments['cufd_obtained_at']
+    db.flush()
 
 
 def test_the_codes_are_asked_for_once_and_then_read_from_the_store(
