@@ -517,20 +517,28 @@ Una conexión por proceso porque cada ejecución de Lambda en paralelo tiene su 
 
 ### Paso 6. Las tablas y los parámetros del servicio
 
-Las tablas no se crean a mano: el servicio las crea con SQLAlchemy al arrancar, desde sus modelos, como LOCALIZATION y TRADE; las que ya existen no se tocan. Sin Alembic: una columna nueva en una tabla que ya existe se agrega a mano con `ALTER TABLE`.
+Las tablas no se escriben en SQL: las crea SQLAlchemy desde los modelos del
+servicio (`Base.metadata.create_all`), como LOCALIZATION y TRADE, y las que ya
+existen no se tocan. Lo hace el propio servicio cada vez que arranca; antes
+del primer despliegue se puede hacer lo mismo desde la computadora, por el
+túnel. Lo único que se aplica a mano son los parámetros: el archivo de INSERT
+del servicio, ejecutado **directamente sobre la base por un túnel de Session
+Manager** (Rafael, 11-nov-2026), sin costo, sin abrir el RDS a internet y sin
+claves SSH.
 
-Lo único que se aplica a mano son los parámetros, con el archivo de INSERT
-de cada servicio ejecutado **directamente sobre la base a través de un túnel
-de Session Manager** (Rafael, 11-nov-2026): sin costo, sin abrir el RDS a
-internet y sin claves SSH. El servicio los lee al arrancar: en el primer
-despliegue crea `<servicio>_parameters` vacía y se detiene avisando qué
-valores faltan; se aplica el archivo y desde el siguiente arranque funciona.
-
-Requisitos en la computadora (una sola vez): el plugin de Session Manager
+**Requisitos en la computadora (una sola vez):** el plugin de Session Manager
 (`brew install --cask session-manager-plugin`) y el cliente `psql`
-(`brew install libpq`, que lo deja en `/opt/homebrew/opt/libpq/bin`).
+(`brew install libpq`; queda en `/opt/homebrew/opt/libpq/bin`, que conviene
+agregar al `PATH`).
 
-1. Abrir el túnel, en una terminal que queda abierta mientras dure:
+**La primera vez de un servicio, en este orden** (ejemplo con BILLING):
+
+1. **Comprobar que la base y el usuario existen.** En la sesión de la NAT
+   (paso 3), conectado como `bearsoft_admin`: `\l` tiene que listar la base
+   `billing` y `\du` el usuario `billing`. Si falta alguno, el paso 4.
+
+2. **Abrir el túnel**, en una terminal de la computadora que queda abierta
+   mientras dure:
 
    ```bash
    aws ssm start-session --profile deploy_ml --region us-east-1 \
@@ -539,22 +547,82 @@ Requisitos en la computadora (una sola vez): el plugin de Session Manager
        --parameters '{"host":["bearsoft-postgres.cwi4asu25chp.us-east-1.rds.amazonaws.com"],"portNumber":["5432"],"localPortNumber":["15432"]}'
    ```
 
-   `i-0ccca9cb40756e2f8` es la instancia NAT (`bearsoft-private-nat`).
+   `i-0ccca9cb40756e2f8` es la instancia NAT (`bearsoft-private-nat`). Debe
+   responder «*Waiting for connections...*». El puerto 15432 de la
+   computadora queda unido al 5432 de la base.
 
-2. En otra terminal, aplicar el archivo del servicio con su propio usuario
-   (`psql` pide la contraseña, la del `.env` del servicio):
+3. **Crear las tablas.** Al desplegar, el servicio las crea solo en su primer
+   arranque. Para tenerlas antes (y cargar los parámetros sin esperar el
+   despliegue), en otra terminal, desde la raíz del repo, con el `.env` del
+   servicio en su carpeta (no pide nada: toma la contraseña del `.env`):
+
+   ```bash
+   cd services/billing
+   DB_HOST=localhost DB_PORT=15432 ../../../.venv/bin/python -c "
+   from core.db_connection import ENGINE, Base
+   from models.billing import MODEL_TABLES
+   from models.billing_tables import TABLES, LegacyBase
+   Base.metadata.create_all(ENGINE, tables = MODEL_TABLES)
+   LegacyBase.metadata.create_all(ENGINE, tables = TABLES)
+   print('Tablas creadas.')"
+   cd ../..
+   ```
+
+   Es el mismo `create_all` del `lifespan` de `main.py`: sólo crea lo que
+   falta. Las tablas `billing_legacy_*` son las que usan los servicios que
+   todavía no pasaron al modelo relacional; se van al terminar la migración.
+
+4. **Cargar los parámetros**, con el usuario del servicio (`psql` pide su
+   contraseña, la del `.env` del servicio):
 
    ```bash
    psql "host=localhost port=15432 user=billing dbname=billing sslmode=require" \
        -f services/billing/models/billing_parameters.sql
    ```
 
-El archivo se genera de `docs/parametros.md` con
-`python -m tools.seeds.seed_service_parameters billing --sql` (una prueba lo
-mantiene igual al documento) y se puede volver a aplicar: reescribe los
-valores del documento. Cada servicio sobre PostgreSQL tiene el suyo.
+   Cada línea responde `INSERT 0 1`. Se puede volver a aplicar: reescribe
+   los valores del documento. El archivo se genera de `docs/parametros.md`
+   con `python -m tools.seeds.seed_service_parameters billing --sql` (una
+   prueba lo mantiene igual al documento); cada servicio sobre PostgreSQL
+   tiene el suyo.
 
-El Lambda del servicio llega a la base porque su `deploy.config` declara `VPC_ID`, `PRIVATE_SUBNET_IDS` e `INTERNAL_SG_ID` (los imprime `create_private_network.sh`); con esas tres variables `build_and_deploy.sh` lo despliega en la red privada.
+5. **Comprobar** con el paso 7. Al terminar, `Ctrl+C` en la terminal del
+   túnel lo cierra.
+
+El Lambda del servicio llega a la base porque su `deploy.config` declara
+`VPC_ID`, `PRIVATE_SUBNET_IDS` e `INTERNAL_SG_ID` (los imprime
+`create_private_network.sh`); con esas tres variables `build_and_deploy.sh`
+lo despliega en la red privada.
+
+### Paso 7. Entrar a la base de un servicio y ver sus tablas
+
+Con el usuario del servicio, que es el dueño de su base (ejemplo con
+`billing`). Desde la computadora, con el túnel abierto (paso 6.2):
+
+```bash
+psql "host=localhost port=15432 user=billing dbname=billing sslmode=require"
+```
+
+o desde la sesión de la NAT (paso 3), sin túnel:
+
+```bash
+psql "host=bearsoft-postgres.cwi4asu25chp.us-east-1.rds.amazonaws.com user=billing dbname=billing sslmode=require"
+```
+
+Si ya estás dentro de `psql` como `bearsoft_admin`, `\c billing billing`
+cambia a la base `billing` con su usuario (pide su contraseña).
+
+Dentro de `psql`:
+
+| Comando | Qué muestra |
+|---|---|
+| `\dt` | Las tablas de la base (BILLING: 45 `billing_*` más las `billing_legacy_*` de la migración) |
+| `\d billing_products` | Las columnas, índices, claves y restricciones de una tabla |
+| `\dT+` | Los tipos `ENUM` (`billing_sale_status`, `billing_movement_type`…) con sus valores |
+| `SELECT count(*) FROM billing_parameters;` | Cuántos parámetros hay (BILLING: 72) |
+| `SELECT code, value FROM billing_parameters ORDER BY code;` | Los parámetros con su valor |
+| `\x` | Alterna la vista en columnas o en fichas, útil para filas anchas |
+| `\q` | Sale |
 
 ### Cuando crezca
 
