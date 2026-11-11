@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import RegisterNotFoundError
 from core.logger_config import custom_logger as logger
-from models.billing import (
+from models.billing_records import (
     LotItem,
     OWNER_KEY,
     PURCHASES_TABLE,

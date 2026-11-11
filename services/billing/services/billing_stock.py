@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import InvalidInputError, RegisterNotFoundError
 from core.logger_config import custom_logger as logger
-from models.billing import LOTS_TABLE, LotItem, OWNER_KEY, LOT_SORT_KEY, lot_key
+from models.billing_records import LOTS_TABLE, LotItem, OWNER_KEY, LOT_SORT_KEY, lot_key
 from schemas.billing import LotOut, LotPricePatch, LotsResponse, BillingError, SaleAllocation
 from services.billing import (
     MONEY_DECIMALS,

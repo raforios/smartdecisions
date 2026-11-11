@@ -16,7 +16,7 @@ import pytest
 from core import utils
 from core.exceptions import InvalidInputError, RegisterNotFoundError
 from controllers import billing_siat as controllers
-from models.billing import SETTINGS_TABLE
+from models.billing_records import SETTINGS_TABLE
 from schemas.billing import BillingError, BillingSettings, CufdResponse, CuisResponse
 from schemas.billing_siat import (
     CatalogEntry,

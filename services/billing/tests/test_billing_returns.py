@@ -19,7 +19,7 @@ import pytest
 from core import utils
 from core.exceptions import InvalidInputError, RegisterNotFoundError
 from controllers import billing_returns as controllers
-from models.billing import OWNER_KEY, SETTINGS_TABLE, SETTING_SORT_KEY
+from models.billing_records import OWNER_KEY, SETTINGS_TABLE, SETTING_SORT_KEY
 from schemas.billing import BillingError, Buyer, SiatReceipt
 from schemas.billing_cash import CashCloseIn, ExpenseIn, ExpenseType
 from schemas.billing_siat import CatalogEntry, CatalogOut, InvoiceState, SiatCatalog

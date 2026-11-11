@@ -57,7 +57,9 @@ Le gusta que respetes los archivos "md" que se crearon y configuraron para el en
 | Testing | Pytest |
 | Cloud | Lambda, API Gateway, S3, CloudFront, EventBridge, Bedrock |
 
-**Alembic no se usa.** No hay migraciones gestionadas por herramienta.
+**Alembic** se incluye cuando haga falta un cambio de esquema sobre tablas
+que ya existen (Rafael, 11-nov-2026: «si hay que incluir ALEMBIC lo
+incluimos»); mientras tanto, las tablas las crea SQLAlchemy al arrancar.
 
 **No inventar librerías ni funciones.** Si una dependencia no está en
 `requirements.txt`, se dice antes de usarla.
@@ -160,7 +162,11 @@ no guarda nada. La red y la instancia las crea `services/ci/api/create_private_n
   prefijo lo pidió BINARIA para sus servicios y no es el estándar propio.
   **Se normalizan** (formas normales): sin JSON ni listas, sin dependencias
   transitivas, sin datos calculables guardados; toda redundancia que quede
-  se escribe en el modelo con su motivo.
+  se escribe en el modelo con su motivo. **Los estados son `ENUM` nativos de
+  PostgreSQL** (Rafael, 11-nov-2026), nunca texto libre.
+- **Lo importante se consulta** (Rafael, 11-nov-2026): una decisión de diseño
+  que no se conversó se pregunta antes de aplicarla; lo ya conversado y
+  anotado se decide sin consultar.
 - **La venta se registra antes de facturar** (Rafael, 10-nov-2026): primero
   se guarda la venta y después se emite la factura y se envía el correo; un
   rechazo del SIN no deshace la venta registrada.

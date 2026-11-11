@@ -104,9 +104,37 @@ class InvoiceState(str, Enum):
         valid on paper and waits for its package. OBSERVED is one the SIN
         returned with errors in that package.
     '''
+    PENDING = 'PENDING'
     ACCEPTED = 'ACCEPTED'
     CANCELLED = 'CANCELLED'
     OFFLINE = 'OFFLINE'
+    OBSERVED = 'OBSERVED'
+    REJECTED = 'REJECTED'
+
+
+class InvoiceModality(str, Enum):
+    '''
+        How the shop is authorised to invoice by the SIN.
+    '''
+    ELECTRONIC = 'ELECTRONIC'
+    COMPUTERIZED = 'COMPUTERIZED'
+
+
+class SiatMessageKind(str, Enum):
+    '''
+        Why the SIN answered with messages: it refused the document, or it
+        observed it in a package.
+    '''
+    REJECTION = 'REJECTION'
+    OBSERVATION = 'OBSERVATION'
+
+
+class PackageState(str, Enum):
+    '''
+        Where a package of offline invoices stands with the SIN.
+    '''
+    PENDING = 'PENDING'
+    VALIDATED = 'VALIDATED'
     OBSERVED = 'OBSERVED'
 
 

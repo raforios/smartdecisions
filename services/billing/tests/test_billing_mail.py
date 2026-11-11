@@ -19,7 +19,7 @@ from botocore.exceptions import ClientError
 from core import utils
 from core.exceptions import InvalidInputError, ServiceUnavailableError
 from controllers import billing as controllers
-from models.billing import OWNER_KEY, SETTINGS_TABLE, SETTING_SORT_KEY
+from models.billing_records import OWNER_KEY, SETTINGS_TABLE, SETTING_SORT_KEY
 from schemas.billing import BillingError, BillingSettings, Buyer, SaleNoteOut
 from schemas.billing_siat import CatalogEntry, CatalogOut, SiatCatalog
 from services import billing, billing_invoice_pdf, billing_mail, billing_sales

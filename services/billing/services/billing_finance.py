@@ -31,7 +31,7 @@ from fastapi import Request
 
 from core.environment import load_and_validate_env_vars
 from core.utils import get_current_time_gmt, load_parameters
-from models.billing import (
+from models.billing_records import (
     LOTS_TABLE,
     PURCHASES_TABLE,
     PURCHASE_SORT_KEY,

@@ -36,6 +36,15 @@ class ExpenseType(str, Enum):
     REFUND = 'REFUND'
 
 
+class AccountStatus(str, Enum):
+    '''
+        Where an account receivable or payable stands.
+    '''
+    OPEN = 'OPEN'
+    PAID = 'PAID'
+    CANCELLED = 'CANCELLED'
+
+
 class MovementStatus(str, Enum):
     '''
         A cancelled expense stays on record and stops counting.

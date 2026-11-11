@@ -18,7 +18,7 @@ import pytest
 from core import utils
 from core.exceptions import InvalidInputError, RegisterNotFoundError
 from controllers import billing_manual as controllers
-from models.billing import OWNER_KEY, SALES_TABLE, SETTINGS_TABLE, SETTING_SORT_KEY
+from models.billing_records import OWNER_KEY, SALES_TABLE, SETTINGS_TABLE, SETTING_SORT_KEY
 from schemas.billing import Buyer, SaleNoteOut
 from schemas.billing_manual import (
     CafcIn,

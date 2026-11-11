@@ -1,0 +1,204 @@
+'''
+    Billing Models: tills, expenses, and accounts receivable and payable.
+
+    A till keeps no movements of its own: what it should hold at closing comes
+    from its opening cash and from the cash sales, instalment collections,
+    expenses and refunds that point to it. An expense is recorded whether or
+    not it left a till, with its numbered voucher (boleta de egreso).
+
+    A sale on credit opens an account receivable with its plan of
+    instalments; a purchase on credit, an account payable, whose instalments
+    are paid with expenses.
+'''
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Column,
+    Date,
+    DateTime,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint
+)
+from sqlalchemy.orm import relationship
+
+from core.db_connection import Base
+from models.billing_columns import USER_LENGTH, created_stamp, enum_of, money, parent, user
+from schemas.billing import PaymentMethod
+from schemas.billing_cash import AccountStatus, CashSessionStatus, MovementStatus
+
+
+class CashSession(Base):  # pylint: disable=too-few-public-methods
+    '''
+        A till: one user's shift at a point of sale, for one business day.
+    '''
+    __tablename__ = 'billing_cash_sessions'
+    __table_args__ = (Index('ix_billing_cash_sessions_pos_day', 'point_of_sale_id',
+                            'business_day'),)
+
+    id = Column(Integer, primary_key = True, index = True)
+    point_of_sale_id = parent('billing_points_of_sale')
+    user_email = Column(String(USER_LENGTH), nullable = False)
+    status = Column(enum_of(CashSessionStatus), nullable = False,
+                    default = CashSessionStatus.OPEN)
+    business_day = Column(Date, nullable = False)
+    opening_cash = Column(money(), nullable = False, default = 0)
+    counted_cash = Column(money(), nullable = True)
+    note = Column(Text, nullable = True)
+    created_at = created_stamp()
+    closed_at = Column(DateTime(timezone = True), nullable = True)
+    closed_by = user()
+
+
+class ExpenseCategory(Base):  # pylint: disable=too-few-public-methods
+    '''
+        What the shop spends on (supplier payment, services, rent, petty
+        cash); the shop adds its own.
+    '''
+    __tablename__ = 'billing_expense_categories'
+    __table_args__ = (UniqueConstraint('shop_id', 'name'),)
+
+    id = Column(Integer, primary_key = True, index = True)
+    shop_id = parent('billing_shops')
+    name = Column(String(80), nullable = False)
+    is_active = Column(Boolean, nullable = False, default = True)
+    created_at = created_stamp()
+
+
+class Expense(Base):  # pylint: disable=too-few-public-methods
+    '''
+        Money the shop paid, with its voucher number. It pays at most one
+        thing: a purchase on the spot or an instalment of an account payable.
+        Paid with a till's cash, it points to that till.
+    '''
+    __tablename__ = 'billing_expenses'
+    __table_args__ = (
+        UniqueConstraint('shop_id', 'series', 'number'),
+        Index('ix_billing_expenses_shop_date', 'shop_id', 'expense_date'),
+        CheckConstraint('amount > 0', name = 'ck_billing_expense_amount'),
+        CheckConstraint('purchase_id IS NULL OR payable_installment_id IS NULL',
+                        name = 'ck_billing_expense_pays_one_thing'),
+    )
+
+    id = Column(Integer, primary_key = True, index = True)
+    shop_id = parent('billing_shops')
+    branch_id = parent('billing_branches')
+    expense_category_id = parent('billing_expense_categories')
+    supplier_id = parent('billing_suppliers', nullable = True)
+    purchase_id = parent('billing_purchases', nullable = True)
+    payable_installment_id = parent('billing_payable_installments', nullable = True)
+    cash_session_id = parent('billing_cash_sessions', nullable = True)
+    series = Column(String(10), nullable = False)
+    number = Column(Integer, nullable = False)
+    payment_method = Column(enum_of(PaymentMethod), nullable = False)
+    amount = Column(money(), nullable = False)
+    expense_date = Column(Date, nullable = False)
+    document_number = Column(String(60), nullable = True)
+    description = Column(String(300), nullable = True)
+    status = Column(enum_of(MovementStatus), nullable = False, default = MovementStatus.ACTIVE)
+    created_by = user()
+    created_at = created_stamp()
+    cancelled_at = Column(DateTime(timezone = True), nullable = True)
+    cancelled_by = user()
+
+    category = relationship('ExpenseCategory')
+    payable_installment = relationship('PayableInstallment', back_populates = 'expenses')
+
+
+class Receivable(Base):  # pylint: disable=too-few-public-methods
+    '''
+        A sale on credit: what the customer owes, in instalments. The amount
+        financed is the sale's CREDIT payment; what is still owed comes from
+        the instalments and their collections.
+    '''
+    __tablename__ = 'billing_receivables'
+
+    id = Column(Integer, primary_key = True, index = True)
+    sale_id = parent('billing_sales', unique = True)
+    status = Column(enum_of(AccountStatus), nullable = False, default = AccountStatus.OPEN)
+    created_at = created_stamp()
+
+    sale = relationship('Sale', back_populates = 'receivable')
+    installments = relationship('Installment', back_populates = 'receivable',
+                                cascade = 'all, delete-orphan')
+
+
+class Installment(Base):  # pylint: disable=too-few-public-methods
+    '''
+        One instalment of a sale on credit: when it is due and how much.
+    '''
+    __tablename__ = 'billing_installments'
+    __table_args__ = (UniqueConstraint('receivable_id', 'number'),
+                      CheckConstraint('amount > 0', name = 'ck_billing_installment_amount'))
+
+    id = Column(Integer, primary_key = True, index = True)
+    receivable_id = parent('billing_receivables', cascade = True)
+    number = Column(Integer, nullable = False)
+    due_date = Column(Date, nullable = False)
+    amount = Column(money(), nullable = False)
+    created_at = created_stamp()
+
+    receivable = relationship('Receivable', back_populates = 'installments')
+    collections = relationship('Collection', back_populates = 'installment')
+
+
+class Collection(Base):  # pylint: disable=too-few-public-methods
+    '''
+        Money collected for an instalment. In cash, it enters the till it
+        points to.
+    '''
+    __tablename__ = 'billing_collections'
+    __table_args__ = (CheckConstraint('amount > 0', name = 'ck_billing_collection_amount'),)
+
+    id = Column(Integer, primary_key = True, index = True)
+    installment_id = parent('billing_installments')
+    cash_session_id = parent('billing_cash_sessions', nullable = True)
+    payment_method = Column(enum_of(PaymentMethod), nullable = False)
+    amount = Column(money(), nullable = False)
+    status = Column(enum_of(MovementStatus), nullable = False, default = MovementStatus.ACTIVE)
+    collected_by = user()
+    created_at = created_stamp()
+    cancelled_at = Column(DateTime(timezone = True), nullable = True)
+    cancelled_by = user()
+
+    installment = relationship('Installment', back_populates = 'collections')
+
+
+class Payable(Base):  # pylint: disable=too-few-public-methods
+    '''
+        A purchase on credit: what the shop owes its supplier, in
+        instalments. The purchase's total comes from its lots.
+    '''
+    __tablename__ = 'billing_payables'
+
+    id = Column(Integer, primary_key = True, index = True)
+    purchase_id = parent('billing_purchases', unique = True)
+    status = Column(enum_of(AccountStatus), nullable = False, default = AccountStatus.OPEN)
+    created_at = created_stamp()
+
+    purchase = relationship('Purchase', back_populates = 'payable')
+    installments = relationship('PayableInstallment', back_populates = 'payable',
+                                cascade = 'all, delete-orphan')
+
+
+class PayableInstallment(Base):  # pylint: disable=too-few-public-methods
+    '''
+        One instalment of a purchase on credit; each payment of it is an
+        expense.
+    '''
+    __tablename__ = 'billing_payable_installments'
+    __table_args__ = (UniqueConstraint('payable_id', 'number'),
+                      CheckConstraint('amount > 0',
+                                      name = 'ck_billing_payable_installment_amount'))
+
+    id = Column(Integer, primary_key = True, index = True)
+    payable_id = parent('billing_payables', cascade = True)
+    number = Column(Integer, nullable = False)
+    due_date = Column(Date, nullable = False)
+    amount = Column(money(), nullable = False)
+    created_at = created_stamp()
+
+    payable = relationship('Payable', back_populates = 'installments')
+    expenses = relationship('Expense', back_populates = 'payable_installment')

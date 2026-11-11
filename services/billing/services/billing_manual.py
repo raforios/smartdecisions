@@ -35,7 +35,7 @@ from core.exceptions import (
 )
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt
-from models.billing import OWNER_KEY, SALES_TABLE, SETTINGS_TABLE, SETTING_SORT_KEY
+from models.billing_records import OWNER_KEY, SALES_TABLE, SETTINGS_TABLE, SETTING_SORT_KEY
 from schemas.billing import SaleLineIn, SaleNoteIn, SaleNoteOut
 from schemas.billing_manual import (
     CafcIn,

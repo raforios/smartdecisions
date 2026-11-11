@@ -116,6 +116,14 @@ class BillingError(str, Enum):
     EXPENSE_NOT_FOUND = 'EXPENSE_NOT_FOUND'
 
 
+class ParameterType(str, Enum):
+    '''
+        How a business value of docs/parametros.md is read.
+    '''
+    NUMBER = 'NUMBER'
+    TEXT = 'TEXT'
+
+
 class PaymentMethod(str, Enum):
     '''
         How the buyer paid. English codes; the portal names them in Spanish

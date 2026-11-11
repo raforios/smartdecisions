@@ -6,7 +6,7 @@
 import pytest
 
 from core.db_connection import ENGINE, GET_DB_DEPENDENCY, Base
-from models.billing import CUSTOMERS_TABLE, LOTS_TABLE, SALES_TABLE, SETTINGS_TABLE
+from models.billing_records import CUSTOMERS_TABLE, LOTS_TABLE, SALES_TABLE, SETTINGS_TABLE
 from models.billing_tables import TABLES
 from services import billing_store as store
 

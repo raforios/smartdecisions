@@ -22,7 +22,7 @@ from core.exceptions import (
 )
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt
-from models.billing import (
+from models.billing_records import (
     LOTS_TABLE,
     OWNER_KEY,
     SALES_TABLE,

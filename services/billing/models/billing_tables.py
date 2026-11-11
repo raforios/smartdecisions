@@ -40,11 +40,19 @@ from sqlalchemy import (
     Text
 )
 from sqlalchemy.dialects import postgresql
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from core.db_connection import Base
 
 OWNER_LENGTH = 120
+
+
+class LegacyBase(DeclarativeBase):  # pylint: disable=too-few-public-methods
+    '''
+        The tables the services use until they move to the relational model
+        (models/billing*.py, docs/billing/modelo_datos_tecnico.md). Their own
+        metadata, so both can name the same table while the migration runs;
+        this module goes away with `billing_store` when it ends.
+    '''
 
 
 def _money() -> Numeric:
@@ -62,7 +70,7 @@ def _quantity() -> Numeric:
     return Numeric(14, 3, asdecimal = False)
 
 
-class ProductRow(Base):  # pylint: disable=too-few-public-methods
+class ProductRow(LegacyBase):  # pylint: disable=too-few-public-methods
     '''A SKU in one shop's catalogue.'''
     __tablename__ = 'billing_products'
     owner: Mapped[str] = mapped_column(String(OWNER_LENGTH), primary_key = True)
@@ -83,7 +91,7 @@ class ProductRow(Base):  # pylint: disable=too-few-public-methods
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone = True))
 
 
-class LotRow(Base):  # pylint: disable=too-few-public-methods
+class LotRow(LegacyBase):  # pylint: disable=too-few-public-methods
     '''One batch of one SKU, with the cost it came in at and its sale price.'''
     __tablename__ = 'billing_lots'
     owner: Mapped[str] = mapped_column(String(OWNER_LENGTH), primary_key = True)
@@ -99,7 +107,7 @@ class LotRow(Base):  # pylint: disable=too-few-public-methods
     purchase_id: Mapped[str | None] = mapped_column(String(60))
 
 
-class SaleRow(Base):  # pylint: disable=too-few-public-methods
+class SaleRow(LegacyBase):  # pylint: disable=too-few-public-methods
     '''A sale note, with its lines and their allocations to lots.'''
     __tablename__ = 'billing_sales'
     __table_args__ = (Index('ix_sales_owner_created', 'owner', 'created_at'),)
@@ -127,7 +135,7 @@ class SaleRow(Base):  # pylint: disable=too-few-public-methods
     credit_notes: Mapped[list[dict[str, Any]]] = mapped_column(_document(), default = list)
 
 
-class PurchaseRow(Base):  # pylint: disable=too-few-public-methods
+class PurchaseRow(LegacyBase):  # pylint: disable=too-few-public-methods
     '''A purchase note: what a supplier delivered and the lots it created.'''
     __tablename__ = 'billing_purchases'
     __table_args__ = (Index('ix_purchases_owner_created', 'owner', 'created_at'),)
@@ -145,7 +153,7 @@ class PurchaseRow(Base):  # pylint: disable=too-few-public-methods
     notes: Mapped[str | None] = mapped_column(Text)
 
 
-class SettingRow(Base):  # pylint: disable=too-few-public-methods
+class SettingRow(LegacyBase):  # pylint: disable=too-few-public-methods
     '''
         One per-shop setting: the shop's configuration, a document counter,
         the SIN's codes, a contingency. The key says which; the value is its
@@ -157,7 +165,7 @@ class SettingRow(Base):  # pylint: disable=too-few-public-methods
     value: Mapped[dict[str, Any]] = mapped_column(_document(), default = dict)
 
 
-class CashSessionRow(Base):  # pylint: disable=too-few-public-methods
+class CashSessionRow(LegacyBase):  # pylint: disable=too-few-public-methods
     '''A till: one user's shift, for one day.'''
     __tablename__ = 'billing_cash_sessions'
     __table_args__ = (Index('ix_cash_sessions_owner_day', 'owner', 'business_day'),)
@@ -176,7 +184,7 @@ class CashSessionRow(Base):  # pylint: disable=too-few-public-methods
     note: Mapped[str | None] = mapped_column(Text)
 
 
-class CashMovementRow(Base):  # pylint: disable=too-few-public-methods
+class CashMovementRow(LegacyBase):  # pylint: disable=too-few-public-methods
     '''Cash that left a till; never deleted, only cancelled.'''
     __tablename__ = 'billing_cash_movements'
     owner: Mapped[str] = mapped_column(String(OWNER_LENGTH), primary_key = True)
@@ -193,7 +201,7 @@ class CashMovementRow(Base):  # pylint: disable=too-few-public-methods
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone = True))
 
 
-class CustomerRow(Base):  # pylint: disable=too-few-public-methods
+class CustomerRow(LegacyBase):  # pylint: disable=too-few-public-methods
     '''A buyer the shop invoiced, by its NIT or CI.'''
     __tablename__ = 'billing_customers'
     owner: Mapped[str] = mapped_column(String(OWNER_LENGTH), primary_key = True)
@@ -208,7 +216,7 @@ class CustomerRow(Base):  # pylint: disable=too-few-public-methods
     updated_by: Mapped[str | None] = mapped_column(String(OWNER_LENGTH))
 
 
-class ParameterRow(Base):  # pylint: disable=too-few-public-methods
+class ParameterRow(LegacyBase):  # pylint: disable=too-few-public-methods
     '''
         One of BILLING's own business values (docs/parametros.md), the same
         for every shop; what changes per shop lives in `settings`.

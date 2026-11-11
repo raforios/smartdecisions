@@ -1,243 +1,171 @@
 '''
-    Billing: the records the services work with, as `billing_store` reads
-    and writes them (the tables are in models/billing_tables.py).
+    Billing Models: the shop and where it invoices from.
 
-    Every record carries the shop (`owner`) and its own key. The lot key is
-    "sku#lot_id", so the batches of one SKU come back together with a prefix;
-    the sale and purchase identifiers start with their timestamp, so a date
-    window is a range on that key and not a filter over the table.
+    The shop is the root of BILLING's relational model
+    (docs/billing/modelo_datos_tecnico.md): its owner — the `client` of the
+    token — is stored once, here, and every first-level table points to the
+    shop. A request resolves its shop first and every query goes through it.
+
+    The rest of the model lives in its complements: catalogue, inventory,
+    sales, cash and SIAT.
 '''
-from dataclasses import dataclass, field
-from typing import Any
-
-from models.billing_tables import (
-    CashMovementRow,
-    CashSessionRow,
-    CustomerRow,
-    LotRow,
-    ProductRow,
-    PurchaseRow,
-    SaleRow,
-    SettingRow
+from sqlalchemy import (
+    Boolean,
+    Column,
+    DateTime,
+    Integer,
+    String,
+    Text,
+    Time,
+    UniqueConstraint
 )
+from sqlalchemy.orm import relationship
 
-# The names the services pass to `billing_store`, taken from the models.
-PRODUCTS_TABLE = ProductRow.__tablename__
-LOTS_TABLE = LotRow.__tablename__
-SALES_TABLE = SaleRow.__tablename__
-PURCHASES_TABLE = PurchaseRow.__tablename__
-SETTINGS_TABLE = SettingRow.__tablename__
-CASH_SESSIONS_TABLE = CashSessionRow.__tablename__
-CASH_MOVEMENTS_TABLE = CashMovementRow.__tablename__
-CUSTOMERS_TABLE = CustomerRow.__tablename__
-
-OWNER_KEY = 'owner'
-PRODUCT_SORT_KEY = 'sku'
-LOT_SORT_KEY = 'lot_key'
-SALE_SORT_KEY = 'sale_id'
-PURCHASE_SORT_KEY = 'purchase_id'
-SETTING_SORT_KEY = 'setting_key'
-CASH_SESSION_SORT_KEY = 'session_id'
-CASH_MOVEMENT_SORT_KEY = 'movement_key'
-CUSTOMER_SORT_KEY = 'document'
-
-# The single settings row of a shop, and the two counters that number its
-# documents. Counters live beside the settings because they are the same kind
-# of thing: per-tenant parameters, read and written by the same owner.
-CONFIG_KEY = 'config'
-SALE_COUNTER_KEY = 'counter#sale'
-PURCHASE_COUNTER_KEY = 'counter#purchase'
+from core.db_connection import Base
+from models.billing_columns import USER_LENGTH, created_stamp, enum_of, parent, user
+from schemas.billing import ParameterType, TicketWidth
+from schemas.billing_siat import InvoiceModality
 
 
-def lot_key(
-    sku: str,
-    lot_id: str
-) -> str:
+class Shop(Base):  # pylint: disable=too-few-public-methods
     '''
-        The sort key of a lot.
-
-        Args:
-            sku (str): Product the lot belongs to.
-            lot_id (str): Identifier of the lot.
-
-        Returns:
-            str: "sku#lot_id".
+        A shop: its own data and the parameters it chooses. The numbering of
+        its notes, purchases, orders and expense vouchers is taken by locking
+        this row, so two tills never take the same number.
     '''
-    return f'{sku}#{lot_id}'
+    __tablename__ = 'billing_shops'
+
+    id = Column(Integer, primary_key = True, index = True)
+    owner = Column(String(USER_LENGTH), nullable = False, unique = True)
+    trade_name = Column(String(200), nullable = False)
+    sale_series = Column(String(10), nullable = False)
+    last_sale_number = Column(Integer, nullable = False, default = 0)
+    purchase_series = Column(String(10), nullable = False)
+    last_purchase_number = Column(Integer, nullable = False, default = 0)
+    last_order_number = Column(Integer, nullable = False, default = 0)
+    expense_series = Column(String(10), nullable = False)
+    last_expense_number = Column(Integer, nullable = False, default = 0)
+    discounts_enabled = Column(Boolean, nullable = False, default = False)
+    send_to_smartdecisions = Column(Boolean, nullable = False, default = False)
+    cash_alert_time = Column(Time, nullable = True)
+    created_at = created_stamp()
+    updated_at = Column(DateTime(timezone = True), nullable = True)
+    updated_by = user()
+
+    invoice_settings = relationship('InvoiceSettings', back_populates = 'shop',
+                                    uselist = False)
+    branches = relationship('Branch', back_populates = 'shop')
 
 
-@dataclass
-class ProductItem:
+class InvoiceSettings(Base):  # pylint: disable=too-few-public-methods
     '''
-        A SKU in one shop's catalogue.
+        How the shop invoices: whether it may, its modality, the NIT and
+        business name the invoice carries, whether it demands a buyer and its
+        ticket. Whether a given sale is invoiced is the buyer's choice.
     '''
-    owner: str
-    sku: str
-    description: str
-    laboratory: str
-    category: str | None = None
-    unit: str = 'UNIT'
-    barcode: str | None = None
-    min_stock: float = 0
-    # The supplier's suggested price is the product's; what the shop charges
-    # is each lot's `sale_price` (Rafael, 3-nov-2026).
-    suggested_price: float | None = None
-    requires_prescription: bool = False
-    is_active: bool = True
-    # Homologation before the SIN: economic activity, product code and unit of
-    # measure, each from its catalogue. Empty until the pharmacy fills them in;
-    # without them the product cannot travel on an electronic invoice.
-    sin_activity_code: str | None = None
-    sin_product_code: str | None = None
-    sin_unit_code: int | None = None
-    created_at: str | None = None
-    updated_at: str | None = None
+    __tablename__ = 'billing_invoice_settings'
+
+    id = Column(Integer, primary_key = True, index = True)
+    shop_id = parent('billing_shops', unique = True)
+    invoicing_enabled = Column(Boolean, nullable = False, default = False)
+    modality = Column(enum_of(InvoiceModality), nullable = True)
+    nit = Column(String(20), nullable = True)
+    business_name = Column(String(200), nullable = True)
+    buyer_required = Column(Boolean, nullable = False, default = False)
+    ticket_width = Column(enum_of(TicketWidth), nullable = False, default = TicketWidth.MM_80)
+    ticket_footer = Column(Text, nullable = True)
+    created_at = created_stamp()
+    updated_at = Column(DateTime(timezone = True), nullable = True)
+    updated_by = user()
+
+    shop = relationship('Shop', back_populates = 'invoice_settings')
 
 
-@dataclass
-class LotItem:
+class Branch(Base):  # pylint: disable=too-few-public-methods
     '''
-        One batch of one SKU, with the cost it came in at and the price it
-        sells at. Both belong to the batch: the laboratory sets them per
-        purchase, so the same product on the same shelf can carry two prices.
+        A branch of the shop, with its own inventory. `sin_code` is the
+        number the SIN gives it: 0 is the head office.
     '''
-    owner: str
-    sku: str
-    lot_id: str
-    unit_cost: float
-    sale_price: float
-    quantity_received: float
-    quantity_remaining: float
-    received_at: str
-    lot_code: str | None = None
-    expiry_date: str | None = None
-    purchase_id: str | None = None
+    __tablename__ = 'billing_branches'
+    __table_args__ = (UniqueConstraint('shop_id', 'sin_code'),)
 
-    @property
-    def sort_key(self) -> str:
-        '''
-            The sort key this lot is stored under.
+    id = Column(Integer, primary_key = True, index = True)
+    shop_id = parent('billing_shops')
+    sin_code = Column(Integer, nullable = False)
+    name = Column(String(120), nullable = False)
+    address = Column(String(300), nullable = True)
+    municipality = Column(String(120), nullable = True)
+    phone = Column(String(40), nullable = True)
+    is_active = Column(Boolean, nullable = False, default = True)
+    created_at = created_stamp()
 
-            Returns:
-                str: "sku#lot_id".
-        '''
-        return lot_key(self.sku, self.lot_id)
+    shop = relationship('Shop', back_populates = 'branches')
+    points_of_sale = relationship('PointOfSale', back_populates = 'branch')
 
 
-@dataclass
-class SaleItem:
+class PointOfSale(Base):  # pylint: disable=too-few-public-methods
     '''
-        A sale note. The lines carry their allocations — which lot each unit
-        left — so cancelling the note returns exactly those units to exactly
-        those batches, and the margin is measured against what they cost.
+        A point of sale of a branch: what the SIN assigns it (the CUIS, the
+        numbering of its invoices and credit notes) and nothing else.
+        `sin_code` 0 means the branch has no separate point of sale.
     '''
-    owner: str
-    sale_id: str
-    number: str
-    status: str
-    payment_method: str
-    lines: list[dict[str, Any]]
-    subtotal: float
-    discount: float
-    total: float
-    cost: float
-    created_by: str
-    created_at: str
-    buyer: dict[str, Any] = field(default_factory = dict)
-    notes: str | None = None
-    # Already masked when it gets here. The full number is never written: the
-    # norm requires the middle digits zeroed, and a number we do not hold is a
-    # number that cannot leak.
-    card_number: str | None = None
-    cancelled_at: str | None = None
-    cancelled_by: str | None = None
-    # The till the sale went into. Empty on notes issued before tills existed.
-    cash_session_id: str | None = None
-    # The invoice the sale became, when the shop invoices. Empty on an
-    # internal note.
-    invoice: dict[str, Any] | None = None
-    # The invoice's XML, as it went to the SIN or waits for its package.
-    invoice_xml: str | None = None
-    # The parts of a combined payment; one part for the whole total otherwise.
-    payments: list[dict[str, Any]] = field(default_factory = list)
-    # The Notas de Crédito-Débito that returned part of it, each with its XML
-    # (`billing_returns.py`).
-    credit_notes: list[dict[str, Any]] = field(default_factory = list)
+    __tablename__ = 'billing_points_of_sale'
+    __table_args__ = (UniqueConstraint('branch_id', 'sin_code'),)
+
+    id = Column(Integer, primary_key = True, index = True)
+    branch_id = parent('billing_branches')
+    sin_code = Column(Integer, nullable = False)
+    is_active = Column(Boolean, nullable = False, default = True)
+    cuis = Column(String(60), nullable = True)
+    cuis_valid_until = Column(DateTime(timezone = True), nullable = True)
+    last_invoice_number = Column(Integer, nullable = False, default = 0)
+    last_credit_note_number = Column(Integer, nullable = False, default = 0)
+    created_at = created_stamp()
+
+    branch = relationship('Branch', back_populates = 'points_of_sale')
+    cufds = relationship('Cufd', back_populates = 'point_of_sale')
 
 
-@dataclass
-class PurchaseItem:
+class Cufd(Base):  # pylint: disable=too-few-public-methods
     '''
-        A nota de compra: what a supplier delivered, and the lots it created.
+        One CUFD the SIN gave a point of sale. The one in force is the last
+        one not expired; the replaced ones stay, because a paper invoice is
+        transcribed with the CUFD in force when its contingency began.
     '''
-    owner: str
-    purchase_id: str
-    number: str
-    supplier_name: str
-    lines: list[dict[str, Any]]
-    total_cost: float
-    created_by: str
-    created_at: str
-    supplier_document: str | None = None
-    invoice_number: str | None = None
-    invoice_date: str | None = None
-    notes: str | None = None
+    __tablename__ = 'billing_cufds'
+
+    id = Column(Integer, primary_key = True, index = True)
+    point_of_sale_id = parent('billing_points_of_sale')
+    code = Column(String(120), nullable = False)
+    control_code = Column(String(60), nullable = False)
+    address = Column(String(300), nullable = False)
+    valid_until = Column(DateTime(timezone = True), nullable = False, index = True)
+    created_at = created_stamp()
+
+    point_of_sale = relationship('PointOfSale', back_populates = 'cufds')
 
 
-def movement_key(
-    session_id: str,
-    movement_id: str
-) -> str:
+class Parameter(Base):  # pylint: disable=too-few-public-methods
     '''
-        The sort key of a till movement.
-
-        Args:
-            session_id (str): The till.
-            movement_id (str): The movement.
-
-        Returns:
-            str: "session_id#movement_id", so a whole shift is one begins_with.
+        One of BILLING's business values (docs/parametros.md), the same for
+        every shop. It belongs to the service, not to a shop: it has no
+        relation on purpose.
     '''
-    return f'{session_id}#{movement_id}'
+    __tablename__ = 'billing_parameters'
+
+    id = Column(Integer, primary_key = True, index = True)
+    code = Column(String(120), nullable = False, unique = True)
+    value_type = Column(enum_of(ParameterType), nullable = False)
+    value = Column(Text, nullable = False)
+    description = Column(Text, nullable = True)
+    created_at = created_stamp()
 
 
-@dataclass
-class CashSessionItem:
-    '''
-        A till: one user's shift, for one day. The identifier starts with the
-        opening time, so the tills of a day are a bounded Query.
-    '''
-    owner: str
-    session_id: str
-    user_email: str
-    status: str
-    business_day: str
-    opened_at: str
-    opening_cash: float
-    closed_at: str | None = None
-    closed_by: str | None = None
-    counted_cash: float | None = None
-    expected_cash: float | None = None
-    difference: float | None = None
-    note: str | None = None
+# The complements register their tables on import: every table of the model
+# exists once this module is loaded, whichever of them a caller imports.
+# pylint: disable=wrong-import-position,cyclic-import,unused-import
+from models import billing_cash, billing_catalog, billing_inventory, billing_sales, billing_siat
+# pylint: enable=wrong-import-position,cyclic-import,unused-import
 
-
-@dataclass
-class CashMovementItem:
-    '''
-        Cash that left a till. Never deleted: a cancellation records who and
-        when, and the movement stops counting.
-    '''
-    owner: str
-    movement_key: str
-    session_id: str
-    movement_id: str
-    expense_type: str
-    amount: float
-    concept: str
-    status: str
-    created_by: str
-    created_at: str
-    purchase_id: str | None = None
-    cancelled_by: str | None = None
-    cancelled_at: str | None = None
+MODEL_TABLES = [table for table in Base.metadata.sorted_tables
+                if table.name.startswith('billing_')]

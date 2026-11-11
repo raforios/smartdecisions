@@ -22,7 +22,7 @@ from core.exceptions import (
 )
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt
-from models.billing import (
+from models.billing_records import (
     CASH_MOVEMENT_SORT_KEY,
     CASH_MOVEMENTS_TABLE,
     CASH_SESSION_SORT_KEY,

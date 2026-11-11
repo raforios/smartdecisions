@@ -37,7 +37,7 @@ from core.environment import load_and_validate_env_vars
 from core.exceptions import RegisterNotFoundError
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt, load_parameters
-from models.billing import LOTS_TABLE, PURCHASES_TABLE, PURCHASE_SORT_KEY
+from models.billing_records import LOTS_TABLE, PURCHASES_TABLE, PURCHASE_SORT_KEY
 from schemas.billing import PaymentMethod, ProductOut, PurchaseNoteOut, SaleNoteOut, SaleStatus
 from schemas.billing_returns import CreditNoteOut
 from schemas.billing_siat import InvoiceState, SiatCatalog

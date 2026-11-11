@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 from core.exceptions import InvalidInputError, RegisterNotFoundError
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt, load_parameters
-from models.billing import OWNER_KEY, SETTINGS_TABLE, SETTING_SORT_KEY
+from models.billing_records import OWNER_KEY, SETTINGS_TABLE, SETTING_SORT_KEY
 from schemas.billing import BillingError
 from schemas.billing_siat import (
     CatalogOut,

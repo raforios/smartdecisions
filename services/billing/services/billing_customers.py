@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import RegisterNotFoundError
 from core.logger_config import custom_logger as logger
-from models.billing import CUSTOMERS_TABLE, OWNER_KEY
+from models.billing_records import CUSTOMERS_TABLE, OWNER_KEY
 from schemas.billing import BillingError, Buyer
 from schemas.billing_customers import CustomerEdit, CustomerOut, CustomersResponse
 from services.billing import ensure_item, get_item, now_iso, read_partition, write_item
