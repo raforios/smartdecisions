@@ -28,7 +28,6 @@ from sqlalchemy import (
     Date,
     DateTime,
     Index,
-    Integer,
     Numeric,
     String,
     Text

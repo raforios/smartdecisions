@@ -1,9 +1,9 @@
 '''
     The codes and catalogues a shop needs from the SIN before it invoices.
 
-    The CUIS lives on its point of sale and every CUFD obtained is a row of
-    `billing_cufds`; the catalogues are still in `billing_settings` until
-    they move. A CUIS is asked for once a year and a CUFD once
+    The CUIS lives on its point of sale, every CUFD obtained is a row of
+    `billing_cufds`, and each catalogue is kept with its entries as the SIN
+    sent them. A CUIS is asked for once a year and a CUFD once
     a day; asking the tax office on every invoice would make each sale wait on
     a service we do not control.
 
@@ -21,11 +21,12 @@ from sqlalchemy.orm import Session
 from core.exceptions import InvalidInputError, RegisterNotFoundError
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt, load_parameters
-from models.billing import Cufd, PointOfSale
+from models.billing import Cufd, PointOfSale, Shop
+from models.billing_siat import SyncedCatalog, SyncedCatalogEntry
 from models.billing_columns import stored_time
-from models.billing_records import OWNER_KEY, SETTINGS_TABLE, SETTING_SORT_KEY
 from schemas.billing import BillingError
 from schemas.billing_siat import (
+    CatalogEntry,
     CatalogOut,
     CatalogSummary,
     CatalogsSyncResponse,
@@ -33,12 +34,10 @@ from schemas.billing_siat import (
     SiatCodesOut
 )
 from services import billing_siat_client as siat_client
-from services.billing import get_settings, now_iso, write_item
-from services.billing_shop import point_of_sale_at
-from services.billing_store import get_item
+from services.billing import get_settings, now_iso
+from services.billing_shop import point_of_sale_at, shop_of
 from services.billing_siat_client import Emitter
 
-CATALOG_PREFIX = 'siat#catalog#'
 
 # BILLING_CUFD_STRETCH_HOURS: how long the norm stretches a CUFD when the SIN
 # cannot issue the next one.
@@ -319,11 +318,8 @@ def sync_catalogs(
     summaries: list[CatalogSummary] = []
     for catalog in SiatCatalog:
         entries = siat_client.sync_catalog(emitter, cuis, catalog)
-        write_item(db, SETTINGS_TABLE, {
-            OWNER_KEY: owner, SETTING_SORT_KEY: f'{CATALOG_PREFIX}{catalog.name}',
-            **CatalogOut(catalog = catalog, synced_at = synced_at,
-                         entries = entries).model_dump(mode = 'json')
-        })
+        store_catalog(db, owner, CatalogOut(catalog = catalog, synced_at = synced_at,
+                                            entries = entries))
         summaries.append(CatalogSummary(catalog = catalog, entries = len(entries)))
 
     message = f'{len(summaries)} SIAT catalogue(s) synchronised for {owner}.'
@@ -350,8 +346,57 @@ def get_catalog(
         Raises:
             RegisterNotFoundError: It has never been synchronised.
     '''
-    stored = get_item(db, SETTINGS_TABLE, owner, f'{CATALOG_PREFIX}{catalog.name}')
-    if not stored:
+    stored = _synced(db, shop_of(db, owner), catalog)
+    if stored is None:
         raise RegisterNotFoundError(detail = BillingError.CATALOG_NOT_SYNCED.value)
-    return CatalogOut(catalog = stored['catalog'], synced_at = stored['synced_at'],
-                      entries = stored['entries'])
+    return CatalogOut(catalog = stored.catalog, synced_at = stored_time(stored.synced_at),
+                      entries = [CatalogEntry(code = entry.code, description = entry.description,
+                                              activity_code = entry.activity_code)
+                                 for entry in sorted(stored.entries, key = lambda one: one.id)])
+
+
+def store_catalog(
+    db: Session,
+    owner: str,
+    catalog: CatalogOut
+) -> None:
+    '''
+        Keeps a catalogue as the SIN sent it, replacing the one synchronised
+        before.
+
+        Args:
+            db (Session): The database session.
+            owner (str): The shop.
+            catalog (CatalogOut): The catalogue, its moment and its entries.
+    '''
+    shop = shop_of(db, owner)
+    stored = _synced(db, shop, catalog.catalog)
+    if stored is None:
+        stored = SyncedCatalog(shop_id = shop.id, catalog = catalog.catalog,
+                               synced_at = _moment(catalog.synced_at))
+        db.add(stored)
+    stored.synced_at = _moment(catalog.synced_at)
+    stored.entries = [SyncedCatalogEntry(code = entry.code, description = entry.description,
+                                         activity_code = entry.activity_code)
+                      for entry in catalog.entries]
+    db.flush()
+
+
+def _synced(
+    db: Session,
+    shop: Shop,
+    catalog: SiatCatalog
+) -> SyncedCatalog | None:
+    '''
+        The shop's catalogue as last synchronised, or None.
+
+        Args:
+            db (Session): The database session.
+            shop (Shop): The shop.
+            catalog (SiatCatalog): Which catalogue.
+
+        Returns:
+            SyncedCatalog | None: The catalogue.
+    '''
+    return db.execute(select(SyncedCatalog).where(
+        SyncedCatalog.shop_id == shop.id, SyncedCatalog.catalog == catalog)).scalar_one_or_none()

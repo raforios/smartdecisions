@@ -26,6 +26,7 @@ from schemas.billing_siat import (
     SiatCatalog,
     SiatCodesOut
 )
+from schemas.billing_shop import ShopIn
 from services import billing, billing_shop, billing_siat_codes
 from services import billing_siat_client as siat_client
 from tests.test_billing import OTHER_OWNER, OWNER, _database # pylint: disable=unused-import
@@ -176,6 +177,7 @@ def test_every_catalogue_is_stored_for_its_own_shop(
     assert [entry.code for entry in legends.entries] == ['1', '2']
     assert legends.entries[1].activity_code == '477300'
 
+    billing_shop.save_shop(db, OTHER_OWNER, ShopIn(trade_name = 'Otra'), OTHER_OWNER)
     with pytest.raises(RegisterNotFoundError) as missing:
         billing_siat_codes.get_catalog(db, OTHER_OWNER, SiatCatalog.LEGENDS)
     assert missing.value.detail == BillingError.CATALOG_NOT_SYNCED.value

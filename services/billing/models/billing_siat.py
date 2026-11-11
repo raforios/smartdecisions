@@ -7,7 +7,7 @@
     invoices point to them. The numbers used of a CAFC come from the invoices
     of its manual contingencies.
 '''
-from sqlalchemy import Column, DateTime, Integer, String, UniqueConstraint
+from sqlalchemy import Column, DateTime, Index, Integer, String, UniqueConstraint
 from sqlalchemy.orm import relationship
 
 from core.db_connection import Base
@@ -35,10 +35,12 @@ class SyncedCatalog(Base):  # pylint: disable=too-few-public-methods
 
 class SyncedCatalogEntry(Base):  # pylint: disable=too-few-public-methods
     '''
-        One entry of a synchronised catalogue.
+        One entry of a synchronised catalogue, as the SIN sent it.
     '''
     __tablename__ = 'billing_siat_catalog_entries'
-    __table_args__ = (UniqueConstraint('catalog_id', 'code'),)
+    # Not unique: the legends catalogue has many entries without a code, told
+    # apart by their activity and their text.
+    __table_args__ = (Index('ix_billing_siat_catalog_entries_code', 'catalog_id', 'code'),)
 
     id = Column(Integer, primary_key = True, index = True)
     catalog_id = parent('billing_siat_catalogs', cascade = True)

@@ -19,7 +19,6 @@ import pytest
 from core import utils
 from core.exceptions import InvalidInputError, RegisterNotFoundError
 from controllers import billing_returns as controllers
-from models.billing_records import OWNER_KEY, SETTINGS_TABLE, SETTING_SORT_KEY
 from schemas.billing import BillingError, Buyer, SiatReceipt
 from schemas.billing_cash import CashCloseIn, ExpenseIn, ExpenseType
 from schemas.billing_siat import CatalogEntry, CatalogOut, InvoiceState, SiatCatalog
@@ -33,7 +32,13 @@ from schemas.billing_returns import (
     SaleReturn,
     SaleReturnIn
 )
-from services import billing, billing_cash, billing_invoicing, billing_reports, billing_returns
+from services import (
+    billing_cash,
+    billing_invoicing,
+    billing_reports,
+    billing_returns,
+    billing_siat_codes
+)
 from services import billing_sales
 from services import billing_siat_client as siat_client
 from services.billing_invoice_xml import validate_against_schema
@@ -139,13 +144,10 @@ def _mailed_sale(db):
         the SIN's cancellation reasons, as every notice names one.
     '''
     _invoicing_shop(db)
-    billing.write_item(db, SETTINGS_TABLE, {
-        OWNER_KEY: OWNER,
-        SETTING_SORT_KEY: f'siat#catalog#{SiatCatalog.CANCELLATION_REASONS.name}',
-        **CatalogOut(catalog = SiatCatalog.CANCELLATION_REASONS, synced_at = '2026-11-03',
+    billing_siat_codes.store_catalog(db, OWNER, CatalogOut(
+        catalog = SiatCatalog.CANCELLATION_REASONS, synced_at = '2026-11-03',
                      entries = [CatalogEntry(code = '1', description = 'FACTURA MAL EMITIDA')]
-                     ).model_dump(mode = 'json')
-    })
+                     ))
     return _sell(db, MAILED_BUYER)
 
 

@@ -21,7 +21,6 @@ import pytest
 from core import utils
 from core.exceptions import InvalidInputError, ServiceUnavailableError
 from controllers import billing_siat as controllers
-from models.billing_records import OWNER_KEY, SETTINGS_TABLE, SETTING_SORT_KEY
 from schemas.billing import BillingError, Buyer, SiatReceipt
 from schemas.billing_siat import (
     CatalogEntry,
@@ -34,7 +33,13 @@ from schemas.billing_siat import (
     SiatCatalog,
     SignificantEvent
 )
-from services import billing, billing_contingency, billing_invoicing, billing_sales, billing_store
+from services import (
+    billing_contingency,
+    billing_invoicing,
+    billing_sales,
+    billing_siat_codes,
+    billing_store
+)
 from services import billing_siat_client as siat_client
 from services import billing_siat_packages as packages
 from tests.test_billing import CASHIER, OWNER, _database # pylint: disable=unused-import
@@ -66,13 +71,11 @@ def _offline(
             Session: The resource.
     '''
     _invoicing_shop(db)
-    billing.write_item(db, SETTINGS_TABLE, {
-        OWNER_KEY: OWNER, SETTING_SORT_KEY: f'siat#catalog#{SiatCatalog.SIGNIFICANT_EVENTS.name}',
-        **CatalogOut(catalog = SiatCatalog.SIGNIFICANT_EVENTS, synced_at = '2026-10-27',
+    billing_siat_codes.store_catalog(db, OWNER, CatalogOut(
+        catalog = SiatCatalog.SIGNIFICANT_EVENTS, synced_at = '2026-10-27',
                      entries = [CatalogEntry(code = '2', description = 'INACCESIBILIDAD'),
                                 CatalogEntry(code = '4', description = 'VENTA SIN INTERNET')]
-                     ).model_dump(mode = 'json')
-    })
+                     ))
     monkeypatch.setattr(billing_invoicing, 'current_codes', lambda *_, **__: CODES)
     monkeypatch.setattr(billing_contingency, 'current_codes', lambda *_, **__: NEW_CODES)
     monkeypatch.setattr(siat_client, 'send_invoice', _unreachable)

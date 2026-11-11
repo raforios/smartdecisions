@@ -19,10 +19,9 @@ from botocore.exceptions import ClientError
 from core import utils
 from core.exceptions import InvalidInputError, ServiceUnavailableError
 from controllers import billing as controllers
-from models.billing_records import OWNER_KEY, SETTINGS_TABLE, SETTING_SORT_KEY
 from schemas.billing import BillingError, BillingSettings, Buyer, SaleNoteOut
 from schemas.billing_siat import CatalogEntry, CatalogOut, SiatCatalog
-from services import billing, billing_invoice_pdf, billing_mail, billing_sales
+from services import billing, billing_invoice_pdf, billing_mail, billing_sales, billing_siat_codes
 from tests.test_billing import CASHIER, OWNER, _database # pylint: disable=unused-import
 from tests.test_billing_sale_invoice import ( # pylint: disable=unused-import
     BUYER,
@@ -224,13 +223,10 @@ def test_a_cancelled_invoice_is_notified_with_its_reason(
         catalogue names it.
     '''
     _invoicing_shop(db)
-    billing.write_item(db, SETTINGS_TABLE, {
-        OWNER_KEY: OWNER,
-        SETTING_SORT_KEY: f'siat#catalog#{SiatCatalog.CANCELLATION_REASONS.name}',
-        **CatalogOut(catalog = SiatCatalog.CANCELLATION_REASONS, synced_at = '2026-10-28',
+    billing_siat_codes.store_catalog(db, OWNER, CatalogOut(
+        catalog = SiatCatalog.CANCELLATION_REASONS, synced_at = '2026-10-28',
                      entries = [CatalogEntry(code = '1', description = 'FACTURA MAL EMITIDA')]
-                     ).model_dump(mode = 'json')
-    })
+                     ))
     note = _sell(db, MAILED_BUYER)
 
     billing_sales.cancel_sale(db, OWNER, note.sale_id, CASHIER, 1)

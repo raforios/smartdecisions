@@ -18,7 +18,6 @@ import pytest
 from core import utils
 from core.exceptions import InvalidInputError
 from controllers import billing as controllers
-from models.billing_records import OWNER_KEY, SETTINGS_TABLE, SETTING_SORT_KEY
 from schemas.billing import (
     BillingError,
     BillingSettings,
@@ -43,7 +42,13 @@ from schemas.billing_siat import (
     SiatCatalog,
     SiatCodesOut
 )
-from services import billing, billing_customers, billing_invoicing, billing_sales
+from services import (
+    billing,
+    billing_customers,
+    billing_invoicing,
+    billing_sales,
+    billing_siat_codes
+)
 from services import billing_siat_client as siat_client
 from services.billing_invoice_xml import validate_against_schema
 from services.billing_siat import build_cuf, check_digit, cuf_chain
@@ -117,20 +122,16 @@ def _invoicing_shop(
     ))
     _receive(db, [PurchaseLineIn(sku = 'CONS1', quantity = 10, unit_cost = 50.0,
                                        sale_price = 100.0, expiry_date = LATER)])
-    billing.write_item(db, SETTINGS_TABLE, {
-        OWNER_KEY: OWNER, SETTING_SORT_KEY: f'siat#catalog#{SiatCatalog.LEGENDS.name}',
-        **CatalogOut(catalog = SiatCatalog.LEGENDS, synced_at = '2026-10-26', entries = [
+    billing_siat_codes.store_catalog(db, OWNER, CatalogOut(
+        catalog = SiatCatalog.LEGENDS, synced_at = '2026-10-26', entries = [
             CatalogEntry(code = '', description = 'Ley 453: leyenda de TI.',
                          activity_code = ACTIVITY),
             CatalogEntry(code = '', description = 'Leyenda de otra actividad.',
                          activity_code = '477300')
-        ]).model_dump(mode = 'json')
-    })
-    billing.write_item(db, SETTINGS_TABLE, {
-        OWNER_KEY: OWNER, SETTING_SORT_KEY: f'siat#catalog#{SiatCatalog.PAYMENT_METHODS.name}',
-        **CatalogOut(catalog = SiatCatalog.PAYMENT_METHODS, synced_at = '2026-10-27',
-                     entries = PAYMENT_CATALOGUE).model_dump(mode = 'json')
-    })
+        ]))
+    billing_siat_codes.store_catalog(db, OWNER, CatalogOut(
+        catalog = SiatCatalog.PAYMENT_METHODS, synced_at = '2026-10-27',
+                     entries = PAYMENT_CATALOGUE))
 
 
 def _stop_invoicing(db) -> None:

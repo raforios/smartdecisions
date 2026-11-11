@@ -19,7 +19,7 @@ from core import utils
 from core.exceptions import InvalidInputError, RegisterNotFoundError
 from controllers import billing_manual as controllers
 from models.billing import Cufd
-from models.billing_records import OWNER_KEY, SALES_TABLE, SETTINGS_TABLE, SETTING_SORT_KEY
+from models.billing_records import SALES_TABLE
 from schemas.billing import Buyer, SaleNoteOut
 from schemas.billing_manual import (
     CafcIn,
@@ -40,7 +40,13 @@ from schemas.billing_siat import (
     RecoveryOut,
     SiatCatalog
 )
-from services import billing, billing_contingency, billing_manual, billing_shop, billing_store
+from services import (
+    billing_contingency,
+    billing_manual,
+    billing_shop,
+    billing_siat_codes,
+    billing_store
+)
 from services import billing_siat_packages as packages
 from tests.test_billing import CASHIER, OWNER, _database # pylint: disable=unused-import
 from tests.test_billing_contingency import NEW_CODES, _tax_office # pylint: disable=unused-import
@@ -76,18 +82,17 @@ def _paper_shop(
     point.cuis_valid_until = datetime.fromisoformat(CODES.cuis_valid_until)
     db.add_all([
         Cufd(point_of_sale_id = point.id, code = 'CUFD-OLD', control_code = CODES.control_code,
-             address = 'Calle 1', valid_until = datetime.fromisoformat('2026-10-28T08:00:00-04:00'),
+             address = 'Calle 1',
+             valid_until = datetime.fromisoformat('2026-10-28T08:00:00-04:00'),
              created_at = datetime.fromisoformat('2026-10-27T08:00:00-04:00')),
         Cufd(point_of_sale_id = point.id, code = 'CUFD-NOW', control_code = CODES.control_code,
              address = CODES.address, valid_until = datetime.fromisoformat(CODES.cufd_valid_until),
              created_at = datetime.fromisoformat('2026-10-28T08:00:00-04:00'))])
     db.flush()
-    billing.write_item(db, SETTINGS_TABLE, {
-        OWNER_KEY: OWNER, SETTING_SORT_KEY: f'siat#catalog#{SiatCatalog.SIGNIFICANT_EVENTS.name}',
-        **CatalogOut(catalog = SiatCatalog.SIGNIFICANT_EVENTS, synced_at = '2026-10-27',
+    billing_siat_codes.store_catalog(db, OWNER, CatalogOut(
+        catalog = SiatCatalog.SIGNIFICANT_EVENTS, synced_at = '2026-10-27',
                      entries = [CatalogEntry(code = '7', description = 'CORTE DE ENERGIA')]
-                     ).model_dump(mode = 'json')
-    })
+                     ))
     monkeypatch.setattr(billing_contingency, 'current_codes', lambda *_, **__: NEW_CODES)
     billing_manual.register_cafc(db, OWNER, CafcIn(cafc = CAFC, first_number = 1,
                                                          last_number = 50))
