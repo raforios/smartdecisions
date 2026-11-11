@@ -6,7 +6,7 @@
     `@handle_service_errors`, and the one that rewrites the stored catalogues
     carries `@audit_event`.
 '''
-from boto3.resources.base import ServiceResource
+from sqlalchemy.orm import Session
 from fastapi import Request
 
 from core.utils import audit_event, handle_service_errors
@@ -26,7 +26,7 @@ SERVICE = 'BILLING'
 
 @handle_service_errors(SERVICE)
 async def current_codes_controller(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     request: Request, # pylint: disable=unused-argument
     current_user: str # pylint: disable=unused-argument
@@ -34,13 +34,13 @@ async def current_codes_controller(
     '''
         The CUIS and CUFD in force, renewed when missing or expired.
     '''
-    return billing_siat_codes.current_codes(dynamodb_resource, owner)
+    return billing_siat_codes.current_codes(db, owner)
 
 
 @handle_service_errors(SERVICE)
 @audit_event(SERVICE, 'SiatCatalog', 'SYNC')
 async def sync_catalogs_controller(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     request: Request, # pylint: disable=unused-argument
     current_user: str # pylint: disable=unused-argument
@@ -48,12 +48,12 @@ async def sync_catalogs_controller(
     '''
         Brings every catalogue from the tax office and stores it.
     '''
-    return billing_siat_codes.sync_catalogs(dynamodb_resource, owner)
+    return billing_siat_codes.sync_catalogs(db, owner)
 
 
 @handle_service_errors(SERVICE)
 async def get_catalog_controller(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     catalog: SiatCatalog,
     request: Request, # pylint: disable=unused-argument
@@ -62,12 +62,12 @@ async def get_catalog_controller(
     '''
         One stored catalogue.
     '''
-    return billing_siat_codes.get_catalog(dynamodb_resource, owner, catalog)
+    return billing_siat_codes.get_catalog(db, owner, catalog)
 
 
 @handle_service_errors(SERVICE)
 async def contingency_status_controller(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     request: Request, # pylint: disable=unused-argument
     current_user: str # pylint: disable=unused-argument
@@ -75,13 +75,13 @@ async def contingency_status_controller(
     '''
         Whether the shop's point of sale is issuing offline.
     '''
-    return billing_contingency.contingency_status(dynamodb_resource, owner)
+    return billing_contingency.contingency_status(db, owner)
 
 
 @handle_service_errors(SERVICE)
 @audit_event(SERVICE, 'SiatContingency', 'START')
 async def start_contingency_controller(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     contingency: ContingencyIn,
     request: Request, # pylint: disable=unused-argument
@@ -90,13 +90,13 @@ async def start_contingency_controller(
     '''
         Enters contingency by hand.
     '''
-    return billing_contingency.start_contingency(dynamodb_resource, owner, contingency.event)
+    return billing_contingency.start_contingency(db, owner, contingency.event)
 
 
 @handle_service_errors(SERVICE)
 @audit_event(SERVICE, 'SiatContingency', 'RECOVER')
 async def recover_controller(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     request: Request, # pylint: disable=unused-argument
     current_user: str # pylint: disable=unused-argument
@@ -104,4 +104,4 @@ async def recover_controller(
     '''
         Tries to leave contingency now, without waiting for the scheduled run.
     '''
-    return billing_contingency.recover(dynamodb_resource, owner)
+    return billing_contingency.recover(db, owner)

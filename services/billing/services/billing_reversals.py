@@ -14,7 +14,7 @@
 '''
 from typing import Any
 
-from boto3.resources.base import ServiceResource
+from sqlalchemy.orm import Session
 
 from core.exceptions import InvalidInputError, ServiceUnavailableError
 from core.logger_config import custom_logger as logger
@@ -74,7 +74,7 @@ def _check_revertible(
 
 
 def _ask_sin(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     cuf: str,
     number: int,
@@ -84,7 +84,7 @@ def _ask_sin(
         Asks the SIN to revert one cancellation, with the codes in force today.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             cuf (str): The document's CUF.
             number (int): Its number, for the log.
@@ -97,9 +97,9 @@ def _ask_sin(
             InvalidInputError: SIAT_REFUSED, with the SIN's messages in the log.
             ServiceUnavailableError: The SIAT is unreachable.
     '''
-    codes = current_codes(dynamodb_resource, owner)
+    codes = current_codes(db, owner)
     receipt = siat_client.revert_cancellation(
-        emitter_for(dynamodb_resource, owner),
+        emitter_for(db, owner),
         DocumentReversal(cuis = codes.cuis, cufd = codes.cufd, cuf = cuf, document = document)
     )
     if not receipt.accepted:
@@ -111,7 +111,7 @@ def _ask_sin(
 
 
 def _tell_buyer(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     stored: dict[str, Any],
     mail_of: ReversalMail
@@ -121,17 +121,17 @@ def _tell_buyer(
         logged by the mail and leaves the document valid anyway.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             stored (dict[str, Any]): The sale as stored.
             mail_of (ReversalMail): The reverted document and its sale.
     '''
     if buyer_email(stored):
-        send_reversal(mail_of, get_settings(dynamodb_resource, owner))
+        send_reversal(mail_of, get_settings(db, owner))
 
 
 def revert_sale_cancellation(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     sale_id: str,
     reverted_by: str
@@ -141,7 +141,7 @@ def revert_sale_cancellation(
         more and its till counts it again.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             sale_id (str): The cancelled sale.
             reverted_by (str): Who reverts it.
@@ -156,13 +156,13 @@ def revert_sale_cancellation(
                 units no longer on the shelf, or the SIN refused.
             ServiceUnavailableError: The SIAT is unreachable; nothing changed.
     '''
-    stored = read_invoiced_sale(dynamodb_resource, owner, sale_id)
+    stored = read_invoiced_sale(db, owner, sale_id)
     invoice = SaleInvoice(**stored['invoice'])
     _check_revertible(invoice.state, invoice.reverted_at, invoice.issued_at)
     if not invoice.cancelled_at_sin:
         raise InvalidInputError(detail = ReversalError.NOT_CANCELLED_AT_SIN.value)
     if stored.get('cash_session_id'):
-        require_till_open(dynamodb_resource, owner, stored['cash_session_id'])
+        require_till_open(db, owner, stored['cash_session_id'])
 
     consumption = {
         line['sku']: [SaleAllocation(**allocation) for allocation in line['allocations']]
@@ -170,12 +170,12 @@ def revert_sale_cancellation(
     }
     # Taken before the SIN is asked, as a sale takes them: a sale the shelf
     # can no longer serve must not become valid again.
-    draw_down(dynamodb_resource, owner, consumption)
+    draw_down(db, owner, consumption)
     try:
-        receipt = _ask_sin(dynamodb_resource, owner, invoice.cuf, invoice.number,
+        receipt = _ask_sin(db, owner, invoice.cuf, invoice.number,
                            INVOICE_DOCUMENT)
     except (InvalidInputError, ServiceUnavailableError):
-        give_back(dynamodb_resource, owner, consumption)
+        give_back(db, owner, consumption)
         raise
 
     stored['invoice'] = invoice.model_copy(update = {
@@ -183,8 +183,8 @@ def revert_sale_cancellation(
         'reverted_at': now_iso(), 'reverted_by': reverted_by
     }).model_dump(mode = 'json')
     stored.update(status = SaleStatus.ISSUED.value, cancelled_at = None, cancelled_by = None)
-    write_item(dynamodb_resource, SALES_TABLE, stored)
-    _tell_buyer(dynamodb_resource, owner, stored,
+    write_item(db, SALES_TABLE, stored)
+    _tell_buyer(db, owner, stored,
                 ReversalMail(sale_out(stored), invoice.number, invoice.cuf, INVOICE_DOCUMENT))
 
     message = f'Cancellation of sale {stored["number"]} reverted by {reverted_by} for {owner}.'
@@ -218,7 +218,7 @@ def _check_note_fits(
 
 
 def revert_credit_note_cancellation(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     ref: CreditNoteRef,
     reverted_by: str
@@ -228,7 +228,7 @@ def revert_credit_note_cancellation(
         and its cash refund leaves its till once more.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             ref (CreditNoteRef): The sale and the cancelled note.
             reverted_by (str): Who reverts it.
@@ -244,7 +244,7 @@ def revert_credit_note_cancellation(
                 cash, or the SIN refused.
             ServiceUnavailableError: The SIAT is unreachable; nothing changed.
     '''
-    stored = read_sale(dynamodb_resource, owner, ref.sale_id)
+    stored = read_sale(db, owner, ref.sale_id)
     position, note = find_note(stored, ref.credit_note_id)
     if stored['status'] != SaleStatus.ISSUED.value:
         raise InvalidInputError(detail = ReturnError.SALE_CANCELLED.value)
@@ -252,14 +252,14 @@ def revert_credit_note_cancellation(
     _check_note_fits(stored, note)
     cash = cash_of(note.refunds)
     if note.refund_session_id:
-        require_till_open(dynamodb_resource, owner, note.refund_session_id)
-        require_cash(dynamodb_resource, owner, note.refund_session_id, cash)
+        require_till_open(db, owner, note.refund_session_id)
+        require_cash(db, owner, note.refund_session_id, cash)
 
-    receipt = _ask_sin(dynamodb_resource, owner, note.cuf, note.number,
+    receipt = _ask_sin(db, owner, note.cuf, note.number,
                        CREDIT_NOTE_DOCUMENT)
 
-    give_back(dynamodb_resource, owner, {line.sku: line.allocations for line in note.lines})
-    movement_id = (write_movement(dynamodb_resource, owner, reverted_by, note.refund_session_id,
+    give_back(db, owner, {line.sku: line.allocations for line in note.lines})
+    movement_id = (write_movement(db, owner, reverted_by, note.refund_session_id,
                                   ExpenseIn(expense_type = ExpenseType.REFUND, amount = cash,
                                             concept = stored['number']))
                    if note.refund_session_id else None)
@@ -269,8 +269,8 @@ def revert_credit_note_cancellation(
         'reverted_by': reverted_by
     })
     stored['credit_notes'][position].update(reverted.model_dump(mode = 'json'))
-    write_item(dynamodb_resource, SALES_TABLE, stored)
-    _tell_buyer(dynamodb_resource, owner, stored,
+    write_item(db, SALES_TABLE, stored)
+    _tell_buyer(db, owner, stored,
                 ReversalMail(sale_out(stored), note.number, note.cuf,
                              CREDIT_NOTE_DOCUMENT))
 

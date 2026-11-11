@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
 
-from boto3.resources.base import ServiceResource
+from sqlalchemy.orm import Session
 
 from core.exceptions import (
     InvalidInputError,
@@ -27,7 +27,6 @@ from models.billing import (
     CASH_MOVEMENTS_TABLE,
     CASH_SESSION_SORT_KEY,
     CASH_SESSIONS_TABLE,
-    OWNER_KEY,
     SALE_SORT_KEY,
     SALES_TABLE,
     CashMovementItem,
@@ -53,13 +52,13 @@ from schemas.billing_cash import (
 from services.billing import (
     MONEY_DECIMALS,
     date_window,
-    from_dynamo,
     get_settings,
     new_id,
     read_partition,
     SortBounds,
     write_item
 )
+from services.billing_store import get_item
 from services.billing_payments import method_totals
 
 
@@ -120,7 +119,7 @@ def _money(value: float) -> float:
 # --- reading -----------------------------------------------------------------
 
 def _read_session(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     session_id: str
 ) -> dict[str, Any] | None:
@@ -128,21 +127,18 @@ def _read_session(
         One till of the shop, or None.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             session_id (str): The till.
 
         Returns:
             dict[str, Any] | None: The stored till.
     '''
-    response = dynamodb_resource.Table(CASH_SESSIONS_TABLE).get_item(
-        Key = {OWNER_KEY: owner, CASH_SESSION_SORT_KEY: session_id}
-    )
-    return from_dynamo(response.get('Item'))
+    return get_item(db, CASH_SESSIONS_TABLE, owner, session_id)
 
 
 def _visible_session(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     viewer: Viewer,
     session_id: str
@@ -152,7 +148,7 @@ def _visible_session(
         one that does not exist.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             viewer (Viewer): Who asks.
             session_id (str): The till.
@@ -163,14 +159,14 @@ def _visible_session(
         Raises:
             RegisterNotFoundError: No such till for this viewer.
     '''
-    stored = _read_session(dynamodb_resource, owner, session_id)
+    stored = _read_session(db, owner, session_id)
     if stored is None or (not viewer.is_manager and stored['user_email'] != viewer.email):
         raise RegisterNotFoundError(detail = BillingError.CASH_SESSION_NOT_FOUND.value)
     return stored
 
 
 def _own_open_session(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     user_email: str,
     session_id: str
@@ -180,7 +176,7 @@ def _own_open_session(
         movements.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             user_email (str): Who moves cash.
             session_id (str): The till.
@@ -192,7 +188,7 @@ def _own_open_session(
             RegisterNotFoundError: Not this user's till.
             InvalidInputError: The till is closed, or from an earlier day.
     '''
-    stored = _visible_session(dynamodb_resource, owner, Viewer(user_email, False), session_id)
+    stored = _visible_session(db, owner, Viewer(user_email, False), session_id)
     if stored['status'] != CashSessionStatus.OPEN.value:
         raise InvalidInputError(detail = BillingError.CASH_SESSION_CLOSED.value)
     if _is_expired(stored):
@@ -201,20 +197,20 @@ def _own_open_session(
 
 
 def _open_sessions(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str
 ) -> list[dict[str, Any]]:
     '''
         Every till of the shop still open.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
 
         Returns:
             list[dict[str, Any]]: Open tills, oldest first.
     '''
-    return [row for row in read_partition(dynamodb_resource, CASH_SESSIONS_TABLE, owner)
+    return [row for row in read_partition(db, CASH_SESSIONS_TABLE, owner)
             if row['status'] == CashSessionStatus.OPEN.value]
 
 
@@ -233,7 +229,7 @@ def _is_expired(stored: dict[str, Any]) -> bool:
 
 
 def _session_sales(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     stored: dict[str, Any]
 ) -> list[dict[str, Any]]:
@@ -241,14 +237,14 @@ def _session_sales(
         The issued sales of a till.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             stored (dict[str, Any]): The till.
 
         Returns:
             list[dict[str, Any]]: Sales not cancelled.
     '''
-    sales = read_partition(dynamodb_resource, SALES_TABLE, owner,
+    sales = read_partition(db, SALES_TABLE, owner,
                            SortBounds(SALE_SORT_KEY, between = {'from': stored['opened_at']}))
     return [sale for sale in sales
             if sale.get('cash_session_id') == stored['session_id']
@@ -256,7 +252,7 @@ def _session_sales(
 
 
 def _session_movements(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     session_id: str
 ) -> list[dict[str, Any]]:
@@ -264,20 +260,20 @@ def _session_movements(
         Every expense of a till, cancelled ones included.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             session_id (str): The till.
 
         Returns:
             list[dict[str, Any]]: Movements in the order they were made.
     '''
-    return read_partition(dynamodb_resource, CASH_MOVEMENTS_TABLE, owner,
+    return read_partition(db, CASH_MOVEMENTS_TABLE, owner,
                           SortBounds(CASH_MOVEMENT_SORT_KEY,
                                      begins_with = movement_key(session_id, '')))
 
 
 def _summary(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     stored: dict[str, Any]
 ) -> CashSessionOut:
@@ -285,7 +281,7 @@ def _summary(
         A till and its count.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             stored (dict[str, Any]): The till.
 
@@ -293,8 +289,8 @@ def _summary(
             CashSessionOut: Income by method, expenses by type and the
                 expected cash.
     '''
-    income = method_totals(_session_sales(dynamodb_resource, owner, stored))
-    movements = _session_movements(dynamodb_resource, owner, stored['session_id'])
+    income = method_totals(_session_sales(db, owner, stored))
+    movements = _session_movements(db, owner, stored['session_id'])
     active = [row for row in movements if row['status'] == MovementStatus.ACTIVE.value]
 
     by_type: dict[str, list[float]] = {}
@@ -330,7 +326,7 @@ def _summary(
 # --- opening and selling -----------------------------------------------------
 
 def open_session(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     user_email: str,
     opening: CashOpenIn
@@ -339,7 +335,7 @@ def open_session(
         Opens the user's till with the cash counted in the drawer.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             user_email (str): Who opens it.
             opening (CashOpenIn): The counted cash.
@@ -351,7 +347,7 @@ def open_session(
             RegisterAlreadyExistsError: The user already has a till open today.
             InvalidInputError: The user left a till open on an earlier day.
     '''
-    for stored in _open_sessions(dynamodb_resource, owner):
+    for stored in _open_sessions(db, owner):
         if stored['user_email'] != user_email:
             continue
         if _is_expired(stored):
@@ -364,15 +360,15 @@ def open_session(
         status = CashSessionStatus.OPEN.value, business_day = stamp[:10],
         opened_at = stamp, opening_cash = _money(opening.opening_cash)
     )
-    write_item(dynamodb_resource, CASH_SESSIONS_TABLE, item.__dict__)
+    write_item(db, CASH_SESSIONS_TABLE, item.__dict__)
 
     message = f'Till opened by {user_email} for {owner} with {item.opening_cash}.'
     logger.info(message)
-    return _summary(dynamodb_resource, owner, item.__dict__)
+    return _summary(db, owner, item.__dict__)
 
 
 def current_session(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     user_email: str
 ) -> CashSessionOut:
@@ -380,7 +376,7 @@ def current_session(
         The user's open till, expired or not.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             user_email (str): Who asks.
 
@@ -390,14 +386,14 @@ def current_session(
         Raises:
             RegisterNotFoundError: The user has no till open.
     '''
-    for stored in _open_sessions(dynamodb_resource, owner):
+    for stored in _open_sessions(db, owner):
         if stored['user_email'] == user_email:
-            return _summary(dynamodb_resource, owner, stored)
+            return _summary(db, owner, stored)
     raise RegisterNotFoundError(detail = BillingError.CASH_SESSION_NOT_FOUND.value)
 
 
 def require_sale_session(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     user_email: str
 ) -> str:
@@ -406,7 +402,7 @@ def require_sale_session(
         sale must not have touched a shelf.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             user_email (str): Who sells.
 
@@ -416,7 +412,7 @@ def require_sale_session(
         Raises:
             InvalidInputError: No till open, or only one from an earlier day.
     '''
-    for stored in _open_sessions(dynamodb_resource, owner):
+    for stored in _open_sessions(db, owner):
         if stored['user_email'] != user_email:
             continue
         if _is_expired(stored):
@@ -428,7 +424,7 @@ def require_sale_session(
 # --- expenses ----------------------------------------------------------------
 
 def add_expense(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     user_email: str,
     session_id: str,
@@ -438,7 +434,7 @@ def add_expense(
         Records cash leaving the user's open till.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             user_email (str): Who takes the cash out.
             session_id (str): The till.
@@ -454,18 +450,18 @@ def add_expense(
     '''
     if expense.expense_type is ExpenseType.REFUND:
         raise InvalidInputError(detail = ReturnError.REFUND_ONLY_BY_RETURN.value)
-    stored = _own_open_session(dynamodb_resource, owner, user_email, session_id)
-    if expense.amount > _summary(dynamodb_resource, owner, stored).expected_cash:
+    stored = _own_open_session(db, owner, user_email, session_id)
+    if expense.amount > _summary(db, owner, stored).expected_cash:
         raise InvalidInputError(detail = BillingError.EXPENSE_EXCEEDS_CASH.value)
-    write_movement(dynamodb_resource, owner, user_email, session_id, expense)
+    write_movement(db, owner, user_email, session_id, expense)
 
     message = f'Expense of {expense.amount} out of till {session_id} by {user_email}.'
     logger.info(message)
-    return _summary(dynamodb_resource, owner, stored)
+    return _summary(db, owner, stored)
 
 
 def expected_cash(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     session_id: str
 ) -> float:
@@ -473,19 +469,19 @@ def expected_cash(
         The cash a till should hold right now.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             session_id (str): The till.
 
         Returns:
             float: Opening cash plus cash sales minus what left.
     '''
-    stored = _read_session(dynamodb_resource, owner, session_id)
-    return _summary(dynamodb_resource, owner, stored).expected_cash
+    stored = _read_session(db, owner, session_id)
+    return _summary(db, owner, stored).expected_cash
 
 
 def require_cash(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     session_id: str,
     amount: float
@@ -495,7 +491,7 @@ def require_cash(
         must not reach the SIN.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             session_id (str): The till.
             amount (float): The cash that would leave it.
@@ -503,12 +499,12 @@ def require_cash(
         Raises:
             InvalidInputError: EXPENSE_EXCEEDS_CASH.
     '''
-    if amount > expected_cash(dynamodb_resource, owner, session_id):
+    if amount > expected_cash(db, owner, session_id):
         raise InvalidInputError(detail = BillingError.EXPENSE_EXCEEDS_CASH.value)
 
 
 def require_till_open(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     session_id: str
 ) -> None:
@@ -516,20 +512,20 @@ def require_till_open(
         Refuses a till that is no longer open: what it counted is frozen.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             session_id (str): The till.
 
         Raises:
             InvalidInputError: REFUND_TILL_CLOSED.
     '''
-    stored = _read_session(dynamodb_resource, owner, session_id)
+    stored = _read_session(db, owner, session_id)
     if stored is None or stored['status'] != CashSessionStatus.OPEN.value:
         raise InvalidInputError(detail = ReturnError.REFUND_TILL_CLOSED.value)
 
 
 def void_movement(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     session_id: str,
     movement_id: str,
@@ -541,7 +537,7 @@ def void_movement(
         counting, as a cancelled expense does.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             session_id (str): The till.
             movement_id (str): The movement.
@@ -551,21 +547,21 @@ def void_movement(
             InvalidInputError: The till is closed.
             RegisterNotFoundError: No such active movement.
     '''
-    require_till_open(dynamodb_resource, owner, session_id)
-    movement = next((row for row in _session_movements(dynamodb_resource, owner, session_id)
+    require_till_open(db, owner, session_id)
+    movement = next((row for row in _session_movements(db, owner, session_id)
                      if row['movement_id'] == movement_id
                      and row['status'] == MovementStatus.ACTIVE.value), None)
     if movement is None:
         raise RegisterNotFoundError(detail = BillingError.EXPENSE_NOT_FOUND.value)
     movement.update(status = MovementStatus.CANCELLED.value,
                     cancelled_by = user_email, cancelled_at = _stamp())
-    write_item(dynamodb_resource, CASH_MOVEMENTS_TABLE, movement)
+    write_item(db, CASH_MOVEMENTS_TABLE, movement)
     message = f'Movement {movement_id} of till {session_id} voided by {user_email}.'
     logger.info(message)
 
 
 def write_movement(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     user_email: str,
     session_id: str,
@@ -575,7 +571,7 @@ def write_movement(
         Writes one movement of cash leaving a till.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             user_email (str): Who takes the cash out.
             session_id (str): The till.
@@ -592,12 +588,12 @@ def write_movement(
         concept = expense.concept, status = MovementStatus.ACTIVE.value,
         created_by = user_email, created_at = _stamp(), purchase_id = expense.purchase_id
     )
-    write_item(dynamodb_resource, CASH_MOVEMENTS_TABLE, item.__dict__)
+    write_item(db, CASH_MOVEMENTS_TABLE, item.__dict__)
     return movement_id
 
 
 def cancel_expense(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     user_email: str,
     session_id: str,
@@ -608,7 +604,7 @@ def cancel_expense(
         who and when, and stops counting.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             user_email (str): Who cancels it.
             session_id (str): The till.
@@ -622,8 +618,8 @@ def cancel_expense(
             InvalidInputError: Closed or expired till, or a REFUND: the money
                 went back with a note the SIN accepted.
     '''
-    stored = _own_open_session(dynamodb_resource, owner, user_email, session_id)
-    movement = next((row for row in _session_movements(dynamodb_resource, owner, session_id)
+    stored = _own_open_session(db, owner, user_email, session_id)
+    movement = next((row for row in _session_movements(db, owner, session_id)
                      if row['movement_id'] == movement_id
                      and row['status'] == MovementStatus.ACTIVE.value), None)
     if movement is None:
@@ -633,17 +629,17 @@ def cancel_expense(
 
     movement.update(status = MovementStatus.CANCELLED.value,
                     cancelled_by = user_email, cancelled_at = _stamp())
-    write_item(dynamodb_resource, CASH_MOVEMENTS_TABLE, movement)
+    write_item(db, CASH_MOVEMENTS_TABLE, movement)
 
     message = f'Expense {movement_id} of till {session_id} cancelled by {user_email}.'
     logger.info(message)
-    return _summary(dynamodb_resource, owner, stored)
+    return _summary(db, owner, stored)
 
 
 # --- the count and the closing -------------------------------------------------
 
 def get_session(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     viewer: Viewer,
     session_id: str
@@ -652,7 +648,7 @@ def get_session(
         A till and its count, for its user or a manager.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             viewer (Viewer): Who asks.
             session_id (str): The till.
@@ -660,12 +656,12 @@ def get_session(
         Returns:
             CashSessionOut: The till.
     '''
-    return _summary(dynamodb_resource, owner,
-                    _visible_session(dynamodb_resource, owner, viewer, session_id))
+    return _summary(db, owner,
+                    _visible_session(db, owner, viewer, session_id))
 
 
 def close_session(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     viewer: Viewer,
     session_id: str,
@@ -676,7 +672,7 @@ def close_session(
         manager with a note saying why.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             viewer (Viewer): Who closes it.
             session_id (str): The till.
@@ -689,30 +685,30 @@ def close_session(
             RegisterNotFoundError: A till the viewer may not see.
             InvalidInputError: Already closed, or a manager without a note.
     '''
-    stored = _visible_session(dynamodb_resource, owner, viewer, session_id)
+    stored = _visible_session(db, owner, viewer, session_id)
     if stored['status'] != CashSessionStatus.OPEN.value:
         raise InvalidInputError(detail = BillingError.CASH_SESSION_CLOSED.value)
     note = (closing.note or '').strip() or None
     if stored['user_email'] != viewer.email and note is None:
         raise InvalidInputError(detail = BillingError.CLOSING_NOTE_REQUIRED.value)
 
-    expected = _summary(dynamodb_resource, owner, stored).expected_cash
+    expected = _summary(db, owner, stored).expected_cash
     stored.update(
         status = CashSessionStatus.CLOSED.value, closed_at = _stamp(),
         closed_by = viewer.email, counted_cash = _money(closing.counted_cash),
         expected_cash = expected, difference = _money(closing.counted_cash - expected),
         note = note
     )
-    write_item(dynamodb_resource, CASH_SESSIONS_TABLE, stored)
+    write_item(db, CASH_SESSIONS_TABLE, stored)
 
     message = (f'Till {session_id} of {stored["user_email"]} closed by {viewer.email}: '
                f'expected {expected}, counted {stored["counted_cash"]}.')
     logger.info(message)
-    return _summary(dynamodb_resource, owner, stored)
+    return _summary(db, owner, stored)
 
 
 def list_sessions(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     viewer: Viewer,
     till_filter: TillFilter | None = None
@@ -722,7 +718,7 @@ def list_sessions(
         viewer's own for anybody else.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             viewer (Viewer): Who asks.
             till_filter (TillFilter | None): User and days to narrow to.
@@ -732,20 +728,20 @@ def list_sessions(
     '''
     till_filter = till_filter or TillFilter()
     stored = read_partition(
-        dynamodb_resource, CASH_SESSIONS_TABLE, owner,
+        db, CASH_SESSIONS_TABLE, owner,
         SortBounds(CASH_SESSION_SORT_KEY,
                    between = date_window(till_filter.date_from, till_filter.date_to)),
         descending = True
     )
     user = viewer.email if not viewer.is_manager else till_filter.user_email
     return CashSessionsResponse(items = [
-        _summary(dynamodb_resource, owner, row) for row in stored
+        _summary(db, owner, row) for row in stored
         if user is None or row['user_email'] == user
     ])
 
 
 def cash_alerts(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     viewer: Viewer
 ) -> CashAlertsResponse:
@@ -754,20 +750,20 @@ def cash_alerts(
         from an earlier day. Without an alert time only the second kind.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             viewer (Viewer): Who asks; a seller sees only their own till.
 
         Returns:
             CashAlertsResponse: The alert time and the tills to close.
     '''
-    alert_time = get_settings(dynamodb_resource, owner).cash_alert_time
+    alert_time = get_settings(db, owner).cash_alert_time
     late = alert_time is not None and now().time() >= alert_time
     items = [
         CashAlert(session_id = row['session_id'], user_email = row['user_email'],
                   business_day = date.fromisoformat(row['business_day']),
                   opened_at = row['opened_at'], expired = _is_expired(row))
-        for row in _open_sessions(dynamodb_resource, owner)
+        for row in _open_sessions(db, owner)
         if (viewer.is_manager or row['user_email'] == viewer.email)
         and (late or _is_expired(row))
     ]

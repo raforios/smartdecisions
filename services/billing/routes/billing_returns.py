@@ -6,10 +6,10 @@
     money leaves their till. The owner is the shop the token names, never a
     parameter.
 '''
-from boto3.resources.base import ServiceResource
+from sqlalchemy.orm import Session
 from fastapi import APIRouter, Body, Depends, Path, Request
 
-from core.db_connection_dydb import GET_DB_DEPENDENCY
+from core.db_connection import GET_DB_TRANSACTION
 from core.logger_config import custom_logger as logger
 from core.security import get_current_user, require_roles
 from controllers.billing_returns import (
@@ -71,7 +71,7 @@ def credit_note_cancellation(
 async def return_sale_endpoint(
     request: Request,
     sale_return: SaleReturn = Depends(sale_return_request),
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(require_roles(*MANAGERS)),
     current_user: str = Depends(get_current_user)
 ) -> CreditNoteOut:
@@ -80,7 +80,7 @@ async def return_sale_endpoint(
                f'line(s) of sale {sale_return.sale_id}.')
     logger.info(message)
     return await return_sale_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner, sale_return = sale_return,
+        db = db, owner = owner, sale_return = sale_return,
         request = request, current_user = current_user
     )
 
@@ -89,13 +89,13 @@ async def return_sale_endpoint(
 async def list_credit_notes_endpoint(
     request: Request,
     sale_id: str = Path(..., min_length = 1, max_length = 120),
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(require_roles(*MANAGERS)),
     current_user: str = Depends(get_current_user)
 ) -> CreditNotesResponse:
     ''' Endpoint for the returns of one sale. '''
     return await list_credit_notes_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner, sale_id = sale_id,
+        db = db, owner = owner, sale_id = sale_id,
         request = request, current_user = current_user
     )
 
@@ -104,7 +104,7 @@ async def list_credit_notes_endpoint(
 async def cancel_credit_note_endpoint(
     request: Request,
     cancellation: CreditNoteCancellation = Depends(credit_note_cancellation),
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(require_roles(*MANAGERS)),
     current_user: str = Depends(get_current_user)
 ) -> CreditNoteOut:
@@ -113,7 +113,7 @@ async def cancel_credit_note_endpoint(
                f'{cancellation.credit_note_id} of sale {cancellation.sale_id}.')
     logger.info(message)
     return await cancel_credit_note_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner, cancellation = cancellation,
+        db = db, owner = owner, cancellation = cancellation,
         request = request, current_user = current_user
     )
 
@@ -122,12 +122,12 @@ async def cancel_credit_note_endpoint(
 async def credit_note_qr_endpoint(
     request: Request,
     ref: CreditNoteRef = Depends(credit_note_ref),
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(require_roles(*MANAGERS)),
     current_user: str = Depends(get_current_user)
 ) -> InvoiceQrOut:
     ''' Endpoint for the QR a note prints. '''
     return await credit_note_qr_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner, ref = ref,
+        db = db, owner = owner, ref = ref,
         request = request, current_user = current_user
     )

@@ -11,7 +11,7 @@ Facturación y punto de venta para comercios en Bolivia, como SaaS de
 BearSoft, con las farmacias como primer vertical. Se vende solo o junto a
 SmartDecisions.
 
-- **Backend:** BILLING (FastAPI sobre Lambda, sólo DynamoDB).
+- **Backend:** BILLING (FastAPI sobre Lambda, PostgreSQL desde el 10-nov-2026).
 - **Portal:** `portal/billing/` en `smartbilling.bearsoft.com.bo` (bucket
   `bearsoft-smartbilling-portal`, CloudFront `EWVWU4A03ZZ4Z`).
 - **SIN:** facturación electrónica en línea, modalidad computarizada, contra el
@@ -121,6 +121,24 @@ El orden de trabajo vive en el plan único,
 
 ## Decisiones vigentes
 
+- **Lo mínimo del modelo** (Rafael, 10-nov-2026): el comercio con sus datos
+  propios y parametrizables; facturas con sus datos parametrizables;
+  catálogo; inventario (catálogo + existencias); movimientos de inventario;
+  sucursales con inventario propio; proveedores con características y tipos
+  (una sola tabla, con tipo); clientes; ventas sobre el inventario que emiten
+  facturas; compras; control de cajas; egresos.
+- **Flujo mínimo del comercio** (Rafael, 10-nov-2026): 1) crear y configurar
+  el negocio; 2) catálogo, proveedores e inventario inicial; 3) abrir caja;
+  4) registrar ventas; 5) cada venta genera su salida en el kárdex; 6) el
+  cliente se registra por NIT o CI, y la venta va con o sin factura según el
+  cliente; 7) venta al contado (ingreso en caja) o al crédito (estado de
+  cuenta, plan de pagos, cuenta por cobrar); 8) al stock mínimo se genera
+  una orden de compra que se ajusta (proveedor, productos, cantidades);
+  9) la recepción actualiza el inventario y crea el ingreso en el kárdex;
+  10) compra al contado (egreso de caja) o al crédito (egreso y cuenta por
+  pagar con plazos); 11) cierre de caja y conciliación diaria con boleta de
+  egreso. Después: ventas en rutas y otros procesos, definidos antes.
+  Modelo de datos en revisión: `docs/billing/modelo_datos_tecnico.md`.
 - El interruptor de facturación va en Configuración, apagado por defecto.
 - El QR se genera en el backend (`segno`).
 - El correo sale de BearSoft, no del comercio, porque es nuestro SaaS (Amazon

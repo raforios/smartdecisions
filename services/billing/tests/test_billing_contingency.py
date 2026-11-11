@@ -34,10 +34,10 @@ from schemas.billing_siat import (
     SiatCatalog,
     SignificantEvent
 )
-from services import billing, billing_contingency, billing_invoicing, billing_sales
+from services import billing, billing_contingency, billing_invoicing, billing_sales, billing_store
 from services import billing_siat_client as siat_client
 from services import billing_siat_packages as packages
-from tests.test_billing import CASHIER, OWNER, _dynamodb # pylint: disable=unused-import
+from tests.test_billing import CASHIER, OWNER, _database # pylint: disable=unused-import
 from tests.test_billing_sale_invoice import ( # pylint: disable=unused-import
     CODES,
     _invoicing_shop,
@@ -56,17 +56,17 @@ def _unreachable(*_):
 
 @pytest.fixture(name = 'offline')
 def _offline(
-    dynamodb,
+    db,
     monkeypatch: pytest.MonkeyPatch
 ):
     '''
         A shop that invoices, with the SIN unreachable from the first sale.
 
         Returns:
-            ServiceResource: The resource.
+            Session: The resource.
     '''
-    _invoicing_shop(dynamodb)
-    billing.write_item(dynamodb, SETTINGS_TABLE, {
+    _invoicing_shop(db)
+    billing.write_item(db, SETTINGS_TABLE, {
         OWNER_KEY: OWNER, SETTING_SORT_KEY: f'siat#catalog#{SiatCatalog.SIGNIFICANT_EVENTS.name}',
         **CatalogOut(catalog = SiatCatalog.SIGNIFICANT_EVENTS, synced_at = '2026-10-27',
                      entries = [CatalogEntry(code = '2', description = 'INACCESIBILIDAD'),
@@ -76,7 +76,7 @@ def _offline(
     monkeypatch.setattr(billing_invoicing, 'current_codes', lambda *_, **__: CODES)
     monkeypatch.setattr(billing_contingency, 'current_codes', lambda *_, **__: NEW_CODES)
     monkeypatch.setattr(siat_client, 'send_invoice', _unreachable)
-    return dynamodb
+    return db
 
 
 @pytest.fixture(name = 'tax_office')
@@ -129,10 +129,10 @@ def _tax_office(monkeypatch: pytest.MonkeyPatch) -> dict:
     return asked
 
 
-def _contingency(dynamodb):
+def _contingency(db):
     '''The stored contingency of the shop's point of sale, or None.'''
     return billing_contingency.active_contingency(
-        dynamodb, OWNER, billing_contingency.emitter_for(dynamodb, OWNER))
+        db, OWNER, billing_contingency.emitter_for(db, OWNER))
 
 
 def test_an_invoice_that_cannot_reach_the_sin_is_issued_offline(offline):
@@ -190,8 +190,7 @@ def test_an_offline_nit_goes_with_exception_code_one(offline):
     note = _sell(offline, buyer = Buyer(name = 'Empresa', document = '1020304050',
                                         document_type = 5))
 
-    stored = offline.Table(billing_sales.SALES_TABLE).get_item(
-        Key = {OWNER_KEY: OWNER, 'sale_id': note.sale_id})['Item']
+    stored = billing_store.get_item(offline, billing_sales.SALES_TABLE, OWNER, note.sale_id)
     assert '<codigoExcepcion>1</codigoExcepcion>' in stored['invoice_xml']
 
 
@@ -451,7 +450,7 @@ def test_the_contingency_controllers_return_their_models(
     '''
     monkeypatch.setattr(billing_contingency, 'current_codes', lambda *_, **__: CODES)
     audited = []
-    common = {'dynamodb_resource': offline, 'owner': OWNER, 'request': None,
+    common = {'db': offline, 'owner': OWNER, 'request': None,
               'current_user': CASHIER}
     with patch.object(utils, '_audit_payload',
                       lambda result, kwargs, spec: audited.append(spec.action) or {}), \

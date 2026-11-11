@@ -5,6 +5,7 @@
     `<service>_parameters` table and the tests of that service read the same
     rows from here, so there is no second list to drift.
 '''
+import json
 import re
 from dataclasses import dataclass
 from decimal import Decimal
@@ -94,3 +95,59 @@ def values(scope: str) -> dict[str, Decimal | str | list[str]]:
             dict[str, Decimal | str | list[str]]: {code: value}.
     '''
     return {row.code: row.value for row in read_rows(scope)}
+
+
+def _sql_text(value: str) -> str:
+    '''
+        A string as a PostgreSQL literal: quotes doubled, nothing else.
+
+        Args:
+            value (str): The text.
+
+        Returns:
+            str: The quoted literal.
+    '''
+    return "'" + value.replace("'", "''") + "'"
+
+
+def _json_value(row: DocumentRow) -> str:
+    '''
+        A row's value as JSON, a NUMBER exactly as the document writes it.
+
+        Args:
+            row (DocumentRow): The row.
+
+        Returns:
+            str: The JSON text.
+    '''
+    if row.kind == 'NUMBER':
+        return row.raw
+    return json.dumps(row.value, ensure_ascii = False)
+
+
+def parameters_sql(
+    table_name: str,
+    rows: list[DocumentRow]
+) -> str:
+    '''
+        The rows as the SQL that seeds a service's parameters table on
+        PostgreSQL, applied with psql like the schema. Re-applying it writes
+        the document's values again, as the DynamoDB seed does.
+
+        Args:
+            table_name (str): The service's `<service>_parameters` table.
+            rows (list[DocumentRow]): The rows to write.
+
+        Returns:
+            str: One INSERT per code, each replacing what the table held.
+    '''
+    header = (f'-- {table_name}: generated from docs/parametros.md with\n'
+              '-- tools/seeds/seed_service_parameters.py --sql. Applied with psql.\n')
+    statements = [
+        f'INSERT INTO {table_name} (code, value, description)\n'
+        f'VALUES ({_sql_text(row.code)}, {_sql_text(_json_value(row))}, '
+        f'{_sql_text(row.description)})\n'
+        'ON CONFLICT (code) DO UPDATE SET value = excluded.value, '
+        'description = excluded.description;'
+        for row in rows]
+    return header + '\n'.join(statements) + '\n'

@@ -14,14 +14,16 @@
         - Times travel as ISO strings, as before, and are stored with their
           zone; days are stored as dates.
         - A field the table does not have is rejected, never dropped.
-        - Nothing here commits: the controller commits once per operation, so
-          a sale, its lots and its till are saved together or not at all.
+        - Nothing here commits: the route's session (GET_DB_TRANSACTION)
+          commits once per operation, so a sale, its lots and its till are
+          saved together or not at all.
 '''
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import Date, DateTime, select
+from sqlalchemy import Date, DateTime, event, select
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session
 
@@ -48,6 +50,8 @@ from models.billing_tables import (
 )
 
 OWNER_KEY = 'owner'
+# Where a session keeps what waits for its commit.
+AFTER_COMMIT_KEY = 'billing_after_commit'
 # The settings value keeps everything a setting record carries but its keys.
 SETTING_VALUE = 'value'
 
@@ -97,7 +101,15 @@ class SortBounds:
 
 
 def _shape(table: str) -> TableShape:
-    '''The shape of a table, by the name the services use.'''
+    '''
+        The shape of a table, by the name the services use.
+
+        Args:
+            table (str): The table, by the name the services use.
+
+        Returns:
+            TableShape: How its records map to rows.
+    '''
     return SHAPES[table]
 
 
@@ -105,7 +117,16 @@ def _to_column(
     column: Any,
     value: Any
 ) -> Any:
-    '''An ISO string becomes the date or time its column stores.'''
+    '''
+        An ISO string becomes the date or time its column stores.
+
+        Args:
+            column (Any): The column the value goes to.
+            value (Any): The value as the services carry it.
+
+        Returns:
+            Any: The value as the column stores it.
+    '''
     if value is None or not isinstance(value, str):
         return value
     if isinstance(column.type, DateTime):
@@ -116,7 +137,15 @@ def _to_column(
 
 
 def _from_column(value: Any) -> Any:
-    '''A stored date or time back to the ISO string the services use.'''
+    '''
+        A stored date or time back to the ISO string the services use.
+
+        Args:
+            value (Any): The value as the column stores it.
+
+        Returns:
+            Any: The value as the services carry it.
+    '''
     if isinstance(value, datetime):
         return value.isoformat(timespec = 'seconds')
     if isinstance(value, date):
@@ -188,7 +217,16 @@ def _key_filter(
     shape: TableShape,
     sort_value: str
 ) -> dict[str, Any]:
-    '''The columns and values that name one record of an owner.'''
+    '''
+        The columns and values that name one record of an owner.
+
+        Args:
+            shape (TableShape): The table's shape.
+            sort_value (str): The record's own key.
+
+        Returns:
+            dict[str, Any]: Column and value of each part of the key.
+    '''
     if shape.virtual:
         return dict(zip(shape.parts, sort_value.split('#', 1)))
     return {shape.sort_key: sort_value}
@@ -314,7 +352,15 @@ def read_partition(
 
 
 def _sort_column(shape: TableShape) -> Any:
-    '''The sort key as a column expression, joined when it is two columns.'''
+    '''
+        The sort key as a column expression, joined when it is two columns.
+
+        Args:
+            shape (TableShape): The table's shape.
+
+        Returns:
+            Any: The column expression.
+    '''
     if not shape.virtual:
         return getattr(shape.model, shape.sort_key)
     first, second = (getattr(shape.model, part) for part in shape.parts)
@@ -399,3 +445,73 @@ def add_to_lot(
     if units < 0:
         statement = statement.where(LotRow.quantity_remaining >= -units)
     return db.execute(statement).rowcount == 1
+
+
+def scan_prefix(
+    db: Session,
+    table: str,
+    prefix: str
+) -> list[dict[str, Any]]:
+    '''
+        Every record of every owner whose sort key starts with a prefix. Only
+        for the scheduler, which looks across shops (open contingencies).
+
+        Args:
+            db (Session): The database session.
+            table (str): The table, by the name the services use.
+            prefix (str): Start of the sort key.
+
+        Returns:
+            list[dict[str, Any]]: The records.
+    '''
+    shape = _shape(table)
+    query = select(shape.model).where(
+        _sort_column(shape).startswith(prefix, autoescape = True))
+    return [to_record(table, row) for row in db.execute(query).scalars()]
+
+
+def after_commit(
+    db: Session,
+    action: Callable[[], None]
+) -> None:
+    '''
+        Runs an action once the operation is committed; a rollback drops it.
+        What leaves the service —a message to SmartDecisions, a mail to the
+        buyer— goes only for what was saved.
+
+        Args:
+            db (Session): The session of the operation.
+            action (Callable[[], None]): What to do after the commit; it gets
+                no session, the operation's is finished by then.
+    '''
+    if AFTER_COMMIT_KEY not in db.info:
+        db.info[AFTER_COMMIT_KEY] = []
+        event.listen(db, 'after_commit', _run_after_commit)
+        event.listen(db, 'after_rollback', _drop_after_commit)
+    db.info[AFTER_COMMIT_KEY].append(action)
+
+
+def _run_after_commit(db: Session) -> None:
+    '''
+        Runs what the session held, now that it is committed.
+
+        Args:
+            db (Session): The session just committed.
+    '''
+    actions, db.info[AFTER_COMMIT_KEY] = db.info.get(AFTER_COMMIT_KEY, []), []
+    for action in actions:
+        action()
+
+
+def _drop_after_commit(db: Session) -> None:
+    '''
+        Forgets what the session held: the operation was rolled back.
+
+        Args:
+            db (Session): The session just rolled back.
+    '''
+    dropped = db.info.get(AFTER_COMMIT_KEY, [])
+    if dropped:
+        message = f'{len(dropped)} action(s) dropped with the rollback.'
+        logger.info(message)
+    db.info[AFTER_COMMIT_KEY] = []

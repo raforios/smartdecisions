@@ -25,9 +25,9 @@ from schemas.billing_siat import (
     SiatCatalog,
     SiatCodesOut
 )
-from services import billing, billing_siat_codes
+from services import billing, billing_siat_codes, billing_store
 from services import billing_siat_client as siat_client
-from tests.test_billing import OTHER_OWNER, OWNER, _dynamodb # pylint: disable=unused-import
+from tests.test_billing import OTHER_OWNER, OWNER, _database # pylint: disable=unused-import
 
 LONG_AGO = '2020-01-01T00:00:00-04:00'
 FAR_AHEAD = '2099-01-01T00:00:00-04:00'
@@ -82,29 +82,27 @@ def _tax_office(monkeypatch: pytest.MonkeyPatch) -> dict:
 
 
 def _age_codes(
-    resource,
+    db,
     **valid_until
 ):
     '''
         Moves the stored validity of the demo shop's codes.
 
         Args:
-            resource: The DynamoDB resource.
+            db (Session): The database session.
             **valid_until: cuis_valid_until and/or cufd_valid_until.
     '''
-    table = resource.Table(SETTINGS_TABLE)
-    key = {'owner': OWNER, 'setting_key': 'siat#codes#0#0'}
-    item = table.get_item(Key = key)['Item']
-    table.put_item(Item = {**item, **valid_until})
+    item = billing_store.get_item(db, SETTINGS_TABLE, OWNER, 'siat#codes#0#0')
+    billing_store.write_item(db, SETTINGS_TABLE, {**item, **valid_until})
 
 
 def test_the_codes_are_asked_for_once_and_then_read_from_the_store(
-    dynamodb,
+    db,
     tax_office
 ):
     '''A sale must not wait on the tax office for a code it already has.'''
-    first = billing_siat_codes.current_codes(dynamodb, OWNER)
-    second = billing_siat_codes.current_codes(dynamodb, OWNER)
+    first = billing_siat_codes.current_codes(db, OWNER)
+    second = billing_siat_codes.current_codes(db, OWNER)
 
     assert isinstance(first, SiatCodesOut)
     assert (first.cuis, first.cufd) == ('CUIS1', 'CUFD1-CUIS1')
@@ -113,62 +111,62 @@ def test_the_codes_are_asked_for_once_and_then_read_from_the_store(
 
 
 def test_an_expired_cufd_is_renewed_and_the_cuis_is_kept(
-    dynamodb,
+    db,
     tax_office
 ):
     '''The CUFD lasts a day and the CUIS a year: only the one that expired goes.'''
-    billing_siat_codes.current_codes(dynamodb, OWNER)
-    _age_codes(dynamodb, cufd_valid_until = LONG_AGO)
+    billing_siat_codes.current_codes(db, OWNER)
+    _age_codes(db, cufd_valid_until = LONG_AGO)
 
-    renewed = billing_siat_codes.current_codes(dynamodb, OWNER)
+    renewed = billing_siat_codes.current_codes(db, OWNER)
 
     assert (renewed.cuis, renewed.cufd) == ('CUIS1', 'CUFD2-CUIS1')
     assert (tax_office['cuis'], tax_office['cufd']) == (1, 2)
 
 
 def test_an_expired_cuis_brings_a_new_cufd_with_it(
-    dynamodb,
+    db,
     tax_office
 ):
     '''A CUFD is asked for with a CUIS; a new CUIS cannot keep the old CUFD.'''
-    billing_siat_codes.current_codes(dynamodb, OWNER)
-    _age_codes(dynamodb, cuis_valid_until = LONG_AGO)
+    billing_siat_codes.current_codes(db, OWNER)
+    _age_codes(db, cuis_valid_until = LONG_AGO)
 
-    renewed = billing_siat_codes.current_codes(dynamodb, OWNER)
+    renewed = billing_siat_codes.current_codes(db, OWNER)
 
     assert (renewed.cuis, renewed.cufd) == ('CUIS2', 'CUFD2-CUIS2')
     assert (tax_office['cuis'], tax_office['cufd']) == (2, 2)
 
 
 def test_a_shop_without_a_nit_cannot_ask_the_tax_office(
-    dynamodb,
+    db,
     tax_office
 ):
     '''Nothing is asked of the SIN without the NIT that identifies who asks.'''
-    billing.save_settings(dynamodb, OWNER, BillingSettings(trade_name = 'Sin NIT'))
+    billing.save_settings(db, OWNER, BillingSettings(trade_name = 'Sin NIT'))
 
     with pytest.raises(InvalidInputError) as refused:
-        billing_siat_codes.current_codes(dynamodb, OWNER)
+        billing_siat_codes.current_codes(db, OWNER)
 
     assert refused.value.detail == BillingError.SIAT_ISSUER_INCOMPLETE.value
     assert tax_office['cuis'] == 0
 
 
 def test_every_catalogue_is_stored_for_its_own_shop(
-    dynamodb,
+    db,
     tax_office
 ):
     '''Activities and products depend on the NIT: one shop never reads another's.'''
-    synced = billing_siat_codes.sync_catalogs(dynamodb, OWNER)
+    synced = billing_siat_codes.sync_catalogs(db, OWNER)
 
     assert [summary.catalog for summary in synced.catalogs] == list(SiatCatalog)
     assert tax_office['catalogs'] == list(SiatCatalog)
-    legends = billing_siat_codes.get_catalog(dynamodb, OWNER, SiatCatalog.LEGENDS)
+    legends = billing_siat_codes.get_catalog(db, OWNER, SiatCatalog.LEGENDS)
     assert [entry.code for entry in legends.entries] == ['1', '2']
     assert legends.entries[1].activity_code == '477300'
 
     with pytest.raises(RegisterNotFoundError) as missing:
-        billing_siat_codes.get_catalog(dynamodb, OTHER_OWNER, SiatCatalog.LEGENDS)
+        billing_siat_codes.get_catalog(db, OTHER_OWNER, SiatCatalog.LEGENDS)
     assert missing.value.detail == BillingError.CATALOG_NOT_SYNCED.value
 
 
@@ -282,7 +280,7 @@ def test_every_catalogue_has_its_sin_operation():
 # --- controllers ------------------------------------------------------------------
 
 def test_every_siat_endpoint_returns_its_model_and_the_sync_is_audited(
-    dynamodb,
+    db,
     tax_office # pylint: disable=unused-argument
 ):
     '''Each controller returns its model assembled; rewriting the catalogues is audited.'''
@@ -306,7 +304,7 @@ def test_every_siat_endpoint_returns_its_model_and_the_sync_is_audited(
         controller,
         **arguments
     ):
-        return asyncio.run(controller(dynamodb_resource = dynamodb, owner = OWNER,
+        return asyncio.run(controller(db = db, owner = OWNER,
                                       request = None, current_user = OWNER, **arguments))
 
     with patch.object(utils, '_audit_payload', _record), \
@@ -320,39 +318,39 @@ def test_every_siat_endpoint_returns_its_model_and_the_sync_is_audited(
 
 
 def test_the_cufd_in_force_at_a_past_moment_is_kept_after_it_is_replaced(
-    dynamodb,
+    db,
     tax_office # pylint: disable=unused-argument
 ):
     '''
         A manual contingency invoice is transcribed with the CUFD that was in
         force when the contingency began, though a new one came since.
     '''
-    billing_siat_codes.current_codes(dynamodb, OWNER)
+    billing_siat_codes.current_codes(db, OWNER)
     an_hour_ago = (utils.get_current_time_gmt() - timedelta(hours = 1)).isoformat()
-    _age_codes(dynamodb, cufd_obtained_at = (utils.get_current_time_gmt()
+    _age_codes(db, cufd_obtained_at = (utils.get_current_time_gmt()
                                              - timedelta(hours = 3)).isoformat())
 
-    billing_siat_codes.current_codes(dynamodb, OWNER, force_cufd = True)
+    billing_siat_codes.current_codes(db, OWNER, force_cufd = True)
 
-    assert billing_siat_codes.codes_at(dynamodb, OWNER, an_hour_ago).cufd == 'CUFD1-CUIS1'
+    assert billing_siat_codes.codes_at(db, OWNER, an_hour_ago).cufd == 'CUFD1-CUIS1'
     now = utils.get_current_time_gmt().isoformat()
-    assert billing_siat_codes.codes_at(dynamodb, OWNER, now).cufd == 'CUFD2-CUIS1'
+    assert billing_siat_codes.codes_at(db, OWNER, now).cufd == 'CUFD2-CUIS1'
 
 
 def test_no_cufd_is_kept_for_a_moment_before_the_days_kept(
-    dynamodb,
+    db,
     tax_office # pylint: disable=unused-argument
 ):
     '''
         Older than the days the history keeps, or before any CUFD: there is
         nothing to transcribe with.
     '''
-    billing_siat_codes.current_codes(dynamodb, OWNER)
+    billing_siat_codes.current_codes(db, OWNER)
     month_ago = utils.get_current_time_gmt() - timedelta(days = 30)
-    _age_codes(dynamodb, cufd_obtained_at = month_ago.isoformat())
+    _age_codes(db, cufd_obtained_at = month_ago.isoformat())
 
-    billing_siat_codes.current_codes(dynamodb, OWNER, force_cufd = True)
+    billing_siat_codes.current_codes(db, OWNER, force_cufd = True)
 
     later = (month_ago + timedelta(hours = 1)).isoformat()
-    assert billing_siat_codes.codes_at(dynamodb, OWNER, later) is None
-    assert billing_siat_codes.codes_at(dynamodb, OWNER, LONG_AGO) is None
+    assert billing_siat_codes.codes_at(db, OWNER, later) is None
+    assert billing_siat_codes.codes_at(db, OWNER, LONG_AGO) is None

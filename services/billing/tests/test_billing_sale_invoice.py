@@ -51,7 +51,7 @@ from tests.test_billing import ( # pylint: disable=unused-import
     CASHIER,
     LATER,
     OWNER,
-    _dynamodb,
+    _database,
     _receive
 )
 from tests.test_billing_invoicing import XSD_PATH
@@ -95,28 +95,28 @@ def _sent(monkeypatch: pytest.MonkeyPatch) -> list:
 
 
 def _invoicing_shop(
-    dynamodb,
+    db,
     homologated = True
 ):
     '''
         A shop that invoices, with one stocked product and its legends synced.
 
         Args:
-            dynamodb: The resource.
+            db: The resource.
             homologated (bool): Whether the product carries its SIN codes.
     '''
-    billing.save_settings(dynamodb, OWNER, BillingSettings(
+    billing.save_settings(db, OWNER, BillingSettings(
         trade_name = 'Consultora Demo', document = '4746720010', municipality = 'La Paz',
         invoicing_enabled = True
     ))
     codes = {'sin_activity_code': ACTIVITY, 'sin_product_code': '83131',
              'sin_unit_code': 58} if homologated else {}
-    billing.create_product(dynamodb, OWNER, ProductIn(
+    billing.create_product(db, OWNER, ProductIn(
         sku = 'CONS1', description = 'Consultoría en TI', laboratory = 'Propio', **codes
     ))
-    _receive(dynamodb, [PurchaseLineIn(sku = 'CONS1', quantity = 10, unit_cost = 50.0,
+    _receive(db, [PurchaseLineIn(sku = 'CONS1', quantity = 10, unit_cost = 50.0,
                                        sale_price = 100.0, expiry_date = LATER)])
-    billing.write_item(dynamodb, SETTINGS_TABLE, {
+    billing.write_item(db, SETTINGS_TABLE, {
         OWNER_KEY: OWNER, SETTING_SORT_KEY: f'siat#catalog#{SiatCatalog.LEGENDS.name}',
         **CatalogOut(catalog = SiatCatalog.LEGENDS, synced_at = '2026-10-26', entries = [
             CatalogEntry(code = '', description = 'Ley 453: leyenda de TI.',
@@ -125,65 +125,65 @@ def _invoicing_shop(
                          activity_code = '477300')
         ]).model_dump(mode = 'json')
     })
-    billing.write_item(dynamodb, SETTINGS_TABLE, {
+    billing.write_item(db, SETTINGS_TABLE, {
         OWNER_KEY: OWNER, SETTING_SORT_KEY: f'siat#catalog#{SiatCatalog.PAYMENT_METHODS.name}',
         **CatalogOut(catalog = SiatCatalog.PAYMENT_METHODS, synced_at = '2026-10-27',
                      entries = PAYMENT_CATALOGUE).model_dump(mode = 'json')
     })
 
 
-def _stop_invoicing(dynamodb) -> None:
+def _stop_invoicing(db) -> None:
     '''
         Turns invoicing off, keeping the rest of the shop's settings.
 
         Args:
-            dynamodb: The resource.
+            db: The resource.
     '''
-    settings = billing.get_settings(dynamodb, OWNER)
-    billing.save_settings(dynamodb, OWNER, BillingSettings(**{
+    settings = billing.get_settings(db, OWNER)
+    billing.save_settings(db, OWNER, BillingSettings(**{
         **settings.model_dump(include = set(BillingSettings.model_fields)),
         'invoicing_enabled': False
     }))
 
 
 def _sell(
-    dynamodb,
+    db,
     buyer = BUYER
 ):
     '''
         Sells two units of the consulting product.
 
         Args:
-            dynamodb: The resource.
+            db: The resource.
             buyer (Buyer): Who buys.
 
         Returns:
             SaleNoteOut: The issued sale.
     '''
-    return billing_sales.issue_sale(dynamodb, OWNER, SaleNoteIn(
+    return billing_sales.issue_sale(db, OWNER, SaleNoteIn(
         lines = [SaleLineIn(sku = 'CONS1', quantity = 2)], buyer = buyer
     ), CASHIER)
 
 
-def _stock(dynamodb) -> float:
+def _stock(db) -> float:
     '''
         Units of the consulting product still on the shelf.
     '''
     return sum(lot['quantity_remaining'] for lot in
-               billing_sales._available_lots_by_sku(dynamodb, OWNER)['CONS1']) # pylint: disable=protected-access
+               billing_sales._available_lots_by_sku(db, OWNER)['CONS1']) # pylint: disable=protected-access
 
 
 def test_an_invoicing_sale_sends_a_document_the_xsd_accepts(
-    dynamodb,
+    db,
     sent
 ):
     '''
         The document is checked against the XSD the tax office publishes, and
         the CUF it carries is closed by the day's control code.
     '''
-    _invoicing_shop(dynamodb)
+    _invoicing_shop(db)
 
-    note = _sell(dynamodb)
+    note = _sell(db)
 
     xml = gzip.decompress(sent[0].archive).decode('utf-8')
     assert validate_against_schema(xml, XSD_PATH) == []
@@ -194,105 +194,105 @@ def test_an_invoicing_sale_sends_a_document_the_xsd_accepts(
     assert note.invoice.qr_url.endswith(
         f'?nit=4746720010&cuf={note.invoice.cuf}&numero=1&t=1')
     assert (sent[0].cuis, sent[0].cufd) == ('CUIS1', 'CUFD1')
-    assert billing_sales.get_sale(dynamodb, OWNER, note.sale_id).invoice == note.invoice
+    assert billing_sales.get_sale(db, OWNER, note.sale_id).invoice == note.invoice
 
 
 def test_invoice_numbers_follow_one_another(
-    dynamodb,
+    db,
     sent
 ):
     '''
         The SIN's sequence is the shop's own and does not repeat.
     '''
-    _invoicing_shop(dynamodb)
+    _invoicing_shop(db)
 
-    assert [_sell(dynamodb).invoice.number for _ in range(2)] == [1, 2]
+    assert [_sell(db).invoice.number for _ in range(2)] == [1, 2]
     assert len(sent) == 2
 
 
 def test_a_shop_that_does_not_invoice_never_calls_the_sin(
-    dynamodb,
+    db,
     sent
 ):
     '''
         The default: internal notes, as before the switch existed.
     '''
-    _invoicing_shop(dynamodb)
-    _stop_invoicing(dynamodb)
+    _invoicing_shop(db)
+    _stop_invoicing(db)
 
-    note = _sell(dynamodb, buyer = Buyer())
+    note = _sell(db, buyer = Buyer())
 
     assert note.invoice is None
     assert not sent
 
 
 def test_a_product_without_its_sin_codes_is_refused_before_stock_moves(
-    dynamodb,
+    db,
     sent
 ):
     '''
         Found out at the counter, not at the tax office after the units left.
     '''
-    _invoicing_shop(dynamodb, homologated = False)
+    _invoicing_shop(db, homologated = False)
 
     with pytest.raises(InvalidInputError) as refused:
-        _sell(dynamodb)
+        _sell(db)
 
     assert refused.value.detail == BillingError.PRODUCT_NOT_HOMOLOGATED.value
-    assert _stock(dynamodb) == 10
+    assert _stock(db) == 10
     assert not sent
 
 
 def test_an_invoice_needs_the_buyers_document_type(
-    dynamodb,
+    db,
     sent
 ):
     '''
         The XSD has no empty `codigoTipoDocumentoIdentidad`.
     '''
-    _invoicing_shop(dynamodb)
+    _invoicing_shop(db)
 
     with pytest.raises(InvalidInputError) as refused:
-        _sell(dynamodb, buyer = Buyer(document = '4567890'))
+        _sell(db, buyer = Buyer(document = '4567890'))
 
     assert refused.value.detail == BillingError.BUYER_REQUIRED.value
     assert not sent
 
 
 def test_a_refused_invoice_gives_the_units_back_and_issues_nothing(
-    dynamodb,
+    db,
     monkeypatch
 ):
     '''
         A sale whose invoice the SIN refuses is not a sale: no note, and the
         shelf as it was.
     '''
-    _invoicing_shop(dynamodb)
+    _invoicing_shop(db)
     monkeypatch.setattr(billing_invoicing, 'current_codes', lambda *_: CODES)
     monkeypatch.setattr(siat_client, 'send_invoice', lambda *_: SiatReceipt(
         accepted = False, state = '902', messages = ['1037: NIT invalido']
     ))
 
     with pytest.raises(InvalidInputError) as refused:
-        _sell(dynamodb)
+        _sell(db)
 
     assert refused.value.detail == BillingError.SIAT_REFUSED.value
-    assert _stock(dynamodb) == 10
-    assert billing_sales.list_sales(dynamodb, OWNER).total == 0
+    assert _stock(db) == 10
+    assert billing_sales.list_sales(db, OWNER).total == 0
 
 
 def test_no_legend_for_the_activity_is_refused(
-    dynamodb,
+    db,
     sent
 ):
     '''
         A legend of another activity is not one the law allows on this invoice.
     '''
-    _invoicing_shop(dynamodb)
-    billing.update_product(dynamodb, OWNER, 'CONS1', ProductPatch(sin_activity_code = '999999'))
+    _invoicing_shop(db)
+    billing.update_product(db, OWNER, 'CONS1', ProductPatch(sin_activity_code = '999999'))
 
     with pytest.raises(InvalidInputError) as refused:
-        _sell(dynamodb)
+        _sell(db)
 
     assert refused.value.detail == BillingError.LEGEND_NOT_FOUND.value
     assert not sent
@@ -394,47 +394,47 @@ def _cancelled_at_sin(monkeypatch: pytest.MonkeyPatch) -> list:
 
 
 def test_an_invoice_is_cancelled_at_the_sin_with_its_reason(
-    dynamodb,
+    db,
     sent,
     cancelled_at_sin
 ):
     '''
         The units come back only once the SIN cancelled the invoice.
     '''
-    _invoicing_shop(dynamodb)
-    note = _sell(dynamodb)
+    _invoicing_shop(db)
+    note = _sell(db)
 
-    cancelled = billing_sales.cancel_sale(dynamodb, OWNER, note.sale_id, CASHIER, 1)
+    cancelled = billing_sales.cancel_sale(db, OWNER, note.sale_id, CASHIER, 1)
 
     assert (cancelled_at_sin[0].cuf, cancelled_at_sin[0].reason_code) == (note.invoice.cuf, 1)
     assert cancelled.invoice.state == InvoiceState.CANCELLED
     assert cancelled.invoice.cancellation_reason == 1
-    assert _stock(dynamodb) == 10
+    assert _stock(db) == 10
     assert len(sent) == 1
 
 
 def test_an_invoice_is_not_cancelled_without_a_reason(
-    dynamodb,
+    db,
     sent,
     cancelled_at_sin
 ):
     '''
         The SIN has no cancellation without a reason from its catalogue.
     '''
-    _invoicing_shop(dynamodb)
-    note = _sell(dynamodb)
+    _invoicing_shop(db)
+    note = _sell(db)
 
     with pytest.raises(InvalidInputError) as refused:
-        billing_sales.cancel_sale(dynamodb, OWNER, note.sale_id, CASHIER)
+        billing_sales.cancel_sale(db, OWNER, note.sale_id, CASHIER)
 
     assert refused.value.detail == BillingError.CANCELLATION_REASON_REQUIRED.value
     assert not cancelled_at_sin
-    assert _stock(dynamodb) == 8
+    assert _stock(db) == 8
     assert len(sent) == 1
 
 
 def test_a_cancellation_the_sin_refuses_leaves_the_note_as_it_was(
-    dynamodb,
+    db,
     sent,
     monkeypatch
 ):
@@ -442,39 +442,39 @@ def test_a_cancellation_the_sin_refuses_leaves_the_note_as_it_was(
         An invoice still in force at the SIN keeps its note issued and its
         units sold.
     '''
-    _invoicing_shop(dynamodb)
-    note = _sell(dynamodb)
+    _invoicing_shop(db)
+    note = _sell(db)
     monkeypatch.setattr(siat_client, 'cancel_invoice', lambda *_: SiatReceipt(
         accepted = False, messages = ['1019: Factura fuera de plazo']
     ))
 
     with pytest.raises(InvalidInputError) as refused:
-        billing_sales.cancel_sale(dynamodb, OWNER, note.sale_id, CASHIER, 1)
+        billing_sales.cancel_sale(db, OWNER, note.sale_id, CASHIER, 1)
 
     assert refused.value.detail == BillingError.SIAT_REFUSED.value
-    stored = billing_sales.get_sale(dynamodb, OWNER, note.sale_id)
+    stored = billing_sales.get_sale(db, OWNER, note.sale_id)
     assert stored.status == SaleStatus.ISSUED
     assert stored.invoice.state == InvoiceState.ACCEPTED
-    assert _stock(dynamodb) == 8
+    assert _stock(db) == 8
     assert len(sent) == 1
 
 
 def test_the_cancel_controller_returns_the_note(
-    dynamodb,
+    db,
     sent
 ):
     '''
         The endpoint's path and optional body reach the service as one DTO;
         an internal note needs no reason.
     '''
-    _invoicing_shop(dynamodb)
-    _stop_invoicing(dynamodb)
-    note = _sell(dynamodb, buyer = Buyer())
+    _invoicing_shop(db)
+    _stop_invoicing(db)
+    note = _sell(db, buyer = Buyer())
 
     with patch.object(utils, '_audit_payload', lambda *_: {}), \
             patch.object(utils, 'send_audit_event', AsyncMock()):
         cancelled = asyncio.run(controllers.cancel_sale_controller(
-            dynamodb_resource = dynamodb, owner = OWNER,
+            db = db, owner = OWNER,
             cancellation = SaleCancellation(sale_id = note.sale_id),
             request = None, current_user = CASHIER
         ))
@@ -485,16 +485,16 @@ def test_the_cancel_controller_returns_the_note(
 
 
 def test_the_qr_carries_the_link_the_invoice_stored(
-    dynamodb,
+    db,
     sent
 ):
     '''
         Decoded, the QR is exactly the SIN's link of that invoice.
     '''
-    _invoicing_shop(dynamodb)
-    note = _sell(dynamodb)
+    _invoicing_shop(db)
+    note = _sell(db)
 
-    qr = billing_sales.sale_qr(dynamodb, OWNER, note.sale_id)
+    qr = billing_sales.sale_qr(db, OWNER, note.sale_id)
 
     assert qr.svg.startswith('<svg viewBox=')
     assert qr.svg == billing_invoicing.qr_svg(note.invoice.qr_url)
@@ -503,37 +503,37 @@ def test_the_qr_carries_the_link_the_invoice_stored(
 
 
 def test_an_internal_note_has_no_qr(
-    dynamodb,
+    db,
     sent
 ):
     '''
         Only an invoice is checked at the SIN.
     '''
-    _invoicing_shop(dynamodb)
-    _stop_invoicing(dynamodb)
-    note = _sell(dynamodb, buyer = Buyer())
+    _invoicing_shop(db)
+    _stop_invoicing(db)
+    note = _sell(db, buyer = Buyer())
 
     with pytest.raises(InvalidInputError) as refused:
-        billing_sales.sale_qr(dynamodb, OWNER, note.sale_id)
+        billing_sales.sale_qr(db, OWNER, note.sale_id)
 
     assert refused.value.detail == BillingError.SALE_NOT_INVOICED.value
     assert not sent
 
 
 def test_an_invoice_remembers_its_buyer_and_an_internal_note_does_not(
-    dynamodb,
+    db,
     sent
 ):
     '''
         The customers are those the shop invoiced.
     '''
-    _invoicing_shop(dynamodb)
-    _sell(dynamodb, buyer = Buyer(name = 'Ana Quispe', document = '4567890',
+    _invoicing_shop(db)
+    _sell(db, buyer = Buyer(name = 'Ana Quispe', document = '4567890',
                                   document_type = 1, email = 'ana@correo.bo'))
-    _stop_invoicing(dynamodb)
-    _sell(dynamodb, buyer = Buyer(document = '9999999'))
+    _stop_invoicing(db)
+    _sell(db, buyer = Buyer(document = '9999999'))
 
-    customers = billing_customers.list_customers(dynamodb, OWNER).items
+    customers = billing_customers.list_customers(db, OWNER).items
     assert [(c.document, c.email) for c in customers] == [('4567890', 'ana@correo.bo')]
     assert len(sent) == 1
 
@@ -554,7 +554,7 @@ def test_an_invoice_can_be_cancelled_until_the_ninth_of_the_next_month(
 
 
 def test_past_the_deadline_the_sin_is_not_even_asked(
-    dynamodb,
+    db,
     sent,
     cancelled_at_sin,
     monkeypatch
@@ -563,15 +563,15 @@ def test_past_the_deadline_the_sin_is_not_even_asked(
         After the ninth of the following month the invoice stays valid and
         the note issued: a return then needs a credit note.
     '''
-    _invoicing_shop(dynamodb)
-    note = _sell(dynamodb)
+    _invoicing_shop(db)
+    note = _sell(db)
     monkeypatch.setattr(billing_sales, 'cancellation_deadline',
                         lambda _: datetime(2020, 1, 9).date())
 
     with pytest.raises(InvalidInputError) as refused:
-        billing_sales.cancel_sale(dynamodb, OWNER, note.sale_id, CASHIER, 1)
+        billing_sales.cancel_sale(db, OWNER, note.sale_id, CASHIER, 1)
 
     assert refused.value.detail == BillingError.CANCELLATION_DEADLINE_PASSED.value
     assert not cancelled_at_sin
-    assert billing_sales.get_sale(dynamodb, OWNER, note.sale_id).status == SaleStatus.ISSUED
+    assert billing_sales.get_sale(db, OWNER, note.sale_id).status == SaleStatus.ISSUED
     assert len(sent) == 1

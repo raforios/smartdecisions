@@ -14,7 +14,7 @@ The **Billing-Service** is a shop's counter system. Its key features:
   * **Purchases:** Supplier delivery notes, which create or top up batches.
   * **Till:** One till per user and day; no sale without today's open till; cash-only, voidable expenses; on closing it stores the expected, the counted and the difference.
   * **Dashboard:** Sold, cost, margin, average ticket, capital on the shelf, batches about to expire and expired, products below minimum and best sellers by amount.
-  * **No Overselling:** The stock decrement is a DynamoDB transaction conditioned on what is left in each batch; if two tills sell the last unit, one gets `INSUFFICIENT_STOCK` before printing.
+  * **No Overselling:** The stock decrement is one conditioned UPDATE per batch on what is left in it, inside the operation's transaction; if two tills sell the last unit, one gets `INSUFFICIENT_STOCK` before printing.
 
 -----
 
@@ -23,7 +23,7 @@ The **Billing-Service** is a shop's counter system. Its key features:
   * **Language:** Python 3.14 🐍
   * **Web Framework:** FastAPI ✨
   * **ASGI Server:** Uvicorn 🚀
-  * **Database:** AWS DynamoDB (`boto3`, transactions)
+  * **Database:** PostgreSQL (shared RDS instance, own database and user; SQLAlchemy). One transaction per request (`GET_DB_TRANSACTION`); messages to SmartDecisions leave only after the commit.
   * **SIAT:** SOAP client with the WSDLs read from `wsdl/`
   * **Data Validation:** Pydantic V2
   * **Cloud Platform:** AWS Lambda (`Mangum`) behind `api.bearsoft.com.bo`
@@ -125,7 +125,7 @@ The API **endpoints**, grouped by feature. All of them require `Authorization: B
 | :--- | :--- | :--- |
 | `GET` | `/` | Service home page. |
 | `GET` | `/v1/billing/health` | Service health and configuration check. |
-| `GET` | `/v1/billing/health/tables` | State of the service's DynamoDB tables. |
+| `GET` | `/v1/billing/health/tables` | State of the service's PostgreSQL tables. |
 
 -----
 
@@ -284,7 +284,7 @@ To run the service locally:
 pip install -r requirements.txt
 ```
 
-2.  **Configure the environment:** Create the `.env` file with `HOST`, `PORT`, `APP_ENV`, `SECRET_KEY`, `ALGORITHM`, `TARGET_TIMEZONE`, `API_URL`, the tables `DYNAMODB_TABLE_NAME_*` and the SIAT connection (`SIAT_*`).
+2.  **Configure the environment:** Create the `.env` file with `HOST`, `PORT`, `APP_ENV`, `SECRET_KEY`, `ALGORITHM`, `TARGET_TIMEZONE`, `API_URL`, the database connection (`DB_*`) and the SIAT connection (`SIAT_*`). The tables are created by SQLAlchemy from `models/billing_tables.py` when the service starts; the business values are seeded with `models/billing_parameters.sql`.
 
 3.  **Start the API server:**
 

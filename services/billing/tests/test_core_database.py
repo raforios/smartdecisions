@@ -2,6 +2,8 @@
     The SQL boilerplate: the engine the tests run on, and the CRUD that keeps
     the owner in every query.
 '''
+from contextlib import contextmanager
+
 import pytest
 from pydantic import BaseModel
 from sqlalchemy import String, UniqueConstraint
@@ -9,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, mapped_column
 
 from core import crud
-from core.db_connection import ENGINE, GET_DB_DEPENDENCY, Base
+from core.db_connection import ENGINE, GET_DB_DEPENDENCY, GET_DB_TRANSACTION, Base
 from core.exceptions import RegisterNotFoundError
 
 
@@ -78,3 +80,18 @@ def test_a_page_holds_only_the_owners_records_in_order(db):
     crud.create_record(db, _Note, _NoteIn(code = 'Z'), {'owner': 'shop-b'})
     page = crud.get_all_records_paginated(db, _Note, 'shop-a', (1, 5), _Note.code)
     assert [note.code for note in page] == ['B', 'C']
+
+
+def test_the_transaction_commits_what_ends_well_and_drops_what_raises(db):
+    '''
+        Closing a session rolls back what it did not commit: only the
+        transaction saves the note, and only when nothing raised.
+    '''
+    with contextmanager(GET_DB_TRANSACTION)() as session:
+        crud.create_record(session, _Note, _NoteIn(code = 'A1'), {'owner': 'shop-a'})
+    with pytest.raises(RuntimeError):
+        with contextmanager(GET_DB_TRANSACTION)() as session:
+            crud.create_record(session, _Note, _NoteIn(code = 'B1'), {'owner': 'shop-a'})
+            raise RuntimeError('the operation failed')
+    assert crud.find_record(db, _Note, 'shop-a', code = 'A1') is not None
+    assert crud.find_record(db, _Note, 'shop-a', code = 'B1') is None

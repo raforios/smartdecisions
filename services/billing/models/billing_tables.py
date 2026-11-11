@@ -10,17 +10,20 @@
     Money is stored exact (NUMERIC) and read as float, as the services use it.
     Times are stored with their zone.
 
-    | Table          | Primary key                       |
-    |----------------|-----------------------------------|
-    | products       | owner, sku                        |
-    | lots           | owner, sku, lot_id                |
-    | sales          | owner, sale_id                    |
-    | purchases      | owner, purchase_id                |
-    | settings       | owner, setting_key                |
-    | cash_sessions  | owner, session_id                 |
-    | cash_movements | owner, session_id, movement_id    |
-    | customers      | owner, document                   |
-    | parameters     | name (the service's own values)   |
+    | Table                  | Primary key                       |
+    |------------------------|-----------------------------------|
+    | billing_products       | owner, sku                        |
+    | billing_lots           | owner, sku, lot_id                |
+    | billing_sales          | owner, sale_id                    |
+    | billing_purchases      | owner, purchase_id                |
+    | billing_settings       | owner, setting_key                |
+    | billing_cash_sessions  | owner, session_id                 |
+    | billing_cash_movements | owner, session_id, movement_id    |
+    | billing_customers      | owner, document                   |
+    | billing_parameters     | code (the service's own values)   |
+
+    The names carry the service's prefix and live here, not in the .env:
+    the model is the one place that names a table.
 '''
 from datetime import date, datetime
 from typing import Any
@@ -38,7 +41,6 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Mapped, mapped_column
-from sqlalchemy.schema import CreateIndex, CreateTable
 
 from core.db_connection import Base
 
@@ -62,7 +64,7 @@ def _quantity() -> Numeric:
 
 class ProductRow(Base):  # pylint: disable=too-few-public-methods
     '''A SKU in one shop's catalogue.'''
-    __tablename__ = 'products'
+    __tablename__ = 'billing_products'
     owner: Mapped[str] = mapped_column(String(OWNER_LENGTH), primary_key = True)
     sku: Mapped[str] = mapped_column(String(40), primary_key = True)
     description: Mapped[str] = mapped_column(String(200))
@@ -83,7 +85,7 @@ class ProductRow(Base):  # pylint: disable=too-few-public-methods
 
 class LotRow(Base):  # pylint: disable=too-few-public-methods
     '''One batch of one SKU, with the cost it came in at and its sale price.'''
-    __tablename__ = 'lots'
+    __tablename__ = 'billing_lots'
     owner: Mapped[str] = mapped_column(String(OWNER_LENGTH), primary_key = True)
     sku: Mapped[str] = mapped_column(String(40), primary_key = True)
     lot_id: Mapped[str] = mapped_column(String(60), primary_key = True)
@@ -99,7 +101,7 @@ class LotRow(Base):  # pylint: disable=too-few-public-methods
 
 class SaleRow(Base):  # pylint: disable=too-few-public-methods
     '''A sale note, with its lines and their allocations to lots.'''
-    __tablename__ = 'sales'
+    __tablename__ = 'billing_sales'
     __table_args__ = (Index('ix_sales_owner_created', 'owner', 'created_at'),)
     owner: Mapped[str] = mapped_column(String(OWNER_LENGTH), primary_key = True)
     sale_id: Mapped[str] = mapped_column(String(60), primary_key = True)
@@ -127,7 +129,7 @@ class SaleRow(Base):  # pylint: disable=too-few-public-methods
 
 class PurchaseRow(Base):  # pylint: disable=too-few-public-methods
     '''A purchase note: what a supplier delivered and the lots it created.'''
-    __tablename__ = 'purchases'
+    __tablename__ = 'billing_purchases'
     __table_args__ = (Index('ix_purchases_owner_created', 'owner', 'created_at'),)
     owner: Mapped[str] = mapped_column(String(OWNER_LENGTH), primary_key = True)
     purchase_id: Mapped[str] = mapped_column(String(60), primary_key = True)
@@ -149,7 +151,7 @@ class SettingRow(Base):  # pylint: disable=too-few-public-methods
         the SIN's codes, a contingency. The key says which; the value is its
         document, as it was in DynamoDB.
     '''
-    __tablename__ = 'settings'
+    __tablename__ = 'billing_settings'
     owner: Mapped[str] = mapped_column(String(OWNER_LENGTH), primary_key = True)
     setting_key: Mapped[str] = mapped_column(String(120), primary_key = True)
     value: Mapped[dict[str, Any]] = mapped_column(_document(), default = dict)
@@ -157,7 +159,7 @@ class SettingRow(Base):  # pylint: disable=too-few-public-methods
 
 class CashSessionRow(Base):  # pylint: disable=too-few-public-methods
     '''A till: one user's shift, for one day.'''
-    __tablename__ = 'cash_sessions'
+    __tablename__ = 'billing_cash_sessions'
     __table_args__ = (Index('ix_cash_sessions_owner_day', 'owner', 'business_day'),)
     owner: Mapped[str] = mapped_column(String(OWNER_LENGTH), primary_key = True)
     session_id: Mapped[str] = mapped_column(String(60), primary_key = True)
@@ -176,7 +178,7 @@ class CashSessionRow(Base):  # pylint: disable=too-few-public-methods
 
 class CashMovementRow(Base):  # pylint: disable=too-few-public-methods
     '''Cash that left a till; never deleted, only cancelled.'''
-    __tablename__ = 'cash_movements'
+    __tablename__ = 'billing_cash_movements'
     owner: Mapped[str] = mapped_column(String(OWNER_LENGTH), primary_key = True)
     session_id: Mapped[str] = mapped_column(String(60), primary_key = True)
     movement_id: Mapped[str] = mapped_column(String(60), primary_key = True)
@@ -193,7 +195,7 @@ class CashMovementRow(Base):  # pylint: disable=too-few-public-methods
 
 class CustomerRow(Base):  # pylint: disable=too-few-public-methods
     '''A buyer the shop invoiced, by its NIT or CI.'''
-    __tablename__ = 'customers'
+    __tablename__ = 'billing_customers'
     owner: Mapped[str] = mapped_column(String(OWNER_LENGTH), primary_key = True)
     document: Mapped[str] = mapped_column(String(40), primary_key = True)
     name: Mapped[str | None] = mapped_column(String(200))
@@ -202,6 +204,8 @@ class CustomerRow(Base):  # pylint: disable=too-few-public-methods
     created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone = True))
     created_by: Mapped[str | None] = mapped_column(String(OWNER_LENGTH))
     last_invoiced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone = True))
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone = True))
+    updated_by: Mapped[str | None] = mapped_column(String(OWNER_LENGTH))
 
 
 class ParameterRow(Base):  # pylint: disable=too-few-public-methods
@@ -209,38 +213,15 @@ class ParameterRow(Base):  # pylint: disable=too-few-public-methods
         One of BILLING's own business values (docs/parametros.md), the same
         for every shop; what changes per shop lives in `settings`.
     '''
-    __tablename__ = 'parameters'
-    name: Mapped[str] = mapped_column(String(120), primary_key = True)
-    value: Mapped[str] = mapped_column(Text)
+    __tablename__ = 'billing_parameters'
+    code: Mapped[str] = mapped_column(String(120), primary_key = True)
+    value: Mapped[Any] = mapped_column(_document())
     description: Mapped[str | None] = mapped_column(Text)
 
 
-# BILLING's tables, in the order the schema file creates them. The metadata
-# is shared with anything else built on Base, so the list is explicit.
+# BILLING's tables, created by SQLAlchemy when the service starts. The
+# metadata is shared with anything else built on Base, so the list is explicit.
 TABLES = [row.__table__ for row in (
     ProductRow, LotRow, SaleRow, PurchaseRow, SettingRow, CashSessionRow,
     CashMovementRow, CustomerRow, ParameterRow
 )]
-
-SCHEMA_HEADER = (
-    '-- BILLING: el esquema de su base PostgreSQL, generado de models/billing_tables.py\n'
-    '-- con schema_sql(). Se aplica conectado como el usuario billing; sin Alembic.\n'
-)
-
-
-def schema_sql() -> str:
-    '''
-        The PostgreSQL DDL of these tables, as models/billing_schema.sql holds
-        it. A test compares the two, so the file applied to the database never
-        drifts from the models the service queries.
-
-        Returns:
-            str: CREATE TABLE and CREATE INDEX statements, in dependency order.
-    '''
-    dialect = postgresql.dialect()
-    statements = [SCHEMA_HEADER]
-    for table in TABLES:
-        statements.append(f'{str(CreateTable(table).compile(dialect = dialect)).strip()};')
-        statements.extend(f'{str(CreateIndex(index).compile(dialect = dialect)).strip()};'
-                          for index in sorted(table.indexes, key = lambda one: one.name))
-    return '\n\n'.join(statements) + '\n'

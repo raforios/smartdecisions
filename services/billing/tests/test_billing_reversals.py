@@ -24,7 +24,7 @@ from schemas.billing_reversals import ReversalError
 from schemas.billing_siat import InvoiceState
 from services import billing_cash, billing_reversals, billing_sales
 from services import billing_siat_client as siat_client
-from tests.test_billing import CASHIER, OWNER, _dynamodb # pylint: disable=unused-import
+from tests.test_billing import CASHIER, OWNER, _database # pylint: disable=unused-import
 from tests.test_billing_mail import _ses # pylint: disable=unused-import
 from tests.test_billing_returns import ( # pylint: disable=unused-import
     _adjustments,
@@ -67,23 +67,23 @@ def _reversals(monkeypatch: pytest.MonkeyPatch) -> list:
     return received
 
 
-def _cancelled_sale(dynamodb):
+def _cancelled_sale(db):
     '''Sells two units with an invoice and cancels it at the SIN.'''
-    sale = _sell(dynamodb)
-    return billing_sales.cancel_sale(dynamodb, OWNER, sale.sale_id, CASHIER, 1)
+    sale = _sell(db)
+    return billing_sales.cancel_sale(db, OWNER, sale.sale_id, CASHIER, 1)
 
 
 def test_a_reverted_invoice_is_a_sale_again_and_never_cancelled_again(
-    dynamodb,
+    db,
     sale, # pylint: disable=unused-argument
     cancelled_at_sin, # pylint: disable=unused-argument
     reversals
 ):
     '''The units leave the shelf again, the till counts it, the SIN got its CUF.'''
-    cancelled = _cancelled_sale(dynamodb)
-    assert _stock(dynamodb) == 8
+    cancelled = _cancelled_sale(db)
+    assert _stock(db) == 8
 
-    reverted = billing_reversals.revert_sale_cancellation(dynamodb, OWNER, cancelled.sale_id,
+    reverted = billing_reversals.revert_sale_cancellation(db, OWNER, cancelled.sale_id,
                                                           CASHIER)
 
     assert [(item.cuf, item.document) for item in reversals] == [
@@ -91,113 +91,113 @@ def test_a_reverted_invoice_is_a_sale_again_and_never_cancelled_again(
     assert reverted.status is SaleStatus.ISSUED
     assert (reverted.invoice.state, reverted.invoice.reverted_by) == (InvoiceState.ACCEPTED,
                                                                       CASHIER)
-    assert _stock(dynamodb) == 6
+    assert _stock(db) == 6
     # Both sales count again: the fixture's and the reverted one.
-    assert billing_cash.current_session(dynamodb, OWNER, CASHIER).income_total == 400.0
+    assert billing_cash.current_session(db, OWNER, CASHIER).income_total == 400.0
     with pytest.raises(InvalidInputError) as again:
-        billing_sales.cancel_sale(dynamodb, OWNER, cancelled.sale_id, CASHIER, 1)
+        billing_sales.cancel_sale(db, OWNER, cancelled.sale_id, CASHIER, 1)
     assert again.value.detail == ReversalError.CANCELLATION_REVERTED.value
 
 
 def test_a_reversal_the_sin_refuses_leaves_the_sale_cancelled(
-    dynamodb,
+    db,
     sale, # pylint: disable=unused-argument
     cancelled_at_sin, # pylint: disable=unused-argument
     reversals, # pylint: disable=unused-argument
     monkeypatch: pytest.MonkeyPatch
 ):
     '''Refused, the units taken for it go back to the shelf.'''
-    cancelled = _cancelled_sale(dynamodb)
+    cancelled = _cancelled_sale(db)
     monkeypatch.setattr(siat_client, 'revert_cancellation', lambda *_: SiatReceipt(
         accepted = False, messages = ['981: REVERSION NO DISPONIBLE']))
 
     with pytest.raises(InvalidInputError) as refused:
-        billing_reversals.revert_sale_cancellation(dynamodb, OWNER, cancelled.sale_id, CASHIER)
+        billing_reversals.revert_sale_cancellation(db, OWNER, cancelled.sale_id, CASHIER)
 
     assert refused.value.detail == BillingError.SIAT_REFUSED.value
-    assert _stock(dynamodb) == 8
-    assert billing_sales.get_sale(dynamodb, OWNER, cancelled.sale_id).status is \
+    assert _stock(db) == 8
+    assert billing_sales.get_sale(db, OWNER, cancelled.sale_id).status is \
         SaleStatus.CANCELLED
 
 
 def test_a_sale_is_not_reverted_late_or_once_its_till_closed(
-    dynamodb,
+    db,
     sale, # pylint: disable=unused-argument
     cancelled_at_sin, # pylint: disable=unused-argument
     reversals,
     monkeypatch: pytest.MonkeyPatch
 ):
     '''Past the ninth of next month, or with its till counted, the SIN is not asked.'''
-    cancelled = _cancelled_sale(dynamodb)
+    cancelled = _cancelled_sale(db)
     monkeypatch.setattr(billing_reversals, 'get_current_time_gmt', lambda: datetime(2099, 1, 1))
     with pytest.raises(InvalidInputError) as late:
-        billing_reversals.revert_sale_cancellation(dynamodb, OWNER, cancelled.sale_id, CASHIER)
+        billing_reversals.revert_sale_cancellation(db, OWNER, cancelled.sale_id, CASHIER)
     assert late.value.detail == ReversalError.REVERSAL_DEADLINE_PASSED.value
 
     monkeypatch.setattr(billing_reversals, 'get_current_time_gmt', utils.get_current_time_gmt)
-    till = billing_cash.current_session(dynamodb, OWNER, CASHIER)
-    billing_cash.close_session(dynamodb, OWNER, billing_cash.Viewer(CASHIER, False),
+    till = billing_cash.current_session(db, OWNER, CASHIER)
+    billing_cash.close_session(db, OWNER, billing_cash.Viewer(CASHIER, False),
                                till.session_id, CashCloseIn(counted_cash = till.expected_cash))
     with pytest.raises(InvalidInputError) as closed:
-        billing_reversals.revert_sale_cancellation(dynamodb, OWNER, cancelled.sale_id, CASHIER)
+        billing_reversals.revert_sale_cancellation(db, OWNER, cancelled.sale_id, CASHIER)
     assert closed.value.detail == ReturnError.REFUND_TILL_CLOSED.value
     assert not reversals
 
 
 def test_a_sale_with_returns_in_force_is_not_cancelled(
-    dynamodb,
+    db,
     sale,
     adjustments # pylint: disable=unused-argument
 ):
     '''Its lines would give back the unit the note already gave back.'''
-    _return(dynamodb, sale.sale_id)
+    _return(db, sale.sale_id)
 
     with pytest.raises(InvalidInputError) as refused:
-        billing_sales.cancel_sale(dynamodb, OWNER, sale.sale_id, CASHIER, 1)
+        billing_sales.cancel_sale(db, OWNER, sale.sale_id, CASHIER, 1)
 
     assert refused.value.detail == ReturnError.SALE_HAS_RETURNS.value
-    assert _stock(dynamodb) == 9
+    assert _stock(db) == 9
 
 
 def test_a_reverted_note_returns_again_and_is_never_cancelled_again(
-    dynamodb,
+    db,
     sale,
     adjustments, # pylint: disable=unused-argument
     cancellations, # pylint: disable=unused-argument
     reversals
 ):
     '''The unit comes back to the shelf and a new refund leaves the till.'''
-    note = _cancel(dynamodb, _return(dynamodb, sale.sale_id))
+    note = _cancel(db, _return(db, sale.sale_id))
 
     reverted = billing_reversals.revert_credit_note_cancellation(
-        dynamodb, OWNER, CreditNoteRef(sale_id = sale.sale_id,
+        db, OWNER, CreditNoteRef(sale_id = sale.sale_id,
                                        credit_note_id = note.credit_note_id), CASHIER)
 
     assert [(item.cuf, item.document) for item in reversals] == [
         (note.cuf, siat_client.CREDIT_NOTE_DOCUMENT)]
     assert (reverted.state, reverted.reverted_by) == (InvoiceState.ACCEPTED, CASHIER)
-    assert _stock(dynamodb) == 9
-    assert sorted(movement.status.value for movement in _refunds_in_till(dynamodb)) == \
+    assert _stock(db) == 9
+    assert sorted(movement.status.value for movement in _refunds_in_till(db)) == \
         ['ACTIVE', 'CANCELLED']
     with pytest.raises(InvalidInputError) as again:
-        _cancel(dynamodb, reverted)
+        _cancel(db, reverted)
     assert again.value.detail == ReversalError.CANCELLATION_REVERTED.value
 
 
 def test_a_note_whose_units_came_back_again_is_not_reverted(
-    dynamodb,
+    db,
     sale,
     adjustments, # pylint: disable=unused-argument
     cancellations, # pylint: disable=unused-argument
     reversals
 ):
     '''Both units were returned by a later note: reverting would return three.'''
-    note = _cancel(dynamodb, _return(dynamodb, sale.sale_id))
-    _return(dynamodb, sale.sale_id, quantity = 2)
+    note = _cancel(db, _return(db, sale.sale_id))
+    _return(db, sale.sale_id, quantity = 2)
 
     with pytest.raises(InvalidInputError) as refused:
         billing_reversals.revert_credit_note_cancellation(
-            dynamodb, OWNER, CreditNoteRef(sale_id = sale.sale_id,
+            db, OWNER, CreditNoteRef(sale_id = sale.sale_id,
                                            credit_note_id = note.credit_note_id), CASHIER)
 
     assert refused.value.detail == ReturnError.RETURN_EXCEEDS_SOLD.value
@@ -205,17 +205,17 @@ def test_a_note_whose_units_came_back_again_is_not_reverted(
 
 
 def test_the_buyer_is_told_of_the_reversal(
-    dynamodb,
+    db,
     sent, # pylint: disable=unused-argument
     cancelled_at_sin, # pylint: disable=unused-argument
     reversals, # pylint: disable=unused-argument
     ses
 ):
     '''The SIN requires every reversal to be notified to the buyer.'''
-    sale = _mailed_sale(dynamodb)
-    billing_sales.cancel_sale(dynamodb, OWNER, sale.sale_id, CASHIER, 1)
+    sale = _mailed_sale(db)
+    billing_sales.cancel_sale(db, OWNER, sale.sale_id, CASHIER, 1)
 
-    billing_reversals.revert_sale_cancellation(dynamodb, OWNER, sale.sale_id, CASHIER)
+    billing_reversals.revert_sale_cancellation(db, OWNER, sale.sale_id, CASHIER)
 
     notice = ses.mails[-1]
     assert notice['To'] == 'ana@example.com'
@@ -246,26 +246,26 @@ def test_the_reversal_goes_to_the_service_of_its_document(monkeypatch: pytest.Mo
 
 @pytest.mark.usefixtures('adjustments', 'cancellations', 'cancelled_at_sin', 'reversals')
 def test_the_reversal_controllers_return_their_models(
-    dynamodb,
+    db,
     sale
 ):
     '''Reverting a sale and a note each answer their model.'''
-    note = _cancel(dynamodb, _return(dynamodb, sale.sale_id))
-    cancelled = _cancelled_sale(dynamodb)
+    note = _cancel(db, _return(db, sale.sale_id))
+    cancelled = _cancelled_sale(db)
     with patch.object(utils, '_audit_payload', lambda *_: {}), \
             patch.object(utils, 'send_audit_event', AsyncMock()):
         reverted_note = asyncio.run(controllers.revert_credit_note_cancellation_controller(
-            dynamodb_resource = dynamodb, owner = OWNER,
+            db = db, owner = OWNER,
             ref = CreditNoteRef(sale_id = sale.sale_id, credit_note_id = note.credit_note_id),
             request = None, current_user = CASHIER
         ))
         reverted_sale = asyncio.run(controllers.revert_sale_cancellation_controller(
-            dynamodb_resource = dynamodb, owner = OWNER, sale_id = cancelled.sale_id,
+            db = db, owner = OWNER, sale_id = cancelled.sale_id,
             request = None, current_user = CASHIER
         ))
 
     assert isinstance(reverted_note, CreditNoteOut) and reverted_note.reverted_at
     assert reverted_sale.status is SaleStatus.ISSUED
     assert reverted_note.refund_movement_id in [
-        movement.movement_id for movement in _refunds_in_till(dynamodb)
+        movement.movement_id for movement in _refunds_in_till(db)
         if movement.expense_type is ExpenseType.REFUND]

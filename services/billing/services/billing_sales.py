@@ -13,7 +13,7 @@
 from dataclasses import dataclass
 from typing import Any
 
-from boto3.resources.base import ServiceResource
+from sqlalchemy.orm import Session
 
 from core.exceptions import (
     InvalidInputError,
@@ -67,7 +67,6 @@ from services.billing import (
     buyer_email,
     date_window,
     document_id,
-    from_dynamo,
     get_settings,
     next_number,
     now_iso,
@@ -77,6 +76,7 @@ from services.billing import (
     stored_payments,
     write_item
 )
+from services.billing_store import get_item
 from services.billing_siat_codes import get_catalog
 from services.billing_stock import allocate, draw_down, give_back
 
@@ -110,7 +110,7 @@ class PaperSale:
 
 
 def issue_sale(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     note: SaleNoteIn,
     created_by: str,
@@ -120,7 +120,7 @@ def issue_sale(
         Registers a sale over the counter and takes the units out of stock.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The pharmacy.
             note (SaleNoteIn): What is being sold.
             created_by (str): Who is at the till.
@@ -140,14 +140,14 @@ def issue_sale(
             ServiceUnavailableError: The shop invoices and the SIAT is
                 unreachable.
     '''
-    settings = get_settings(dynamodb_resource, owner)
+    settings = get_settings(db, owner)
     # Before any stock moves: a sale refused for want of a till must not have
     # touched a shelf.
-    session_id = None if paper else require_sale_session(dynamodb_resource, owner, created_by)
+    session_id = None if paper else require_sale_session(db, owner, created_by)
     require_buyer(note, settings)
     reject_repeated_lines(note.lines)
 
-    priced = _price_lines(dynamodb_resource, owner, note, settings.discounts_enabled)
+    priced = _price_lines(db, owner, note, settings.discounts_enabled)
     if paper:
         priced = _at_paper_prices(priced, paper.prices)
     money = _totals(priced.lines)
@@ -155,17 +155,17 @@ def issue_sale(
     card = masked_card(note, [payment.method for payment in payments])
     # Also before any stock moves: a sale that cannot be invoiced is refused
     # with the shelf untouched.
-    plan = (prepare_invoice(dynamodb_resource, owner, settings,
+    plan = (prepare_invoice(db, owner, settings,
                             InvoiceDraft(priced.lines, priced.products, payments,
                                          paper.codes if paper else None))
             if settings.invoicing_enabled else None)
-    draw_down(dynamodb_resource, owner, priced.consumption)
+    draw_down(db, owner, priced.consumption)
 
     stamp = now_iso()
     item = SaleItem(
         owner = owner,
         sale_id = document_id(stamp),
-        number = next_number(dynamodb_resource, owner,
+        number = next_number(db, owner,
                              SALE_COUNTER_KEY, settings.sale_series),
         status = SaleStatus.ISSUED.value,
         payment_method = primary_method(payments).value,
@@ -177,14 +177,14 @@ def issue_sale(
         **money
     )
     if plan is not None:
-        _attach_invoice(dynamodb_resource, plan, item, priced.consumption,
+        _attach_invoice(db, plan, item, priced.consumption,
                         paper.issue if paper else None)
-    write_item(dynamodb_resource, SALES_TABLE, item.__dict__)
+    write_item(db, SALES_TABLE, item.__dict__)
     if plan is not None:
-        remember_customer(dynamodb_resource, owner, note.buyer, created_by)
+        remember_customer(db, owner, note.buyer, created_by)
         # The buyer of a paper invoice already holds it.
         if paper is None:
-            _mail_invoice(dynamodb_resource, item.__dict__, settings)
+            _mail_invoice(db, item.__dict__, settings)
 
     message = (f'Sale {item.number} issued by {created_by} for {owner}: '
                f'{len(priced.lines)} line(s), total {money["total"]}.')
@@ -193,7 +193,7 @@ def issue_sale(
 
 
 def _price_lines(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     note: SaleNoteIn,
     discounts_enabled: bool
@@ -206,7 +206,7 @@ def _price_lines(
         the shelf short.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The pharmacy.
             note (SaleNoteIn): What is being sold.
             discounts_enabled (bool): Whether this pharmacy allows discounts.
@@ -219,8 +219,8 @@ def _price_lines(
             RegisterNotFoundError: A SKU is not in the catalogue.
             InvalidInputError: The SKU is inactive or there is not enough stock.
     '''
-    products = products_by_sku(dynamodb_resource, owner)
-    lots = _available_lots_by_sku(dynamodb_resource, owner)
+    products = products_by_sku(db, owner)
+    lots = _available_lots_by_sku(db, owner)
 
     lines: list[SaleLineOut] = []
     consumption: dict[str, list[SaleAllocation]] = {}
@@ -288,7 +288,7 @@ def _totals(lines: list[SaleLineOut]) -> dict[str, float]:
 
 
 def cancel_sale(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     sale_id: str,
     cancelled_by: str,
@@ -302,7 +302,7 @@ def cancel_sale(
         that is still in force.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The pharmacy.
             sale_id (str): Note to cancel.
             cancelled_by (str): Who cancels it.
@@ -320,7 +320,7 @@ def cancel_sale(
             ServiceUnavailableError: The note is an invoice and the SIAT is
                 unreachable.
     '''
-    stored = read_sale(dynamodb_resource, owner, sale_id)
+    stored = read_sale(db, owner, sale_id)
     if stored is None:
         raise RegisterNotFoundError(detail = BillingError.SALE_NOT_FOUND.value)
     if stored['status'] == SaleStatus.CANCELLED.value:
@@ -332,21 +332,21 @@ def cancel_sale(
     if (stored.get('invoice') or {}).get('reverted_at'):
         raise InvalidInputError(detail = ReversalError.CANCELLATION_REVERTED.value)
     if stored.get('invoice'):
-        stored['invoice'] = _cancel_invoice(dynamodb_resource, owner,
+        stored['invoice'] = _cancel_invoice(db, owner,
                                             SaleInvoice(**stored['invoice']), reason_code)
 
     consumption = {
         line['sku']: [SaleAllocation(**allocation) for allocation in line['allocations']]
         for line in stored['lines']
     }
-    give_back(dynamodb_resource, owner, consumption)
+    give_back(db, owner, consumption)
 
     stored['status'] = SaleStatus.CANCELLED.value
     stored['cancelled_at'] = now_iso()
     stored['cancelled_by'] = cancelled_by
-    write_item(dynamodb_resource, SALES_TABLE, stored)
+    write_item(db, SALES_TABLE, stored)
     if stored.get('invoice'):
-        _mail_cancellation(dynamodb_resource, owner, stored)
+        _mail_cancellation(db, owner, stored)
 
     message = f'Sale {stored["number"]} cancelled by {cancelled_by} for {owner}.'
     logger.info(message)
@@ -354,7 +354,7 @@ def cancel_sale(
 
 
 def resend_invoice(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     sale_id: str
 ) -> SaleNoteOut:
@@ -363,7 +363,7 @@ def resend_invoice(
         or because the buyer asked for it.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             sale_id (str): The sale.
 
@@ -375,16 +375,16 @@ def resend_invoice(
             InvalidInputError: The sale has no invoice, or its buyer no email.
             ServiceUnavailableError: SES did not take the mail.
     '''
-    stored = read_invoiced_sale(dynamodb_resource, owner, sale_id)
+    stored = read_invoiced_sale(db, owner, sale_id)
     if not buyer_email(stored):
         raise InvalidInputError(detail = BillingError.BUYER_WITHOUT_EMAIL.value)
-    if not _mail_invoice(dynamodb_resource, stored, get_settings(dynamodb_resource, owner)):
+    if not _mail_invoice(db, stored, get_settings(db, owner)):
         raise ServiceUnavailableError(detail = BillingError.MAIL_NOT_SENT.value)
     return sale_out(stored)
 
 
 def _mail_invoice(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     stored: dict[str, Any],
     settings: SettingsResponse
 ) -> bool:
@@ -394,7 +394,7 @@ def _mail_invoice(
         anyway, and the sale shows it was not sent.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             stored (dict[str, Any]): The sale as stored, with its invoice.
             settings (SettingsResponse): The shop.
 
@@ -406,12 +406,12 @@ def _mail_invoice(
     sent = send_invoice(sale_out(stored), stored['invoice_xml'], settings)
     if sent:
         stored['invoice']['emailed_at'] = now_iso()
-        write_item(dynamodb_resource, SALES_TABLE, stored)
+        write_item(db, SALES_TABLE, stored)
     return sent
 
 
 def _mail_cancellation(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     stored: dict[str, Any]
 ) -> None:
@@ -420,7 +420,7 @@ def _mail_cancellation(
         cancelled and why, the reason named as the SIN's catalogue names it.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             stored (dict[str, Any]): The cancelled sale as stored.
     '''
@@ -428,13 +428,13 @@ def _mail_cancellation(
         return
     code = str(stored['invoice'].get('cancellation_reason'))
     reasons = {entry.code: entry.description for entry in get_catalog(
-        dynamodb_resource, owner, SiatCatalog.CANCELLATION_REASONS).entries}
+        db, owner, SiatCatalog.CANCELLATION_REASONS).entries}
     send_cancellation(Cancellation(sale_out(stored), reasons.get(code, code)),
-                      get_settings(dynamodb_resource, owner))
+                      get_settings(db, owner))
 
 
 def _attach_invoice(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     plan: InvoicePlan,
     item: SaleItem,
     consumption: dict[str, list[SaleAllocation]],
@@ -444,7 +444,7 @@ def _attach_invoice(
         Issues the invoice of a sale about to be stored, and keeps it with it.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             plan (InvoicePlan): What `prepare_invoice` gathered.
             item (SaleItem): The sale, still unwritten.
             consumption (dict[str, list[SaleAllocation]]): The units it took,
@@ -456,18 +456,18 @@ def _attach_invoice(
     '''
     try:
         issued = (issue_manual_invoice(plan, sale_out(item.__dict__), manual) if manual
-                  else issue_invoice(dynamodb_resource, item.owner, plan,
+                  else issue_invoice(db, item.owner, plan,
                                      sale_out(item.__dict__)))
     except (InvalidInputError, ServiceUnavailableError):
         # Refused, the sale is not issued: its units go back.
-        give_back(dynamodb_resource, item.owner, consumption)
+        give_back(db, item.owner, consumption)
         raise
     item.invoice = issued.invoice.model_dump(mode = 'json')
     item.invoice_xml = issued.xml
 
 
 def _cancel_invoice(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     invoice: SaleInvoice,
     reason_code: int | None
@@ -480,7 +480,7 @@ def _cancel_invoice(
         never valid there, so it is cancelled here only.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The pharmacy.
             invoice (SaleInvoice): The invoice of the note.
             reason_code (int | None): Code of CANCELLATION_REASONS.
@@ -503,12 +503,12 @@ def _cancel_invoice(
         cancelled = invoice.model_copy(update = {'state': InvoiceState.CANCELLED,
                                                  'cancellation_reason': reason_code})
     else:
-        cancelled = cancel_at_sin(dynamodb_resource, owner, invoice, reason_code)
+        cancelled = cancel_at_sin(db, owner, invoice, reason_code)
     return cancelled.model_dump(mode = 'json')
 
 
 def get_sale(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     sale_id: str
 ) -> SaleNoteOut:
@@ -516,7 +516,7 @@ def get_sale(
         One note, as it prints.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The pharmacy.
             sale_id (str): Note to read.
 
@@ -526,14 +526,14 @@ def get_sale(
         Raises:
             RegisterNotFoundError: No such note in this pharmacy.
     '''
-    stored = read_sale(dynamodb_resource, owner, sale_id)
+    stored = read_sale(db, owner, sale_id)
     if stored is None:
         raise RegisterNotFoundError(detail = BillingError.SALE_NOT_FOUND.value)
     return sale_out(stored)
 
 
 def sale_qr(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     sale_id: str
 ) -> InvoiceQrOut:
@@ -541,7 +541,7 @@ def sale_qr(
         The QR the invoice of a sale prints.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The pharmacy.
             sale_id (str): Note whose invoice is printed.
 
@@ -552,14 +552,14 @@ def sale_qr(
             RegisterNotFoundError: No such note in this pharmacy.
             InvalidInputError: SALE_NOT_INVOICED, an internal note.
     '''
-    sale = get_sale(dynamodb_resource, owner, sale_id)
+    sale = get_sale(db, owner, sale_id)
     if sale.invoice is None:
         raise InvalidInputError(detail = BillingError.SALE_NOT_INVOICED.value)
     return InvoiceQrOut(sale_id = sale_id, svg = qr_svg(sale.invoice.qr_url))
 
 
 def stored_sales(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     date_from: str | None = None,
     date_to: str | None = None,
@@ -573,7 +573,7 @@ def stored_sales(
         ever sold.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The pharmacy.
             date_from (str | None): First day, ISO date.
             date_to (str | None): Last day, ISO date.
@@ -584,7 +584,7 @@ def stored_sales(
             list[dict[str, Any]]: The sales, with their notes and invoices.
     '''
     return read_partition(
-        dynamodb_resource, SALES_TABLE, owner,
+        db, SALES_TABLE, owner,
         bounds = SortBounds(sort_key = SALE_SORT_KEY,
                             between = date_window(date_from, date_to)),
         descending = newest_first
@@ -592,7 +592,7 @@ def stored_sales(
 
 
 def list_sales(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     date_from: str | None = None,
     date_to: str | None = None
@@ -601,7 +601,7 @@ def list_sales(
         The notes of a window, newest first (`stored_sales`).
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The pharmacy.
             date_from (str | None): First day, ISO date.
             date_to (str | None): Last day, ISO date.
@@ -609,7 +609,7 @@ def list_sales(
         Returns:
             SaleNotesResponse: Notes and what they add up to.
     '''
-    items = [sale_out(row) for row in stored_sales(dynamodb_resource, owner, date_from, date_to)]
+    items = [sale_out(row) for row in stored_sales(db, owner, date_from, date_to)]
     charged = round(sum(item.total for item in items
                         if item.status == SaleStatus.ISSUED), MONEY_DECIMALS)
     return SaleNotesResponse(items = items, total = len(items), total_amount = charged)
@@ -654,7 +654,7 @@ def _line_out(
 
 
 def _available_lots_by_sku(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str
 ) -> dict[str, list[dict[str, Any]]]:
     '''
@@ -664,21 +664,21 @@ def _available_lots_by_sku(
         items into twelve round trips before anything was charged.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The pharmacy.
 
         Returns:
             dict[str, list[dict[str, Any]]]: {sku: lots}.
     '''
     grouped: dict[str, list[dict[str, Any]]] = {}
-    for row in read_partition(dynamodb_resource, LOTS_TABLE, owner):
+    for row in read_partition(db, LOTS_TABLE, owner):
         if row.get('quantity_remaining', 0) > 0:
             grouped.setdefault(row['sku'], []).append(row)
     return grouped
 
 
 def read_invoiced_sale(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     sale_id: str
 ) -> dict[str, Any]:
@@ -686,7 +686,7 @@ def read_invoiced_sale(
         A sale that carries an invoice, as stored.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             sale_id (str): The sale.
 
@@ -697,7 +697,7 @@ def read_invoiced_sale(
             RegisterNotFoundError: No such sale in this shop.
             InvalidInputError: SALE_NOT_INVOICED.
     '''
-    stored = read_sale(dynamodb_resource, owner, sale_id)
+    stored = read_sale(db, owner, sale_id)
     if stored is None:
         raise RegisterNotFoundError(detail = BillingError.SALE_NOT_FOUND.value)
     if not stored.get('invoice'):
@@ -706,7 +706,7 @@ def read_invoiced_sale(
 
 
 def read_sale(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     sale_id: str
 ) -> dict[str, Any] | None:
@@ -714,17 +714,14 @@ def read_sale(
         One stored note, or None.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The pharmacy.
             sale_id (str): Note to read.
 
         Returns:
             dict[str, Any] | None: The item as stored.
     '''
-    response = dynamodb_resource.Table(SALES_TABLE).get_item(
-        Key = {OWNER_KEY: owner, SALE_SORT_KEY: sale_id}
-    )
-    return from_dynamo(response.get('Item'))
+    return get_item(db, SALES_TABLE, owner, sale_id)
 
 
 def sale_out(stored: dict[str, Any]) -> SaleNoteOut:

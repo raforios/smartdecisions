@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from typing import Any, Final
 
 import segno
-from boto3.resources.base import ServiceResource
+from sqlalchemy.orm import Session
 
 from core.environment import load_and_validate_env_vars
 from core.exceptions import InvalidInputError, ServiceUnavailableError
@@ -151,7 +151,7 @@ class _Document:
 
 
 def prepare_invoice(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     settings: SettingsResponse,
     draft: InvoiceDraft
@@ -160,7 +160,7 @@ def prepare_invoice(
         Everything the invoice of a sale needs, or the reason it cannot have one.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             settings (SettingsResponse): The shop's settings.
             draft (InvoiceDraft): The priced sale and how it is paid.
@@ -183,21 +183,21 @@ def prepare_invoice(
                for detail in invoice_lines(line, draft.products[line.sku])]
     require_homologated(details)
     payment_code = sin_payment_code(
-        get_catalog(dynamodb_resource, owner, SiatCatalog.PAYMENT_METHODS).entries,
+        get_catalog(db, owner, SiatCatalog.PAYMENT_METHODS).entries,
         [payment.method for payment in draft.payments]
     )
-    emitter = emitter_for(dynamodb_resource, owner)
+    emitter = emitter_for(db, owner)
     codes, offline = ((draft.codes, True) if draft.codes is not None
-                      else _codes_for_sale(dynamodb_resource, owner, emitter))
+                      else _codes_for_sale(db, owner, emitter))
     return InvoicePlan(
         emitter = emitter, codes = codes, settings = settings, lines = details,
-        legend = _legend(dynamodb_resource, owner, details[0].sin_activity_code),
+        legend = _legend(db, owner, details[0].sin_activity_code),
         payment_code = payment_code, offline = offline
     )
 
 
 def issue_invoice(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     plan: InvoicePlan,
     sale: SaleNoteOut
@@ -207,7 +207,7 @@ def issue_invoice(
         issues it offline when the SIN cannot be reached.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             plan (InvoicePlan): What `prepare_invoice` gathered.
             sale (SaleNoteOut): The note, as it is about to be stored.
@@ -219,7 +219,7 @@ def issue_invoice(
             InvalidInputError: SIAT_REFUSED, with the SIN's messages in the log.
     '''
     emitter = plan.emitter
-    number = take_counter(dynamodb_resource, owner, f'{INVOICE_COUNTER_PREFIX}'
+    number = take_counter(db, owner, f'{INVOICE_COUNTER_PREFIX}'
                           f'{emitter.branch}#{emitter.point_of_sale or 0}')
     if not plan.offline:
         document = _build(plan, sale, number, EMISSION_ONLINE)
@@ -233,7 +233,7 @@ def issue_invoice(
             # Cut with no answer: the SIN may have registered it. The same
             # number is issued offline with its own CUF, and the doubt is
             # settled when the SIN answers again.
-            enter_contingency(dynamodb_resource, owner, plan.codes,
+            enter_contingency(db, owner, plan.codes,
                               SignificantEvent.SIN_UNREACHABLE, uncertain_cuf = document.cuf)
         else:
             if not receipt.accepted:
@@ -283,7 +283,7 @@ def issue_manual_invoice(
 
 
 def _codes_for_sale(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     emitter: Emitter
 ) -> tuple[SiatCodesOut, bool]:
@@ -296,7 +296,7 @@ def _codes_for_sale(
         sale enters contingency.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             emitter (Emitter): Who is issuing.
 
@@ -306,17 +306,17 @@ def _codes_for_sale(
         Raises:
             ServiceUnavailableError: The SIN is away and no CUFD is usable.
     '''
-    record = active_contingency(dynamodb_resource, owner, emitter)
+    record = active_contingency(db, owner, emitter)
     if record is not None:
         return SiatCodesOut(branch = emitter.branch, point_of_sale = emitter.point_of_sale or 0,
                             **{field: record[field] for field in CONTINGENCY_CODES}), True
     try:
-        return current_codes(dynamodb_resource, owner), False
+        return current_codes(db, owner), False
     except ServiceUnavailableError:
-        codes = last_codes(dynamodb_resource, owner)
+        codes = last_codes(db, owner)
         if codes is None:
             raise
-        enter_contingency(dynamodb_resource, owner, codes, SignificantEvent.SIN_UNREACHABLE)
+        enter_contingency(db, owner, codes, SignificantEvent.SIN_UNREACHABLE)
         return codes, True
 
 
@@ -411,7 +411,7 @@ def cancellation_deadline(issued_at: str) -> date:
 
 
 def cancel_at_sin(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     invoice: SaleInvoice,
     reason_code: int
@@ -420,7 +420,7 @@ def cancel_at_sin(
         Cancels an accepted invoice at the SIN, with the codes in force today.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             invoice (SaleInvoice): The invoice, as the sale stored it.
             reason_code (int): Code of CANCELLATION_REASONS.
@@ -432,9 +432,9 @@ def cancel_at_sin(
             InvalidInputError: SIAT_REFUSED, with the SIN's messages in the log.
             ServiceUnavailableError: The SIAT is unreachable.
     '''
-    codes = current_codes(dynamodb_resource, owner)
+    codes = current_codes(db, owner)
     receipt = siat_client.cancel_invoice(
-        emitter_for(dynamodb_resource, owner),
+        emitter_for(db, owner),
         InvoiceCancellation(cuis = codes.cuis, cufd = codes.cufd, cuf = invoice.cuf,
                             reason_code = reason_code)
     )
@@ -532,7 +532,7 @@ def invoice_lines(
 
 
 def _legend(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     activity_code: str | None
 ) -> str:
@@ -543,7 +543,7 @@ def _legend(
         the SIN publishes them per economic activity.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             activity_code (str | None): Activity of the invoice.
 
@@ -555,7 +555,7 @@ def _legend(
             RegisterNotFoundError: The legends were never synchronised.
     '''
     legends = [entry.description
-               for entry in get_catalog(dynamodb_resource, owner, SiatCatalog.LEGENDS).entries
+               for entry in get_catalog(db, owner, SiatCatalog.LEGENDS).entries
                if entry.activity_code == activity_code]
     if not legends:
         error_msg = f'No SIN legend for activity {activity_code} of {owner}.'

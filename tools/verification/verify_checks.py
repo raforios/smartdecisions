@@ -106,8 +106,13 @@ def check_imports(service: Path) -> tuple[bool, str]:
     '''
     if not (service / 'main.py').is_file():
         return True, 'no main.py'
+    # It starts as the tests start it: with their configuration (a service on
+    # the private PostgreSQL cannot be reached from here) and the business
+    # values loaded from docs/parametros.md, which the modules read on import.
+    setup = 'import tests.conftest\n' if (service / 'tests' / 'conftest.py').is_file() else ''
     probe = (
         'import sys; sys.path.insert(0, ".")\n'
+        f'{setup}'
         'import main\n'
         'paths = main.app.openapi()["paths"]\n'
         # Operations, not paths: one path can serve GET and PUT, and counting

@@ -13,7 +13,7 @@ from tests.test_billing import ( # pylint: disable=unused-import
     CASHIER,
     LATER,
     OWNER,
-    _dynamodb,
+    _database,
     _receive,
     _register,
     _sell
@@ -35,17 +35,17 @@ def _amounts(rows: list) -> dict:
     return {row['account_code']: row['amount'] for row in rows if row['date'] == month}
 
 
-def test_a_month_is_its_accounts_and_its_inventory(dynamodb):
+def test_a_month_is_its_accounts_and_its_inventory(db):
     '''Ten units bought at 3, two sold at 6, one sold and cancelled.'''
-    _register(dynamodb)
-    _receive(dynamodb, [PurchaseLineIn(sku = 'PARA500', quantity = 10, unit_cost = 3.0,
+    _register(db)
+    _receive(db, [PurchaseLineIn(sku = 'PARA500', quantity = 10, unit_cost = 3.0,
                                        sale_price = 6.0, expiry_date = LATER)])
-    _sell(dynamodb, [SaleLineIn(sku = 'PARA500', quantity = 2)])
-    cancelled = _sell(dynamodb, [SaleLineIn(sku = 'PARA500', quantity = 1)])
-    billing_sales.cancel_sale(dynamodb, OWNER, cancelled.sale_id, CASHIER)
+    _sell(db, [SaleLineIn(sku = 'PARA500', quantity = 2)])
+    cancelled = _sell(db, [SaleLineIn(sku = 'PARA500', quantity = 1)])
+    billing_sales.cancel_sale(db, OWNER, cancelled.sale_id, CASHIER)
 
     month = get_current_time_gmt().date().isoformat()[:7]
-    rows = billing_finance.finance_rows(dynamodb, OWNER, month)
+    rows = billing_finance.finance_rows(db, OWNER, month)
     amounts = _amounts(rows)
     assert len(rows) == len(ACCOUNTS)
     assert amounts[ACCOUNTS['BILLING_FINANCE_SALES_UNINVOICED']] == 12.0
@@ -60,17 +60,17 @@ def test_a_month_is_its_accounts_and_its_inventory(dynamodb):
                      ACCOUNTS['BILLING_FINANCE_PURCHASES_INVOICED']}
 
 
-def test_an_invoiced_purchase_values_the_shelf_without_its_vat(dynamodb):
+def test_an_invoiced_purchase_values_the_shelf_without_its_vat(db):
     '''FINANCE takes the VAT off an invoiced purchase; the inventory must too, or the
     cost of sales comes out short by that VAT (seen live on 8-nov).'''
-    _register(dynamodb)
-    billing_purchases.receive_purchase(dynamodb, OWNER, PurchaseNoteIn(
+    _register(db)
+    billing_purchases.receive_purchase(db, OWNER, PurchaseNoteIn(
         supplier_name = 'Droguería Demo', invoice_number = 'F-1', lines = [PurchaseLineIn(
             sku = 'PARA500', quantity = 10, unit_cost = 3.0, sale_price = 6.0,
             expiry_date = LATER)]), CASHIER)
-    _sell(dynamodb, [SaleLineIn(sku = 'PARA500', quantity = 2)])
+    _sell(db, [SaleLineIn(sku = 'PARA500', quantity = 2)])
     month = get_current_time_gmt().date().isoformat()[:7]
-    amounts = _amounts(billing_finance.finance_rows(dynamodb, OWNER, month))
+    amounts = _amounts(billing_finance.finance_rows(db, OWNER, month))
     net = 1 - billing_bridge.VAT_RATE
     assert amounts[ACCOUNTS['BILLING_FINANCE_PURCHASES_INVOICED']] == 30.0
     assert amounts[ACCOUNTS['BILLING_FINANCE_CLOSING_INVENTORY']] == round(8 * 3.0 * net, 2)
@@ -81,15 +81,15 @@ def test_an_invoiced_purchase_values_the_shelf_without_its_vat(dynamodb):
 
 
 def test_a_return_counts_in_its_month_and_its_units_come_back( # pylint: disable=unused-argument
-    dynamodb,
+    db,
     sale,
     adjustments
 ):
     '''The invoiced sale stays whole; what came back goes to returns and to the shelf.'''
     month = get_current_time_gmt().date().isoformat()[:7]
-    before = _amounts(billing_finance.finance_rows(dynamodb, OWNER, month))
-    note = _return(dynamodb, sale.sale_id)
-    after = _amounts(billing_finance.finance_rows(dynamodb, OWNER, month))
+    before = _amounts(billing_finance.finance_rows(db, OWNER, month))
+    note = _return(db, sale.sale_id)
+    after = _amounts(billing_finance.finance_rows(db, OWNER, month))
     assert after[ACCOUNTS['BILLING_FINANCE_SERVICES_INVOICED']] + after[
         ACCOUNTS['BILLING_FINANCE_SALES_INVOICED']] == sale.total
     assert after[ACCOUNTS['BILLING_FINANCE_RETURNS']] == note.amount_returned
@@ -99,18 +99,20 @@ def test_a_return_counts_in_its_month_and_its_units_come_back( # pylint: disable
         before[ACCOUNTS['BILLING_FINANCE_CLOSING_INVENTORY']] + back, 2)
 
 
-def test_the_month_is_queued_to_finance_only_with_the_switch_on(dynamodb):
+def test_the_month_is_queued_to_finance_only_with_the_switch_on(db):
     '''Off, nothing leaves; on, the month goes to FINANCE's queue as the cashier.'''
-    _register(dynamodb)
+    _register(db)
     queued: list = []
     request = SimpleNamespace(headers = {'Authorization': 'Bearer t'})
     today = get_current_time_gmt().date().isoformat()
     with patch.object(billing_bridge, 'queue_request', lambda *call: queued.append(call)):
-        billing_finance.share_month(dynamodb, OWNER, today, request)
+        billing_finance.share_month(db, OWNER, today, request)
+        db.commit()
         assert not queued
-        _switch(dynamodb, True)
-        billing_finance.share_month(dynamodb, OWNER, today, request)
-        billing_finance.share_month(dynamodb, OWNER, '2999-01-01', request)
+        _switch(db, True)
+        billing_finance.share_month(db, OWNER, today, request)
+        billing_finance.share_month(db, OWNER, '2999-01-01', request)
+        db.commit()
     assert len(queued) == 1
     queue_url, owner, sent = queued[0]
     assert (queue_url, owner, sent['path']) == (billing_finance.FINANCE_QUEUE_URL, OWNER,

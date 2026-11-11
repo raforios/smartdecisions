@@ -12,6 +12,7 @@ HANDLER="main.handler"
 RUNTIME="python3.14"
 POLICIES=(
     "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole" 
+    "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
     "arn:aws:iam::aws:policy/AmazonS3FullAccess" 
     "arn:aws:iam::aws:policy/AmazonDynamoDBFullAccess"
     "arn:aws:iam::aws:policy/AmazonSQSFullAccess"
@@ -675,6 +676,17 @@ manage_lambda_function() {
         env_args=(--environment "$LAMBDA_ENV_VARS_JSON")
     fi
 
+    # Red privada (tomado de services/ci/build_and_deploy.sh, el de BINARIA):
+    # un servicio sobre la PostgreSQL compartida declara VPC_ID,
+    # PRIVATE_SUBNET_IDS e INTERNAL_SG_ID en su deploy.config y su Lambda se
+    # despliega en la red privada, donde está el RDS. Sin las tres variables,
+    # el Lambda queda fuera de la red, como hasta ahora.
+    local vpc_args=()
+    if [ -n "$VPC_ID" ] && [ -n "$PRIVATE_SUBNET_IDS" ] && [ -n "$INTERNAL_SG_ID" ]; then
+        echo "Configuración VPC detectada. La función se desplegará en la red privada para acceder a RDS/PostgreSQL."
+        vpc_args=(--vpc-config "SubnetIds=$PRIVATE_SUBNET_IDS,SecurityGroupIds=$INTERNAL_SG_ID")
+    fi
+
     if aws lambda get-function --function-name "$FUNCTION_NAME" --region "$REGION" --profile "$PROFILE" > /dev/null 2>&1; then
         echo "Función Lambda existente. Actualizando código y configuración de '$FUNCTION_NAME'..."
 
@@ -708,6 +720,7 @@ manage_lambda_function() {
             --role "$ROLE_ARN" \
             --region "$REGION" \
             --profile "$PROFILE" \
+            "${vpc_args[@]}" \
             "${env_args[@]}" || { echo "Error: Falló la actualización de la configuración de Lambda."; exit 1; }
 
         echo "Función Lambda '$FUNCTION_NAME' actualizada con éxito."
@@ -724,6 +737,7 @@ manage_lambda_function() {
             --memory-size "$MEMORY_SIZE" \
             --region "$REGION" \
             --profile "$PROFILE" \
+            "${vpc_args[@]}" \
             "${env_args[@]}" || { echo "Error: Falló la creación de la Lambda '$FUNCTION_NAME'."; exit 1; }
         
         echo "Esperando que la función Lambda '$FUNCTION_NAME' esté activa después de la creación..."

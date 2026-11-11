@@ -18,7 +18,7 @@ from schemas.billing import (
     SaleNoteIn
 )
 from services import billing_payments, billing_sales
-from tests.test_billing import CASHIER, LATER, OWNER, _dynamodb, _receive, _register # pylint: disable=unused-import
+from tests.test_billing import CASHIER, LATER, OWNER, _database, _receive, _register # pylint: disable=unused-import
 from tests.test_billing_sale_invoice import ( # pylint: disable=unused-import
     BUYER,
     PAYMENT_CATALOGUE,
@@ -112,7 +112,7 @@ def test_a_method_twice_is_refused():
 
 
 def test_a_combined_invoice_carries_the_combination_and_the_card(
-    dynamodb,
+    db,
     sent
 ):
     '''
@@ -121,9 +121,9 @@ def test_a_combined_invoice_carries_the_combination_and_the_card(
     '''
     # pylint: disable=import-outside-toplevel
     import gzip
-    _invoicing_shop(dynamodb)
+    _invoicing_shop(db)
 
-    note = billing_sales.issue_sale(dynamodb, OWNER, _note(
+    note = billing_sales.issue_sale(db, OWNER, _note(
         [Payment(method = CASH, amount = 50), Payment(method = CARD, amount = 150)],
         card_number = '4111111111111111'
     ), CASHIER)
@@ -136,37 +136,37 @@ def test_a_combined_invoice_carries_the_combination_and_the_card(
 
 
 def test_an_impossible_combination_is_refused_before_stock_moves(
-    dynamodb,
+    db,
     sent
 ):
     '''
         Found at the counter, with the shelf untouched.
     '''
-    _invoicing_shop(dynamodb)
+    _invoicing_shop(db)
 
     with pytest.raises(InvalidInputError):
-        billing_sales.issue_sale(dynamodb, OWNER, _note(
+        billing_sales.issue_sale(db, OWNER, _note(
             [Payment(method = TRANSFER, amount = 100), Payment(method = WALLET, amount = 100)]
         ), CASHIER)
 
     assert not sent
-    assert billing_sales.list_sales(dynamodb, OWNER).total == 0
+    assert billing_sales.list_sales(db, OWNER).total == 0
 
 
-def test_the_till_counts_each_part_in_its_own_method(dynamodb):
+def test_the_till_counts_each_part_in_its_own_method(db):
     '''
         Only the cash part is cash in the drawer.
     '''
-    _register(dynamodb, sku = 'CONS1', description = 'Consultoría en TI')
-    _receive(dynamodb, [PurchaseLineIn(sku = 'CONS1', quantity = 10, unit_cost = 50.0,
+    _register(db, sku = 'CONS1', description = 'Consultoría en TI')
+    _receive(db, [PurchaseLineIn(sku = 'CONS1', quantity = 10, unit_cost = 50.0,
                                        sale_price = 100.0, expiry_date = LATER)])
-    billing_sales.issue_sale(dynamodb, OWNER, _note(
+    billing_sales.issue_sale(db, OWNER, _note(
         [Payment(method = CASH, amount = 30), Payment(method = WALLET, amount = 170)]
     ), CASHIER)
-    billing_sales.issue_sale(dynamodb, OWNER, _note(None, payment_method = CASH), CASHIER)
+    billing_sales.issue_sale(db, OWNER, _note(None, payment_method = CASH), CASHIER)
 
     totals = {row.payment_method: (row.count, row.total)
-              for row in billing_payments.method_totals(billing_sales.list_sales(dynamodb,
+              for row in billing_payments.method_totals(billing_sales.list_sales(db,
                                                                             OWNER).items)}
 
     assert totals == {CASH: (2, 230), WALLET: (1, 170)}

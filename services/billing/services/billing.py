@@ -2,17 +2,15 @@
     Pharmacy billing: the catalogue, the per-tenant settings and the document
     numbering, plus the few helpers the rest of the module shares.
 
-    Everything here takes the DynamoDB resource as its first argument: the
+    Everything here takes the database session as its first argument: the
     route resolves it through GET_DB_DEPENDENCY and hands it down, so nothing
-    in the service reaches for a connection of its own.
+    in the service reaches for a connection of its own. Reading and writing
+    records goes through `billing_store`.
 '''
-from dataclasses import dataclass
-from decimal import Decimal
 from typing import Any
 from uuid import uuid4
 
-from boto3.dynamodb.conditions import Key
-from boto3.resources.base import ServiceResource
+from sqlalchemy.orm import Session
 
 from core.exceptions import RegisterAlreadyExistsError, RegisterNotFoundError
 from core.logger_config import custom_logger as logger
@@ -39,6 +37,15 @@ from schemas.billing import (
     SettingsResponse
 )
 from schemas.billing_siat import InvoiceState
+from services.billing_store import (  # pylint: disable=unused-import
+    SortBounds,
+    delete_item,
+    ensure_item,
+    get_item,
+    read_partition,
+    take_counter as store_take_counter,
+    write_item
+)
 
 # The decimals of every amount the shop records or shows: sales, till,
 # purchases, returns and the dashboard read this one value.
@@ -83,149 +90,8 @@ def document_id(stamp: str | None = None) -> str:
     return f'{stamp or now_iso()}#{new_id()}'
 
 
-def from_dynamo(value: Any) -> Any:
-    '''
-        Turns the Decimals DynamoDB hands back into native numbers, recursively,
-        so DTOs and arithmetic never meet a Decimal.
-
-        Args:
-            value (Any): An item, a list of items or a scalar as returned by boto3.
-
-        Returns:
-            Any: The same structure with int/float instead of Decimal.
-    '''
-    if isinstance(value, Decimal):
-        return int(value) if value == value.to_integral_value() else float(value)
-    if isinstance(value, list):
-        return [from_dynamo(element) for element in value]
-    if isinstance(value, dict):
-        return {key: from_dynamo(element) for key, element in value.items()}
-    return value
-
-
-def to_dynamo(value: Any) -> Any:
-    '''
-        The inverse of `from_dynamo`: floats become Decimal so boto3 accepts
-        the item. Ints and everything else pass through.
-
-        Args:
-            value (Any): An item, a list or a scalar about to be written.
-
-        Returns:
-            Any: The same structure with Decimal instead of float.
-    '''
-    if isinstance(value, float):
-        return Decimal(str(value))
-    if isinstance(value, list):
-        return [to_dynamo(element) for element in value]
-    if isinstance(value, dict):
-        return {key: to_dynamo(element) for key, element in value.items()}
-    return value
-
-
-def write_item(
-    dynamodb_resource: ServiceResource,
-    table_name: str,
-    item: dict[str, Any]
-) -> None:
-    '''
-        Stores one item, converting floats on the way in.
-
-        Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
-            table_name (str): Target table.
-            item (dict[str, Any]): Item to store.
-    '''
-    dynamodb_resource.Table(table_name).put_item(
-        Item = to_dynamo({key: value for key, value in item.items() if value is not None})
-    )
-
-
-@dataclass
-class SortBounds:
-    '''
-        How a query narrows the sort key of a partition.
-
-        The three travel together — one attribute and the way it is bounded —
-        so they go as one argument: the reader never has to work out which
-        combination of loose parameters is meaningful.
-    '''
-    sort_key: str
-    begins_with: str | None = None
-    between: dict[str, str] | None = None
-
-
-def _key_condition(
-    owner: str,
-    bounds: SortBounds | None
-) -> Any:
-    '''
-        The key condition of a partition query.
-
-        Args:
-            owner (str): The pharmacy.
-            bounds (SortBounds | None): How to narrow the sort key.
-
-        Returns:
-            Any: A boto3 key condition.
-    '''
-    condition = Key(OWNER_KEY).eq(owner)
-    if bounds is None:
-        return condition
-    if bounds.begins_with:
-        return condition & Key(bounds.sort_key).begins_with(bounds.begins_with)
-    if bounds.between:
-        low, high = bounds.between.get('from'), bounds.between.get('to')
-        if low and high:
-            return condition & Key(bounds.sort_key).between(low, high)
-        if low:
-            return condition & Key(bounds.sort_key).gte(low)
-        if high:
-            return condition & Key(bounds.sort_key).lte(high)
-    return condition
-
-
-def read_partition(
-    dynamodb_resource: ServiceResource,
-    table_name: str,
-    owner: str,
-    bounds: SortBounds | None = None,
-    descending: bool = False
-) -> list[dict[str, Any]]:
-    '''
-        Every item of one owner, optionally bounded on the sort key.
-
-        Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
-            table_name (str): Target table.
-            owner (str): The pharmacy.
-            bounds (SortBounds | None): How to narrow the sort key.
-            descending (bool): Newest first when True.
-
-        Returns:
-            list[dict[str, Any]]: Matched items, Decimals already converted.
-    '''
-    table = dynamodb_resource.Table(table_name)
-    items: list[dict[str, Any]] = []
-    arguments: dict[str, Any] = {
-        'KeyConditionExpression': _key_condition(owner, bounds),
-        'ScanIndexForward': not descending
-    }
-    while True:
-        response = table.query(**arguments)
-        items.extend(response.get('Items', []))
-        start_key = response.get('LastEvaluatedKey')
-        if not start_key:
-            break
-        arguments['ExclusiveStartKey'] = start_key
-
-    message = f'Query on {table_name} returned {len(items)} item(s).'
-    logger.info(message)
-    return from_dynamo(items)
-
-
 def products_by_sku(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str
 ) -> dict[str, dict[str, Any]]:
     '''
@@ -235,14 +101,14 @@ def products_by_sku(
         twelve items into twelve round trips before anything was charged.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The pharmacy.
 
         Returns:
             dict[str, dict[str, Any]]: {sku: product item}.
     '''
     return {row[PRODUCT_SORT_KEY]: row
-            for row in read_partition(dynamodb_resource, PRODUCTS_TABLE, owner)}
+            for row in read_partition(db, PRODUCTS_TABLE, owner)}
 
 
 def date_window(
@@ -276,14 +142,14 @@ def date_window(
 # --- settings and numbering --------------------------------------------------
 
 def get_settings(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str
 ) -> SettingsResponse:
     '''
         The pharmacy's own parameters, or SETTINGS_NOT_FOUND.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The pharmacy.
 
         Returns:
@@ -292,23 +158,20 @@ def get_settings(
         Raises:
             RegisterNotFoundError: The pharmacy has not been set up yet.
     '''
-    response = dynamodb_resource.Table(SETTINGS_TABLE).get_item(
-        Key = {OWNER_KEY: owner, SETTING_SORT_KEY: CONFIG_KEY}
-    )
-    stored = from_dynamo(response.get('Item'))
+    stored = get_item(db, SETTINGS_TABLE, owner, CONFIG_KEY)
     if not stored:
         raise RegisterNotFoundError(detail = BillingError.SETTINGS_NOT_FOUND.value)
 
     return SettingsResponse(
         **{key: value for key, value in stored.items()
            if key not in (OWNER_KEY, SETTING_SORT_KEY)},
-        next_sale_number = _peek_counter(dynamodb_resource, owner, SALE_COUNTER_KEY),
-        next_purchase_number = _peek_counter(dynamodb_resource, owner, PURCHASE_COUNTER_KEY)
+        next_sale_number = _peek_counter(db, owner, SALE_COUNTER_KEY),
+        next_purchase_number = _peek_counter(db, owner, PURCHASE_COUNTER_KEY)
     )
 
 
 def save_settings(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     settings: BillingSettings
 ) -> SettingsResponse:
@@ -317,24 +180,24 @@ def save_settings(
         touched: renaming the shop must not restart its numbering.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The pharmacy.
             settings (BillingSettings): Parameters as edited.
 
         Returns:
             SettingsResponse: What was stored.
     '''
-    write_item(dynamodb_resource, SETTINGS_TABLE, {
+    write_item(db, SETTINGS_TABLE, {
         OWNER_KEY: owner, SETTING_SORT_KEY: CONFIG_KEY,
         **settings.model_dump(mode = 'json'), 'updated_at': now_iso()
     })
     message = f'Pharmacy settings stored for {owner}.'
     logger.info(message)
-    return get_settings(dynamodb_resource, owner)
+    return get_settings(db, owner)
 
 
 def _peek_counter(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     counter_key: str
 ) -> int:
@@ -342,22 +205,19 @@ def _peek_counter(
         The number the next document will take, without consuming it.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The pharmacy.
             counter_key (str): Which counter.
 
         Returns:
             int: Next number, 1 when nothing was issued yet.
     '''
-    response = dynamodb_resource.Table(SETTINGS_TABLE).get_item(
-        Key = {OWNER_KEY: owner, SETTING_SORT_KEY: counter_key}
-    )
-    stored = from_dynamo(response.get('Item')) or {}
+    stored = get_item(db, SETTINGS_TABLE, owner, counter_key) or {}
     return int(stored.get('last_number', 0)) + 1
 
 
 def next_number(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     counter_key: str,
     series: str
@@ -366,11 +226,11 @@ def next_number(
         Takes the next number of one counter, atomically.
 
         Each pharmacy numbers its own documents, and two tills selling at the
-        same second must not both get number 41 — so the increment happens in
-        DynamoDB and the caller is handed whatever came back.
+        same second must not both get number 41 — so the counter row stays
+        locked until the transaction that took it ends.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The pharmacy.
             counter_key (str): Which counter.
             series (str): Prefix the pharmacy prints, e.g. "A".
@@ -378,11 +238,11 @@ def next_number(
         Returns:
             str: Formatted number, e.g. "A-000041".
     '''
-    return f'{series}-{take_counter(dynamodb_resource, owner, counter_key):06d}'
+    return f'{series}-{take_counter(db, owner, counter_key):06d}'
 
 
 def take_counter(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     counter_key: str
 ) -> int:
@@ -390,26 +250,20 @@ def take_counter(
         Takes the next value of one counter, atomically, unformatted.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The pharmacy.
             counter_key (str): Which counter.
 
         Returns:
             int: The value taken, 1 the first time.
     '''
-    response = dynamodb_resource.Table(SETTINGS_TABLE).update_item(
-        Key = {OWNER_KEY: owner, SETTING_SORT_KEY: counter_key},
-        UpdateExpression = 'ADD last_number :one',
-        ExpressionAttributeValues = {':one': 1},
-        ReturnValues = 'UPDATED_NEW'
-    )
-    return int(from_dynamo(response['Attributes'])['last_number'])
+    return store_take_counter(db, owner, counter_key)
 
 
 # --- catalogue ---------------------------------------------------------------
 
 def create_product(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     product: ProductIn
 ) -> ProductOut:
@@ -417,7 +271,7 @@ def create_product(
         Registers a SKU.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The pharmacy.
             product (ProductIn): The SKU as registered.
 
@@ -427,7 +281,7 @@ def create_product(
         Raises:
             RegisterAlreadyExistsError: The SKU is already in the catalogue.
     '''
-    if _read_product(dynamodb_resource, owner, product.sku) is not None:
+    if _read_product(db, owner, product.sku) is not None:
         raise RegisterAlreadyExistsError(detail = BillingError.SKU_ALREADY_EXISTS.value)
 
     stamp = now_iso()
@@ -435,7 +289,7 @@ def create_product(
         owner = owner, created_at = stamp, updated_at = stamp,
         **product.model_dump(mode = 'json')
     )
-    write_item(dynamodb_resource, PRODUCTS_TABLE, item.__dict__)
+    write_item(db, PRODUCTS_TABLE, item.__dict__)
     message = f'Product {product.sku} registered for {owner}.'
     logger.info(message)
     return ProductOut(**{key: value for key, value in item.__dict__.items()
@@ -443,7 +297,7 @@ def create_product(
 
 
 def update_product(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     sku: str,
     patch: ProductPatch
@@ -452,7 +306,7 @@ def update_product(
         Changes what a SKU says about itself. The SKU is not among them.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The pharmacy.
             sku (str): Product to change.
             patch (ProductPatch): Fields to change.
@@ -463,21 +317,21 @@ def update_product(
         Raises:
             RegisterNotFoundError: No such SKU in this pharmacy.
     '''
-    stored = _read_product(dynamodb_resource, owner, sku)
+    stored = _read_product(db, owner, sku)
     if stored is None:
         raise RegisterNotFoundError(detail = BillingError.PRODUCT_NOT_FOUND.value)
 
     changes = patch.model_dump(mode = 'json', exclude_none = True)
     stored.update(changes)
     stored['updated_at'] = now_iso()
-    write_item(dynamodb_resource, PRODUCTS_TABLE, stored)
+    write_item(db, PRODUCTS_TABLE, stored)
     message = f'Product {sku} of {owner} updated: {sorted(changes)}.'
     logger.info(message)
     return ProductOut(**{key: value for key, value in stored.items() if key != OWNER_KEY})
 
 
 def list_products(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     only_active: bool = False
 ) -> ProductsResponse:
@@ -489,15 +343,15 @@ def list_products(
         into six hundred round trips.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The pharmacy.
             only_active (bool): Leave out what was deactivated.
 
         Returns:
             ProductsResponse: Catalogue with availability.
     '''
-    products = read_partition(dynamodb_resource, PRODUCTS_TABLE, owner)
-    lots = read_partition(dynamodb_resource, LOTS_TABLE, owner)
+    products = read_partition(db, PRODUCTS_TABLE, owner)
+    lots = read_partition(db, LOTS_TABLE, owner)
 
     by_sku: dict[str, list[dict[str, Any]]] = {}
     for lot in lots:
@@ -514,7 +368,7 @@ def list_products(
 
 
 def get_product(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     sku: str
 ) -> ProductOut:
@@ -522,7 +376,7 @@ def get_product(
         One SKU with its availability.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The pharmacy.
             sku (str): Product to read.
 
@@ -532,18 +386,18 @@ def get_product(
         Raises:
             RegisterNotFoundError: No such SKU in this pharmacy.
     '''
-    stored = _read_product(dynamodb_resource, owner, sku)
+    stored = _read_product(db, owner, sku)
     if stored is None:
         raise RegisterNotFoundError(detail = BillingError.PRODUCT_NOT_FOUND.value)
     lots = [lot for lot in read_partition(
-                dynamodb_resource, LOTS_TABLE, owner,
+                db, LOTS_TABLE, owner,
                 bounds = SortBounds(sort_key = 'lot_key', begins_with = f'{sku}#'))
             if lot.get('quantity_remaining', 0) > 0]
     return _product_out(stored, lots)
 
 
 def _read_product(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     sku: str
 ) -> dict[str, Any] | None:
@@ -551,17 +405,14 @@ def _read_product(
         The stored product item, or None.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The pharmacy.
             sku (str): Product to read.
 
         Returns:
             dict[str, Any] | None: The item as stored.
     '''
-    response = dynamodb_resource.Table(PRODUCTS_TABLE).get_item(
-        Key = {OWNER_KEY: owner, PRODUCT_SORT_KEY: sku}
-    )
-    return from_dynamo(response.get('Item'))
+    return get_item(db, PRODUCTS_TABLE, owner, sku)
 
 
 def _product_out(

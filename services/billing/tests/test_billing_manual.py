@@ -18,7 +18,7 @@ import pytest
 from core import utils
 from core.exceptions import InvalidInputError, RegisterNotFoundError
 from controllers import billing_manual as controllers
-from models.billing import OWNER_KEY, SALES_TABLE, SALE_SORT_KEY, SETTINGS_TABLE, SETTING_SORT_KEY
+from models.billing import OWNER_KEY, SALES_TABLE, SETTINGS_TABLE, SETTING_SORT_KEY
 from schemas.billing import Buyer, SaleNoteOut
 from schemas.billing_manual import (
     CafcIn,
@@ -39,9 +39,9 @@ from schemas.billing_siat import (
     RecoveryOut,
     SiatCatalog
 )
-from services import billing, billing_contingency, billing_manual
+from services import billing, billing_contingency, billing_manual, billing_store
 from services import billing_siat_packages as packages
-from tests.test_billing import CASHIER, OWNER, _dynamodb # pylint: disable=unused-import
+from tests.test_billing import CASHIER, OWNER, _database # pylint: disable=unused-import
 from tests.test_billing_contingency import NEW_CODES, _tax_office # pylint: disable=unused-import
 from tests.test_billing_sale_invoice import ( # pylint: disable=unused-import
     CODES,
@@ -59,7 +59,7 @@ ON_PAPER = datetime.fromisoformat('2026-10-27T11:30:00-04:00')
 
 @pytest.fixture(name = 'paper_shop')
 def _paper_shop(
-    dynamodb,
+    db,
     monkeypatch: pytest.MonkeyPatch
 ):
     '''
@@ -67,10 +67,10 @@ def _paper_shop(
         replaced after its contingency began.
 
         Returns:
-            ServiceResource: The resource.
+            Session: The resource.
     '''
-    _invoicing_shop(dynamodb)
-    billing.write_item(dynamodb, SETTINGS_TABLE, {
+    _invoicing_shop(db)
+    billing.write_item(db, SETTINGS_TABLE, {
         OWNER_KEY: OWNER, SETTING_SORT_KEY: 'siat#codes#0#0',
         **CODES.model_dump(exclude = {'branch', 'point_of_sale'}),
         'cufd': 'CUFD-NOW', 'cufd_obtained_at': '2026-10-28T08:00:00-04:00',
@@ -79,21 +79,21 @@ def _paper_shop(
                           'address': 'Calle 1',
                           'cufd_obtained_at': '2026-10-27T08:00:00-04:00'}]
     })
-    billing.write_item(dynamodb, SETTINGS_TABLE, {
+    billing.write_item(db, SETTINGS_TABLE, {
         OWNER_KEY: OWNER, SETTING_SORT_KEY: f'siat#catalog#{SiatCatalog.SIGNIFICANT_EVENTS.name}',
         **CatalogOut(catalog = SiatCatalog.SIGNIFICANT_EVENTS, synced_at = '2026-10-27',
                      entries = [CatalogEntry(code = '7', description = 'CORTE DE ENERGIA')]
                      ).model_dump(mode = 'json')
     })
     monkeypatch.setattr(billing_contingency, 'current_codes', lambda *_, **__: NEW_CODES)
-    billing_manual.register_cafc(dynamodb, OWNER, CafcIn(cafc = CAFC, first_number = 1,
+    billing_manual.register_cafc(db, OWNER, CafcIn(cafc = CAFC, first_number = 1,
                                                          last_number = 50))
-    return dynamodb
+    return db
 
 
-def _open(dynamodb):
+def _open(db):
     '''A power cut from 10:00 to 14:00, with the CAFC.'''
-    return billing_manual.open_manual_contingency(dynamodb, OWNER, ManualContingencyIn(
+    return billing_manual.open_manual_contingency(db, OWNER, ManualContingencyIn(
         cafc = CAFC, event = 7, started_at = STARTED, ended_at = ENDED), CASHIER)
 
 
@@ -107,12 +107,11 @@ def _paper(
 
 
 def _stored_sale(
-    dynamodb,
+    db,
     sale_id
 ):
     '''The sale as the table holds it.'''
-    return dynamodb.Table(SALES_TABLE).get_item(
-        Key = {OWNER_KEY: OWNER, SALE_SORT_KEY: sale_id})['Item']
+    return billing_store.get_item(db, SALES_TABLE, OWNER, sale_id)
 
 
 def test_a_contingency_carries_the_cufd_in_force_when_it_began(paper_shop):
@@ -283,7 +282,7 @@ def test_the_transcription_controller_returns_the_sale(paper_shop):
     with patch.object(utils, '_audit_payload', lambda *_: {}), \
             patch.object(utils, 'send_audit_event', AsyncMock()):
         sale = asyncio.run(controllers.transcribe_invoice_controller(
-            dynamodb_resource = paper_shop, owner = OWNER,
+            db = paper_shop, owner = OWNER,
             transcription = ManualTranscription(contingency_id = contingency.contingency_id,
                                                 invoice = _paper()),
             request = None, current_user = CASHIER
@@ -324,7 +323,7 @@ def test_the_cafc_and_contingency_controllers_return_their_models(
         controller,
         **arguments
     ):
-        return asyncio.run(controller(dynamodb_resource = paper_shop, owner = OWNER,
+        return asyncio.run(controller(db = paper_shop, owner = OWNER,
                                       request = None, current_user = CASHIER, **arguments))
 
     with patch.object(utils, '_audit_payload', lambda *_: {}), \

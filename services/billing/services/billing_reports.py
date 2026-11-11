@@ -13,7 +13,7 @@
 from datetime import date as date_type, datetime, timedelta
 from typing import Any
 
-from boto3.resources.base import ServiceResource
+from sqlalchemy.orm import Session
 
 from core.utils import load_parameters
 from models.billing import LOTS_TABLE
@@ -43,7 +43,7 @@ LIST_ROWS = ENV_VARS['BILLING_LIST_ROWS']
 
 
 def dashboard(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     date_from: date_type | None = None,
     date_to: date_type | None = None,
@@ -53,7 +53,7 @@ def dashboard(
         The counter summary for a window, today by default.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The pharmacy.
             date_from (date | None): First day; today when absent.
             date_to (date | None): Last day; today when absent.
@@ -67,14 +67,14 @@ def dashboard(
     start = date_from or reference
     end = date_to or reference
 
-    stored = stored_sales(dynamodb_resource, owner, start.isoformat(), end.isoformat(),
+    stored = stored_sales(db, owner, start.isoformat(), end.isoformat(),
                           newest_first = False)
     # What the buyers kept: a return undoes its part of the sale.
     kept = [net_of_returns(row) for row in stored if row['status'] == SaleStatus.ISSUED.value]
     issued = [sale_out(row) for row in kept if row is not None]
 
-    products = products_by_sku(dynamodb_resource, owner)
-    lots = read_partition(dynamodb_resource, LOTS_TABLE, owner)
+    products = products_by_sku(db, owner)
+    lots = read_partition(db, LOTS_TABLE, owner)
     expiring, expired = _expiry_lists(lots, products, reference)
 
     return BillingDashboard(

@@ -6,10 +6,10 @@
     in the shop's name. The owner is the shop the token names, never a
     parameter.
 '''
-from boto3.resources.base import ServiceResource
+from sqlalchemy.orm import Session
 from fastapi import APIRouter, Body, Depends, Path, Request
 
-from core.db_connection_dydb import GET_DB_DEPENDENCY
+from core.db_connection import GET_DB_TRANSACTION
 from core.logger_config import custom_logger as logger
 from core.security import get_current_user, require_roles
 from controllers.billing_manual import (
@@ -52,13 +52,13 @@ def manual_transcription(
 @router.get('/cafc', response_model = CafcsResponse)
 async def list_cafcs_endpoint(
     request: Request,
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(require_roles(*MANAGERS)),
     current_user: str = Depends(get_current_user)
 ) -> CafcsResponse:
     ''' Endpoint for the shop's CAFCs. '''
     return await list_cafcs_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner,
+        db = db, owner = owner,
         request = request, current_user = current_user
     )
 
@@ -67,7 +67,7 @@ async def list_cafcs_endpoint(
 async def register_cafc_endpoint(
     cafc: CafcIn,
     request: Request,
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(require_roles(*MANAGERS)),
     current_user: str = Depends(get_current_user)
 ) -> CafcOut:
@@ -75,7 +75,7 @@ async def register_cafc_endpoint(
     message = f'Shop {owner}: {current_user} registers CAFC {cafc.cafc}.'
     logger.info(message)
     return await register_cafc_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner, cafc = cafc,
+        db = db, owner = owner, cafc = cafc,
         request = request, current_user = current_user
     )
 
@@ -83,13 +83,13 @@ async def register_cafc_endpoint(
 @router.get('/manual-contingencies', response_model = ManualContingenciesResponse)
 async def list_manual_contingencies_endpoint(
     request: Request,
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(require_roles(*MANAGERS)),
     current_user: str = Depends(get_current_user)
 ) -> ManualContingenciesResponse:
     ''' Endpoint for the shop's manual contingencies. '''
     return await list_manual_contingencies_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner,
+        db = db, owner = owner,
         request = request, current_user = current_user
     )
 
@@ -99,7 +99,7 @@ async def list_manual_contingencies_endpoint(
 async def open_manual_contingency_endpoint(
     contingency: ManualContingencyIn,
     request: Request,
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(require_roles(*MANAGERS)),
     current_user: str = Depends(get_current_user)
 ) -> ManualContingencyOut:
@@ -107,7 +107,7 @@ async def open_manual_contingency_endpoint(
     message = f'Shop {owner}: {current_user} opens a manual contingency ({contingency.cafc}).'
     logger.info(message)
     return await open_manual_contingency_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner, contingency = contingency,
+        db = db, owner = owner, contingency = contingency,
         request = request, current_user = current_user
     )
 
@@ -117,7 +117,7 @@ async def open_manual_contingency_endpoint(
 async def transcribe_invoice_endpoint(
     request: Request,
     transcription: ManualTranscription = Depends(manual_transcription),
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(require_roles(*MANAGERS)),
     current_user: str = Depends(get_current_user)
 ) -> SaleNoteOut:
@@ -126,7 +126,7 @@ async def transcribe_invoice_endpoint(
                f'{transcription.invoice.number}.')
     logger.info(message)
     return await transcribe_invoice_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner, transcription = transcription,
+        db = db, owner = owner, transcription = transcription,
         request = request, current_user = current_user
     )
 
@@ -135,7 +135,7 @@ async def transcribe_invoice_endpoint(
 async def send_manual_contingency_endpoint(
     request: Request,
     contingency_id: str = Path(..., min_length = 1, max_length = 120),
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(require_roles(*MANAGERS)),
     current_user: str = Depends(get_current_user)
 ) -> RecoveryOut:
@@ -143,6 +143,6 @@ async def send_manual_contingency_endpoint(
     message = f'Shop {owner}: {current_user} sends manual contingency {contingency_id}.'
     logger.info(message)
     return await send_manual_contingency_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner, contingency_id = contingency_id,
+        db = db, owner = owner, contingency_id = contingency_id,
         request = request, current_user = current_user
     )

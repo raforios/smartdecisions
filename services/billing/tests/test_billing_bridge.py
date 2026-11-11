@@ -21,7 +21,7 @@ from tests.test_billing import ( # pylint: disable=unused-import
     CASHIER,
     LATER,
     OWNER,
-    _dynamodb,
+    _database,
     _receive,
     _register,
     _sell
@@ -39,32 +39,33 @@ AUTHORIZATION = 'Bearer cashier-token'
 
 
 def _switch(
-    resource,
+    db,
     wanted: bool
 ) -> None:
     '''
         Turns the shop's SmartDecisions switch on or off.
 
         Args:
-            resource: The DynamoDB resource.
+            db (Session): The database session.
             wanted (bool): Whether the shop sends.
     '''
-    current = billing.get_settings(resource, OWNER)
-    billing.save_settings(resource, OWNER, BillingSettings(**current.model_dump(
+    current = billing.get_settings(db, OWNER)
+    billing.save_settings(db, OWNER, BillingSettings(**current.model_dump(
         include = set(BillingSettings.model_fields)) | {'send_to_smartdecisions': wanted}))
 
 
 def _shared(
     action,
-    resource,
+    db,
     *arguments
 ) -> list:
     '''
-        Runs a share and returns what was queued.
+        Runs a share, commits the operation and returns what was queued:
+        nothing leaves before the commit.
 
         Args:
             action: share_sale or share_product.
-            resource: The DynamoDB resource.
+            db (Session): The database session.
             *arguments: What it shares.
 
         Returns:
@@ -74,29 +75,30 @@ def _shared(
     request = SimpleNamespace(headers = {'Authorization': AUTHORIZATION})
     with patch.object(billing_bridge, 'queue_request',
                       lambda _queue_url, *call: queued.append(call)):
-        action(resource, OWNER, *arguments, request)
+        action(db, OWNER, *arguments, request)
+        db.commit()
     return queued
 
 
-def _a_sale(resource):
+def _a_sale(db):
     '''
         One sale of two units paid by card.
 
         Args:
-            resource: The DynamoDB resource.
+            db (Session): The database session.
 
         Returns:
             SaleNoteOut: The sale.
     '''
-    _register(resource)
-    _receive(resource, [PurchaseLineIn(sku = 'PARA500', quantity = 10, unit_cost = 3.0,
+    _register(db)
+    _receive(db, [PurchaseLineIn(sku = 'PARA500', quantity = 10, unit_cost = 3.0,
                                        sale_price = 6.0, expiry_date = LATER)])
-    return _sell(resource, [SaleLineIn(sku = 'PARA500', quantity = 2)])
+    return _sell(db, [SaleLineIn(sku = 'PARA500', quantity = 2)])
 
 
-def test_a_sale_becomes_smartdecisions_sales_lines(dynamodb):
+def test_a_sale_becomes_smartdecisions_sales_lines(db):
     '''One line per product, with price and cost per unit and the card as one.'''
-    sale = _a_sale(dynamodb).model_copy(update = {'payment_method': PaymentMethod.DEBIT_CARD})
+    sale = _a_sale(db).model_copy(update = {'payment_method': PaymentMethod.DEBIT_CARD})
     rows = billing_bridge.sale_rows(sale)
     assert rows == [{
         'date': sale.created_at[:10], 'order_id': sale.number, 'pos_id': None, 'pos_name': None,
@@ -107,39 +109,53 @@ def test_a_sale_becomes_smartdecisions_sales_lines(dynamodb):
     }]
 
 
-def test_a_buyer_with_a_nit_is_the_client_code(dynamodb):
+def test_a_buyer_with_a_nit_is_the_client_code(db):
     '''The NIT BILLING invoices with names the client in SmartDecisions too.'''
-    sale = _a_sale(dynamodb).model_copy(update = {
+    sale = _a_sale(db).model_copy(update = {
         'buyer': Buyer(name = 'Clínica Sur', document = '1020304050')})
     row = billing_bridge.sale_rows(sale)[0]
     assert (row['pos_id'], row['pos_name']) == ('1020304050', 'Clínica Sur')
 
 
-def test_a_product_becomes_a_master_record(dynamodb):
+def test_a_product_becomes_a_master_record(db):
     '''The laboratory is the manufacturer; the unit travels as its code.'''
-    product = _register(dynamodb)
+    product = _register(db)
     record = billing_bridge.product_record(product)
     assert record['sku'] == 'PARA500' and record['manufacturer'] == product.laboratory
     assert record['unit'] == ProductUnit.UNIT.value
 
 
-def test_nothing_leaves_with_the_switch_off(dynamodb):
+def test_nothing_leaves_with_the_switch_off(db):
     '''Off by default: the sale stays in SmartBilling.'''
-    assert not _shared(billing_bridge.share_sale, dynamodb, _a_sale(dynamodb))
+    assert not _shared(billing_bridge.share_sale, db, _a_sale(db))
 
 
-def test_with_the_switch_on_sale_and_product_are_queued_with_the_token(dynamodb):
+def test_with_the_switch_on_sale_and_product_are_queued_with_the_token(db):
     '''The sale goes to the live sales, the product to the master, both as the cashier.'''
-    sale = _a_sale(dynamodb)
-    _switch(dynamodb, True)
-    assert _shared(billing_bridge.share_sale, dynamodb, sale) == [(OWNER, {
+    sale = _a_sale(db)
+    _switch(db, True)
+    assert _shared(billing_bridge.share_sale, db, sale) == [(OWNER, {
         'method': 'POST', 'path': billing_bridge.LIVE_SALES_PATH,
         'body': {'rows': billing_bridge.sale_rows(sale)},
         'authorization': AUTHORIZATION})]
-    product = billing.get_product(dynamodb, OWNER, 'PARA500')
-    queued = _shared(billing_bridge.share_product, dynamodb, product)
+    product = billing.get_product(db, OWNER, 'PARA500')
+    queued = _shared(billing_bridge.share_product, db, product)
     assert queued[0][1]['path'] == billing_bridge.PRODUCTS_PATH
     assert queued[0][1]['body'] == {'products': [billing_bridge.product_record(product)]}
+
+
+def test_nothing_leaves_before_the_commit_and_a_rollback_drops_it(db):
+    '''SmartDecisions never hears of a sale the operation did not save.'''
+    sale = _a_sale(db)
+    _switch(db, True)
+    queued: list = []
+    request = SimpleNamespace(headers = {'Authorization': AUTHORIZATION})
+    with patch.object(billing_bridge, 'queue_request', lambda *call: queued.append(call)):
+        billing_bridge.share_sale(db, OWNER, sale, request)
+        assert not queued
+        db.rollback()
+        db.commit()
+    assert not queued
 
 
 def test_a_queue_failure_is_logged_and_never_raises(monkeypatch):
@@ -158,58 +174,58 @@ def test_a_queue_failure_is_logged_and_never_raises(monkeypatch):
         'path': billing_bridge.PRODUCTS_PATH, 'body': {}, 'authorization': AUTHORIZATION})
 
 
-def test_a_cancellation_undoes_the_sale_and_leaves_nothing_of_it(dynamodb):
+def test_a_cancellation_undoes_the_sale_and_leaves_nothing_of_it(db):
     '''Cancelled, the record stands and the sale has no lines; valid again, it is reverted.'''
-    sale = _a_sale(dynamodb)
-    billing_sales.cancel_sale(dynamodb, OWNER, sale.sale_id, CASHIER)
-    stored = billing_sales.read_sale(dynamodb, OWNER, sale.sale_id)
-    record = billing_bridge.cancellation_record(dynamodb, OWNER, stored)
+    sale = _a_sale(db)
+    billing_sales.cancel_sale(db, OWNER, sale.sale_id, CASHIER)
+    stored = billing_sales.read_sale(db, OWNER, sale.sale_id)
+    record = billing_bridge.cancellation_record(db, OWNER, stored)
     assert (record['kind'], record['state'], record['order_id']) == ('CANCELLATION', 'ACTIVE',
                                                                      sale.number)
     assert record['lines'] == [{'product_id': 'PARA500', 'product_name': sale.lines[0].description,
                                 'quantity': 2, 'amount': 12.0}]
     assert record['rows'] == [] and record['reason'] is None
 
-    valid_again = billing_bridge.cancellation_record(dynamodb, OWNER,
+    valid_again = billing_bridge.cancellation_record(db, OWNER,
                                                      {**stored, 'status': 'ISSUED'})
     assert valid_again['state'] == 'REVERTED'
     assert [row['quantity'] for row in valid_again['rows']] == [2]
 
 
 def test_a_return_leaves_what_the_buyer_kept( # pylint: disable=unused-argument
-    dynamodb,
+    db,
     sale,
     adjustments,
     cancellations
 ):
     '''One of two units back: one undone, one kept; the note cancelled, both kept again.'''
-    note = _return(dynamodb, sale.sale_id)
-    stored = billing_sales.read_sale(dynamodb, OWNER, sale.sale_id)
+    note = _return(db, sale.sale_id)
+    stored = billing_sales.read_sale(db, OWNER, sale.sale_id)
     record = billing_bridge.return_record(stored, stored['credit_notes'][0])
     assert (record['kind'], record['state'], record['reversal_id']) == (
         'RETURN', 'ACTIVE', f'NC-{note.number}')
     assert [line['quantity'] for line in record['lines']] == [1]
     assert [row['quantity'] for row in record['rows']] == [1]
 
-    _cancel(dynamodb, note)
-    stored = billing_sales.read_sale(dynamodb, OWNER, sale.sale_id)
+    _cancel(db, note)
+    stored = billing_sales.read_sale(db, OWNER, sale.sale_id)
     record = billing_bridge.return_record(stored, stored['credit_notes'][0])
     assert record['state'] == 'REVERTED'
     assert [row['quantity'] for row in record['rows']] == [2]
 
 
 def test_cancellations_and_returns_are_queued_with_the_switch_on( # pylint: disable=unused-argument
-    dynamodb,
+    db,
     sale,
     adjustments
 ):
     '''Both go to the reversals path, built from what BILLING stored.'''
-    _switch(dynamodb, True)
-    note = _return(dynamodb, sale.sale_id)
-    queued = _shared(billing_bridge.share_return, dynamodb, note)
+    _switch(db, True)
+    note = _return(db, sale.sale_id)
+    queued = _shared(billing_bridge.share_return, db, note)
     assert queued[0][1]['path'] == billing_bridge.REVERSALS_PATH
     assert queued[0][1]['body']['kind'] == 'RETURN'
-    queued = _shared(billing_bridge.share_cancellation, dynamodb, sale.sale_id)
+    queued = _shared(billing_bridge.share_cancellation, db, sale.sale_id)
     assert queued[0][1]['body']['kind'] == 'CANCELLATION'
 
 
@@ -234,13 +250,13 @@ def test_a_company_name_with_spaces_gets_a_valid_line_of_its_own(monkeypatch):
     assert group == billing_bridge.queue_group('The Pharma') != billing_bridge.queue_group('Otra')
 
 
-def test_an_edited_product_goes_as_a_load_and_then_a_correction(dynamodb):
+def test_an_edited_product_goes_as_a_load_and_then_a_correction(db):
     '''The load creates it if the master lacks it; the PATCH changes what the shop changed.'''
-    _switch(dynamodb, True)
-    product = _register(dynamodb).model_copy(update = {'category': 'Analgésicos'})
+    _switch(db, True)
+    product = _register(db).model_copy(update = {'category': 'Analgésicos'})
     queued = [request for _owner, request in _shared(
-        lambda resource, owner, item, req: billing_bridge.share_product(
-            resource, owner, item, req, edited = True), dynamodb, product)]
+        lambda db, owner, item, req: billing_bridge.share_product(
+            db, owner, item, req, edited = True), db, product)]
     assert [(sent['method'], sent['path']) for sent in queued] == [
         ('POST', billing_bridge.PRODUCTS_PATH),
         ('PATCH', f'{billing_bridge.PRODUCTS_PATH}/PARA500')]

@@ -6,7 +6,7 @@
     `@audit_event`, so who opened, took cash out, cancelled or closed a till is
     on record.
 '''
-from boto3.resources.base import ServiceResource
+from sqlalchemy.orm import Session
 from fastapi import Request
 
 from core.utils import audit_event, handle_service_errors
@@ -30,7 +30,7 @@ SERVICE = 'BILLING'
 @handle_service_errors(SERVICE)
 @audit_event(SERVICE, 'CashSession', 'OPEN')
 async def open_till_controller(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     opening: CashOpenIn,
     request: Request, # pylint: disable=unused-argument
@@ -39,12 +39,12 @@ async def open_till_controller(
     '''
         Opens the caller's till with the cash counted in the drawer.
     '''
-    return billing_cash.open_session(dynamodb_resource, owner, current_user, opening)
+    return billing_cash.open_session(db, owner, current_user, opening)
 
 
 @handle_service_errors(SERVICE)
 async def current_till_controller(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     request: Request, # pylint: disable=unused-argument
     current_user: str
@@ -52,12 +52,12 @@ async def current_till_controller(
     '''
         The caller's open till and its count.
     '''
-    return billing_cash.current_session(dynamodb_resource, owner, current_user)
+    return billing_cash.current_session(db, owner, current_user)
 
 
 @handle_service_errors(SERVICE)
 async def list_tills_controller(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     query: TillQuery,
     request: Request, # pylint: disable=unused-argument
@@ -67,7 +67,7 @@ async def list_tills_controller(
         The tills of the shop: every user's for a manager, their own otherwise.
     '''
     return billing_cash.list_sessions(
-        dynamodb_resource, owner, Viewer(current_user, query.is_manager),
+        db, owner, Viewer(current_user, query.is_manager),
         TillFilter(
             user_email = query.user_email,
             date_from = query.date_from.isoformat() if query.date_from else None,
@@ -78,7 +78,7 @@ async def list_tills_controller(
 
 @handle_service_errors(SERVICE)
 async def get_till_controller(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     ref: TillRef,
     request: Request, # pylint: disable=unused-argument
@@ -87,14 +87,14 @@ async def get_till_controller(
     '''
         One till and its count, for its user or a manager.
     '''
-    return billing_cash.get_session(dynamodb_resource, owner,
+    return billing_cash.get_session(db, owner,
                                     Viewer(current_user, ref.is_manager), ref.session_id)
 
 
 @handle_service_errors(SERVICE)
 @audit_event(SERVICE, 'CashSession', 'EXPENSE')
 async def add_expense_controller(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     target: TillExpense,
     request: Request, # pylint: disable=unused-argument
@@ -103,14 +103,14 @@ async def add_expense_controller(
     '''
         Records cash leaving the caller's open till.
     '''
-    return billing_cash.add_expense(dynamodb_resource, owner, current_user,
+    return billing_cash.add_expense(db, owner, current_user,
                                     target.session_id, target.expense)
 
 
 @handle_service_errors(SERVICE)
 @audit_event(SERVICE, 'CashSession', 'CANCEL_EXPENSE')
 async def cancel_expense_controller(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     target: TillExpenseRef,
     request: Request, # pylint: disable=unused-argument
@@ -119,14 +119,14 @@ async def cancel_expense_controller(
     '''
         Cancels an expense of the caller's open till.
     '''
-    return billing_cash.cancel_expense(dynamodb_resource, owner, current_user,
+    return billing_cash.cancel_expense(db, owner, current_user,
                                        target.session_id, target.movement_id)
 
 
 @handle_service_errors(SERVICE)
 @audit_event(SERVICE, 'CashSession', 'CLOSE')
 async def close_till_controller(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     target: TillClose,
     request: Request, # pylint: disable=unused-argument
@@ -135,14 +135,14 @@ async def close_till_controller(
     '''
         Closes a till against the cash counted.
     '''
-    return billing_cash.close_session(dynamodb_resource, owner,
+    return billing_cash.close_session(db, owner,
                                       Viewer(current_user, target.is_manager),
                                       target.session_id, target.closing)
 
 
 @handle_service_errors(SERVICE)
 async def till_alerts_controller(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     is_manager: bool,
     request: Request, # pylint: disable=unused-argument
@@ -151,5 +151,5 @@ async def till_alerts_controller(
     '''
         The tills to close now.
     '''
-    return billing_cash.cash_alerts(dynamodb_resource, owner,
+    return billing_cash.cash_alerts(db, owner,
                                     Viewer(current_user, is_manager))

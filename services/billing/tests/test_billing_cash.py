@@ -38,7 +38,7 @@ from tests.test_billing import ( # pylint: disable=unused-import
     LATER,
     OTHER_OWNER,
     OWNER,
-    _dynamodb,
+    _database,
     _receive,
     _register
 )
@@ -54,7 +54,7 @@ def _stock(resource):
         One SKU with a hundred units at Bs 10 each.
 
         Args:
-            resource: The DynamoDB resource.
+            db (Session): The database session.
     '''
     _register(resource)
     _receive(resource, [PurchaseLineIn(sku = 'PARA500', quantity = 100, unit_cost = 6,
@@ -71,7 +71,7 @@ def _sell_as(
         Sells units of the stocked SKU as the given user.
 
         Args:
-            resource: The DynamoDB resource.
+            db (Session): The database session.
             user (str): Who sells.
             quantity (float): Units, Bs 10 each.
             method (PaymentMethod): How it was paid.
@@ -94,7 +94,7 @@ def _open(
         Opens a till for a user.
 
         Args:
-            resource: The DynamoDB resource.
+            db (Session): The database session.
             user (str): Who opens it.
             cash (float): Counted opening cash.
 
@@ -114,7 +114,7 @@ def _expense(
         Registers a supplier payment out of a till.
 
         Args:
-            resource: The DynamoDB resource.
+            db (Session): The database session.
             session_id (str): The till.
             amount (float): Cash that leaves.
             user (str): Who pays it.
@@ -141,63 +141,63 @@ def _tomorrow(monkeypatch):
 
 # --- opening ---------------------------------------------------------------
 
-def test_opening_records_the_counted_cash_and_the_time(dynamodb):
+def test_opening_records_the_counted_cash_and_the_time(db):
     '''Case 1.'''
-    till = _open(dynamodb)
+    till = _open(db)
     assert till.status is CashSessionStatus.OPEN
     assert till.opening_cash == 200.0
     assert till.expected_cash == 200.0
     assert till.opened_at and not till.expired
 
 
-def test_a_second_open_till_is_refused(dynamodb):
+def test_a_second_open_till_is_refused(db):
     '''Case 2.'''
-    _open(dynamodb)
+    _open(db)
     with pytest.raises(RegisterAlreadyExistsError) as error:
-        _open(dynamodb)
+        _open(db)
     assert error.value.detail == BillingError.CASH_SESSION_ALREADY_OPEN.value
 
 
-def test_a_closed_till_lets_the_user_open_another_the_same_day(dynamodb):
+def test_a_closed_till_lets_the_user_open_another_the_same_day(db):
     '''Case 3.'''
-    first = _open(dynamodb)
-    billing_cash.close_session(dynamodb, OWNER, Viewer(SELLER, False), first.session_id,
+    first = _open(db)
+    billing_cash.close_session(db, OWNER, Viewer(SELLER, False), first.session_id,
                                CashCloseIn(counted_cash = 200))
-    second = _open(dynamodb, cash = 50)
+    second = _open(db, cash = 50)
     assert second.session_id != first.session_id
     assert second.business_day == first.business_day
 
 
 # --- sales -----------------------------------------------------------------
 
-def test_no_sale_without_an_open_till_and_stock_untouched(dynamodb):
+def test_no_sale_without_an_open_till_and_stock_untouched(db):
     '''Case 4.'''
-    _stock(dynamodb)
+    _stock(db)
     with pytest.raises(InvalidInputError) as error:
-        _sell_as(dynamodb, SELLER, 3)
+        _sell_as(db, SELLER, 3)
     assert error.value.detail == BillingError.CASH_SESSION_REQUIRED.value
-    assert billing.get_product(dynamodb, OWNER, 'PARA500').available_quantity == 100
-    assert not billing_sales.list_sales(dynamodb, OWNER).items
+    assert billing.get_product(db, OWNER, 'PARA500').available_quantity == 100
+    assert not billing_sales.list_sales(db, OWNER).items
 
 
-def test_a_sale_belongs_to_the_open_till(dynamodb):
+def test_a_sale_belongs_to_the_open_till(db):
     '''Case 5.'''
-    _stock(dynamodb)
-    till = _open(dynamodb)
-    note = _sell_as(dynamodb, SELLER, 2)
+    _stock(db)
+    till = _open(db)
+    note = _sell_as(db, SELLER, 2)
     assert note.cash_session_id == till.session_id
 
 
-def test_the_summary_splits_every_payment_method(dynamodb):
+def test_the_summary_splits_every_payment_method(db):
     '''Case 6: 100 cash, 50 mobile wallet, 30 debit, 20 credit.'''
-    _stock(dynamodb)
-    till = _open(dynamodb)
+    _stock(db)
+    till = _open(db)
     for quantity, method in ((10, PaymentMethod.CASH), (5, PaymentMethod.MOBILE_WALLET),
                              (3, PaymentMethod.DEBIT_CARD),
                              (2, PaymentMethod.CREDIT_CARD)):
-        _sell_as(dynamodb, SELLER, quantity, method)
+        _sell_as(db, SELLER, quantity, method)
 
-    summary = billing_cash.get_session(dynamodb, OWNER, Viewer(SELLER, False),
+    summary = billing_cash.get_session(db, OWNER, Viewer(SELLER, False),
                                        till.session_id)
     income = {row.payment_method: row.total for row in summary.income}
 
@@ -209,28 +209,28 @@ def test_the_summary_splits_every_payment_method(dynamodb):
 
 # --- expenses --------------------------------------------------------------
 
-def test_a_supplier_payment_lowers_the_expected_cash(dynamodb):
+def test_a_supplier_payment_lowers_the_expected_cash(db):
     '''Case 7.'''
-    till = _open(dynamodb)
-    after = _expense(dynamodb, till.session_id, 80)
+    till = _open(db)
+    after = _expense(db, till.session_id, 80)
     assert after.expected_cash == 120
     assert after.expenses_total == 80
     assert after.movements[0].expense_type is ExpenseType.SUPPLIER_PAYMENT
 
 
-def test_an_expense_cannot_exceed_the_cash_in_the_till(dynamodb):
+def test_an_expense_cannot_exceed_the_cash_in_the_till(db):
     '''Case 8.'''
-    till = _open(dynamodb)
+    till = _open(db)
     with pytest.raises(InvalidInputError) as error:
-        _expense(dynamodb, till.session_id, 200.01)
+        _expense(db, till.session_id, 200.01)
     assert error.value.detail == BillingError.EXPENSE_EXCEEDS_CASH.value
 
 
-def test_a_cancelled_expense_stops_counting_and_keeps_who(dynamodb):
+def test_a_cancelled_expense_stops_counting_and_keeps_who(db):
     '''Case 9.'''
-    till = _open(dynamodb)
-    movement = _expense(dynamodb, till.session_id, 80).movements[0]
-    after = billing_cash.cancel_expense(dynamodb, OWNER, SELLER, till.session_id,
+    till = _open(db)
+    movement = _expense(db, till.session_id, 80).movements[0]
+    after = billing_cash.cancel_expense(db, OWNER, SELLER, till.session_id,
                                         movement.movement_id)
     cancelled = after.movements[0]
     assert cancelled.status is MovementStatus.CANCELLED
@@ -239,13 +239,13 @@ def test_a_cancelled_expense_stops_counting_and_keeps_who(dynamodb):
     assert after.expenses_total == 0
 
 
-def test_a_cancelled_cash_sale_stops_counting(dynamodb):
+def test_a_cancelled_cash_sale_stops_counting(db):
     '''Case 10.'''
-    _stock(dynamodb)
-    till = _open(dynamodb)
-    note = _sell_as(dynamodb, SELLER, 5)
-    billing_sales.cancel_sale(dynamodb, OWNER, note.sale_id, SELLER)
-    summary = billing_cash.get_session(dynamodb, OWNER, Viewer(SELLER, False),
+    _stock(db)
+    till = _open(db)
+    note = _sell_as(db, SELLER, 5)
+    billing_sales.cancel_sale(db, OWNER, note.sale_id, SELLER)
+    summary = billing_cash.get_session(db, OWNER, Viewer(SELLER, False),
                                        till.session_id)
     assert summary.expected_cash == 200
     assert summary.income_total == 0
@@ -253,15 +253,15 @@ def test_a_cancelled_cash_sale_stops_counting(dynamodb):
 
 # --- closing ---------------------------------------------------------------
 
-def test_closing_stores_counted_expected_difference_and_note(dynamodb):
+def test_closing_stores_counted_expected_difference_and_note(db):
     '''Case 11: 200 + 100 - 80 = 220 expected, 215 counted.'''
-    _stock(dynamodb)
-    till = _open(dynamodb)
-    _sell_as(dynamodb, SELLER, 10)
-    _expense(dynamodb, till.session_id, 80)
+    _stock(db)
+    till = _open(db)
+    _sell_as(db, SELLER, 10)
+    _expense(db, till.session_id, 80)
 
     closed = billing_cash.close_session(
-        dynamodb, OWNER, Viewer(SELLER, False), till.session_id,
+        db, OWNER, Viewer(SELLER, False), till.session_id,
         CashCloseIn(counted_cash = 215, note = 'Faltan Bs 5,00. Cambio mal dado.')
     )
     assert closed.status is CashSessionStatus.CLOSED
@@ -271,64 +271,64 @@ def test_closing_stores_counted_expected_difference_and_note(dynamodb):
     assert closed.closed_by == SELLER and closed.closed_at
 
 
-def test_a_closed_till_takes_no_more_movements(dynamodb):
+def test_a_closed_till_takes_no_more_movements(db):
     '''Case 12, and no sale either.'''
-    _stock(dynamodb)
-    till = _open(dynamodb)
-    billing_cash.close_session(dynamodb, OWNER, Viewer(SELLER, False), till.session_id,
+    _stock(db)
+    till = _open(db)
+    billing_cash.close_session(db, OWNER, Viewer(SELLER, False), till.session_id,
                                CashCloseIn(counted_cash = 200))
     with pytest.raises(InvalidInputError) as error:
-        _expense(dynamodb, till.session_id, 10)
+        _expense(db, till.session_id, 10)
     assert error.value.detail == BillingError.CASH_SESSION_CLOSED.value
     with pytest.raises(InvalidInputError):
-        _sell_as(dynamodb, SELLER, 1)
+        _sell_as(db, SELLER, 1)
 
 
 # --- who sees what ---------------------------------------------------------
 
-def test_a_seller_cannot_see_another_sellers_till(dynamodb):
+def test_a_seller_cannot_see_another_sellers_till(db):
     '''Case 13.'''
-    till = _open(dynamodb)
+    till = _open(db)
     with pytest.raises(RegisterNotFoundError) as error:
-        billing_cash.get_session(dynamodb, OWNER, Viewer(OTHER_SELLER, False),
+        billing_cash.get_session(db, OWNER, Viewer(OTHER_SELLER, False),
                                  till.session_id)
     assert error.value.detail == BillingError.CASH_SESSION_NOT_FOUND.value
 
 
-def test_a_manager_lists_every_till_of_the_shop(dynamodb):
+def test_a_manager_lists_every_till_of_the_shop(db):
     '''Case 14: the fixture's till, plus two.'''
-    _open(dynamodb)
-    _open(dynamodb, OTHER_SELLER)
+    _open(db)
+    _open(db, OTHER_SELLER)
     users = {till.user_email for till in billing_cash.list_sessions(
-        dynamodb, OWNER, Viewer(MANAGER, True)).items}
+        db, OWNER, Viewer(MANAGER, True)).items}
     assert users == {CASHIER, SELLER, OTHER_SELLER}
 
-    own = billing_cash.list_sessions(dynamodb, OWNER, Viewer(SELLER, False)).items
+    own = billing_cash.list_sessions(db, OWNER, Viewer(SELLER, False)).items
     assert {till.user_email for till in own} == {SELLER}
 
 
-def test_another_shop_sees_no_till(dynamodb):
+def test_another_shop_sees_no_till(db):
     '''Case 15.'''
-    till = _open(dynamodb)
+    till = _open(db)
     with pytest.raises(RegisterNotFoundError):
-        billing_cash.get_session(dynamodb, OTHER_OWNER, Viewer(MANAGER, True),
+        billing_cash.get_session(db, OTHER_OWNER, Viewer(MANAGER, True),
                                  till.session_id)
 
 
-def test_a_manager_closing_a_foreign_till_must_explain(dynamodb):
+def test_a_manager_closing_a_foreign_till_must_explain(db):
     '''Case 17.'''
-    till = _open(dynamodb)
+    till = _open(db)
     with pytest.raises(InvalidInputError) as error:
-        billing_cash.close_session(dynamodb, OWNER, Viewer(MANAGER, True), till.session_id,
+        billing_cash.close_session(db, OWNER, Viewer(MANAGER, True), till.session_id,
                                    CashCloseIn(counted_cash = 200))
     assert error.value.detail == BillingError.CLOSING_NOTE_REQUIRED.value
 
 
-def test_a_manager_closing_records_who_closed(dynamodb):
+def test_a_manager_closing_records_who_closed(db):
     '''Case 18.'''
-    till = _open(dynamodb)
+    till = _open(db)
     closed = billing_cash.close_session(
-        dynamodb, OWNER, Viewer(MANAGER, True), till.session_id,
+        db, OWNER, Viewer(MANAGER, True), till.session_id,
         CashCloseIn(counted_cash = 200, note = 'El cajero se retiró sin cerrar.')
     )
     assert closed.closed_by == MANAGER
@@ -338,65 +338,65 @@ def test_a_manager_closing_records_who_closed(dynamodb):
 # --- one till per day --------------------------------------------------------
 
 def test_yesterdays_till_takes_no_sales_today(
-    dynamodb,
+    db,
     monkeypatch
 ):
     '''Case 19.'''
-    _stock(dynamodb)
-    _open(dynamodb)
+    _stock(db)
+    _open(db)
     _tomorrow(monkeypatch)
     with pytest.raises(InvalidInputError) as error:
-        _sell_as(dynamodb, SELLER, 1)
+        _sell_as(db, SELLER, 1)
     assert error.value.detail == BillingError.CASH_SESSION_EXPIRED.value
 
 
 def test_yesterdays_open_till_blocks_opening_today(
-    dynamodb,
+    db,
     monkeypatch
 ):
     '''Case 20, and closing it lets the day start.'''
-    till = _open(dynamodb)
+    till = _open(db)
     _tomorrow(monkeypatch)
     with pytest.raises(InvalidInputError) as error:
-        _open(dynamodb)
+        _open(db)
     assert error.value.detail == BillingError.CASH_SESSION_EXPIRED.value
 
-    billing_cash.close_session(dynamodb, OWNER, Viewer(SELLER, False), till.session_id,
+    billing_cash.close_session(db, OWNER, Viewer(SELLER, False), till.session_id,
                                CashCloseIn(counted_cash = 200))
-    assert _open(dynamodb).status is CashSessionStatus.OPEN
+    assert _open(db).status is CashSessionStatus.OPEN
 
 
 def test_the_alert_lists_open_tills_after_the_hour(
-    dynamodb,
+    db,
     monkeypatch
 ):
     '''Case 21: from the shop's alert time on, and not before.'''
-    settings = billing.get_settings(dynamodb, OWNER)
-    billing.save_settings(dynamodb, OWNER, BillingSettings(**{
+    settings = billing.get_settings(db, OWNER)
+    billing.save_settings(db, OWNER, BillingSettings(**{
         **settings.model_dump(exclude = {'next_sale_number', 'next_purchase_number'}),
         'cash_alert_time': time_type(20, 0)
     }))
-    _open(dynamodb)
+    _open(db)
     today = datetime.now(ZONE)
 
     monkeypatch.setattr(billing_cash, 'now', lambda: today.replace(hour = 20, minute = 30))
-    for_manager = billing_cash.cash_alerts(dynamodb, OWNER, Viewer(MANAGER, True))
-    for_seller = billing_cash.cash_alerts(dynamodb, OWNER, Viewer(SELLER, False))
+    for_manager = billing_cash.cash_alerts(db, OWNER, Viewer(MANAGER, True))
+    for_seller = billing_cash.cash_alerts(db, OWNER, Viewer(SELLER, False))
     assert {alert.user_email for alert in for_manager.items} == {CASHIER, SELLER}
     assert {alert.user_email for alert in for_seller.items} == {SELLER}
 
     monkeypatch.setattr(billing_cash, 'now', lambda: today.replace(hour = 19, minute = 59))
-    assert not billing_cash.cash_alerts(dynamodb, OWNER, Viewer(MANAGER, True)).items
+    assert not billing_cash.cash_alerts(db, OWNER, Viewer(MANAGER, True)).items
 
 
-def test_the_daily_report_splits_methods(dynamodb):
+def test_the_daily_report_splits_methods(db):
     '''Case 22: two cash, one transfer, one debit and one credit card.'''
-    _stock(dynamodb)
+    _stock(db)
     for method in (PaymentMethod.CASH, PaymentMethod.CASH, PaymentMethod.BANK_TRANSFER,
                    PaymentMethod.DEBIT_CARD, PaymentMethod.CREDIT_CARD):
-        _sell_as(dynamodb, CASHIER, 1, method)
+        _sell_as(db, CASHIER, 1, method)
 
-    report = billing_reports.dashboard(dynamodb, OWNER)
+    report = billing_reports.dashboard(db, OWNER)
     counts = {row.payment_method: row.count for row in report.sales_by_method}
     assert counts == {PaymentMethod.CASH: 2, PaymentMethod.BANK_TRANSFER: 1,
                       PaymentMethod.DEBIT_CARD: 1, PaymentMethod.CREDIT_CARD: 1}

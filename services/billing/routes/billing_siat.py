@@ -5,10 +5,10 @@
     whoever runs it synchronises the catalogues again. The owner is the shop
     the token names, never a parameter.
 '''
-from boto3.resources.base import ServiceResource
+from sqlalchemy.orm import Session
 from fastapi import APIRouter, Depends, Request
 
-from core.db_connection_dydb import GET_DB_DEPENDENCY
+from core.db_connection import GET_DB_TRANSACTION
 from core.logger_config import custom_logger as logger
 from core.security import get_current_owner, get_current_user, require_roles
 from controllers.billing_siat import (
@@ -38,13 +38,13 @@ MANAGERS = ('ADMIN', 'MANAGER')
 @router.get('/codes', response_model = SiatCodesOut)
 async def current_codes_endpoint(
     request: Request,
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> SiatCodesOut:
     ''' Endpoint for the CUIS and CUFD in force. '''
     return await current_codes_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner,
+        db = db, owner = owner,
         request = request, current_user = current_user
     )
 
@@ -52,7 +52,7 @@ async def current_codes_endpoint(
 @router.post('/catalogs/sync', response_model = CatalogsSyncResponse)
 async def sync_catalogs_endpoint(
     request: Request,
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(require_roles(*MANAGERS)),
     current_user: str = Depends(get_current_user)
 ) -> CatalogsSyncResponse:
@@ -60,7 +60,7 @@ async def sync_catalogs_endpoint(
     message = f'Shop {owner} synchronises the SIAT catalogues.'
     logger.info(message)
     return await sync_catalogs_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner,
+        db = db, owner = owner,
         request = request, current_user = current_user
     )
 
@@ -69,13 +69,13 @@ async def sync_catalogs_endpoint(
 async def get_catalog_endpoint(
     catalog: SiatCatalog,
     request: Request,
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> CatalogOut:
     ''' Endpoint for one stored catalogue. '''
     return await get_catalog_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner, catalog = catalog,
+        db = db, owner = owner, catalog = catalog,
         request = request, current_user = current_user
     )
 
@@ -83,13 +83,13 @@ async def get_catalog_endpoint(
 @router.get('/contingency', response_model = ContingencyStatus)
 async def contingency_status_endpoint(
     request: Request,
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> ContingencyStatus:
     ''' Endpoint for whether the point of sale is issuing offline. '''
     return await contingency_status_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner,
+        db = db, owner = owner,
         request = request, current_user = current_user
     )
 
@@ -98,7 +98,7 @@ async def contingency_status_endpoint(
 async def start_contingency_endpoint(
     contingency: ContingencyIn,
     request: Request,
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(require_roles(*MANAGERS)),
     current_user: str = Depends(get_current_user)
 ) -> ContingencyStatus:
@@ -106,7 +106,7 @@ async def start_contingency_endpoint(
     message = f'Shop {owner}: {current_user} enters contingency {contingency.event.name}.'
     logger.info(message)
     return await start_contingency_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner, contingency = contingency,
+        db = db, owner = owner, contingency = contingency,
         request = request, current_user = current_user
     )
 
@@ -114,7 +114,7 @@ async def start_contingency_endpoint(
 @router.post('/contingency/recover', response_model = RecoveryOut)
 async def recover_endpoint(
     request: Request,
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(require_roles(*MANAGERS)),
     current_user: str = Depends(get_current_user)
 ) -> RecoveryOut:
@@ -122,6 +122,6 @@ async def recover_endpoint(
     message = f'Shop {owner}: {current_user} asks to leave contingency.'
     logger.info(message)
     return await recover_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner,
+        db = db, owner = owner,
         request = request, current_user = current_user
     )

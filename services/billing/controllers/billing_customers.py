@@ -6,7 +6,7 @@
     `@handle_service_errors`, and the one that corrects a customer carries
     `@audit_event`.
 '''
-from boto3.resources.base import ServiceResource
+from sqlalchemy.orm import Session
 from fastapi import Request
 
 from core.utils import audit_event, handle_service_errors
@@ -18,7 +18,7 @@ SERVICE = 'BILLING'
 
 @handle_service_errors(SERVICE)
 async def list_customers_controller(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     request: Request, # pylint: disable=unused-argument
     current_user: str # pylint: disable=unused-argument
@@ -26,12 +26,12 @@ async def list_customers_controller(
     '''
         Every customer of the shop.
     '''
-    return billing_customers.list_customers(dynamodb_resource, owner)
+    return billing_customers.list_customers(db, owner)
 
 
 @handle_service_errors(SERVICE)
 async def get_customer_controller(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     document: str,
     request: Request, # pylint: disable=unused-argument
@@ -40,13 +40,13 @@ async def get_customer_controller(
     '''
         One customer, by NIT or CI.
     '''
-    return billing_customers.get_customer(dynamodb_resource, owner, document)
+    return billing_customers.get_customer(db, owner, document)
 
 
 @handle_service_errors(SERVICE)
 @audit_event(SERVICE, 'Customer', 'UPDATE', id_field = 'document')
 async def update_customer_controller(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     edit: CustomerEdit,
     request: Request, # pylint: disable=unused-argument
@@ -55,4 +55,4 @@ async def update_customer_controller(
     '''
         Corrects a customer.
     '''
-    return billing_customers.update_customer(dynamodb_resource, owner, edit, current_user)
+    return billing_customers.update_customer(db, owner, edit, current_user)

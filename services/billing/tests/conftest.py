@@ -13,6 +13,8 @@ _DOCUMENT_READER = (Path(__file__).resolve().parents[3] / 'tools' / 'seeds'
 _SPEC = importlib.util.spec_from_file_location('parameters_document', _DOCUMENT_READER)
 _DOCUMENT = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(_DOCUMENT)
+# The same reader, for the tests that compare the seed file with the document.
+PARAMETERS_DOCUMENT = _DOCUMENT
 
 # The business values live in the service's parameters table. The tests load
 # the same rows in memory, from docs/parametros.md, before any module reads

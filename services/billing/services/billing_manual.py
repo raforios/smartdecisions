@@ -26,8 +26,7 @@
 from datetime import datetime
 from typing import Any
 
-from boto3.dynamodb.conditions import Key
-from boto3.resources.base import ServiceResource
+from sqlalchemy.orm import Session
 
 from core.exceptions import (
     InvalidInputError,
@@ -36,7 +35,7 @@ from core.exceptions import (
 )
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt
-from models.billing import OWNER_KEY, SALES_TABLE, SALE_SORT_KEY, SETTINGS_TABLE, SETTING_SORT_KEY
+from models.billing import OWNER_KEY, SALES_TABLE, SETTINGS_TABLE, SETTING_SORT_KEY
 from schemas.billing import SaleLineIn, SaleNoteIn, SaleNoteOut
 from schemas.billing_manual import (
     CafcIn,
@@ -51,7 +50,8 @@ from schemas.billing_manual import (
 )
 from schemas.billing_siat import RecoveryOut, SiatCodesOut
 from services import billing_siat_packages as packages
-from services.billing import document_id, from_dynamo, get_settings, now_iso, write_item
+from services.billing import document_id, get_settings, now_iso, write_item
+from services.billing_store import SortBounds, get_item, read_partition
 from services.billing_contingency import register_event_once, send_batch
 from services.billing_invoicing import CONTINGENCY_CODES, ManualIssue
 from services.billing_sales import PaperSale, issue_sale
@@ -63,7 +63,7 @@ MANUAL_PREFIX = 'siat#manual#'
 
 
 def register_cafc(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     cafc: CafcIn
 ) -> CafcOut:
@@ -71,7 +71,7 @@ def register_cafc(
         Keeps a CAFC the SIN authorized, with its range of numbers.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             cafc (CafcIn): The code and its range.
 
@@ -81,34 +81,34 @@ def register_cafc(
         Raises:
             RegisterAlreadyExistsError: The CAFC is already registered.
     '''
-    if _cafc_record(dynamodb_resource, owner, cafc.cafc):
+    if _cafc_record(db, owner, cafc.cafc):
         raise RegisterAlreadyExistsError(detail = ManualError.CAFC_ALREADY_REGISTERED.value)
     record = {OWNER_KEY: owner, SETTING_SORT_KEY: f'{CAFC_PREFIX}{cafc.cafc}',
               **cafc.model_dump(), 'used_numbers': [], 'registered_at': now_iso()}
-    write_item(dynamodb_resource, SETTINGS_TABLE, record)
+    write_item(db, SETTINGS_TABLE, record)
     return CafcOut(**record)
 
 
 def list_cafcs(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str
 ) -> CafcsResponse:
     '''
         The shop's CAFCs.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
 
         Returns:
             CafcsResponse: Every CAFC, with the numbers used.
     '''
     return CafcsResponse(items = [CafcOut(**row) for row in
-                                  _settings_with_prefix(dynamodb_resource, owner, CAFC_PREFIX)])
+                                  _settings_with_prefix(db, owner, CAFC_PREFIX)])
 
 
 def open_manual_contingency(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     contingency: ManualContingencyIn,
     created_by: str
@@ -118,7 +118,7 @@ def open_manual_contingency(
         the codes in force when it began.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             contingency (ManualContingencyIn): Its CAFC, event and window.
             created_by (str): Who opens it.
@@ -130,10 +130,10 @@ def open_manual_contingency(
             RegisterNotFoundError: The CAFC is not registered.
             InvalidInputError: CUFD_NOT_KEPT, no CUFD kept covers its start.
     '''
-    if not _cafc_record(dynamodb_resource, owner, contingency.cafc):
+    if not _cafc_record(db, owner, contingency.cafc):
         raise RegisterNotFoundError(detail = ManualError.CAFC_NOT_FOUND.value)
     started = _local(contingency.started_at)
-    codes = codes_at(dynamodb_resource, owner, started.isoformat())
+    codes = codes_at(db, owner, started.isoformat())
     if codes is None:
         raise InvalidInputError(detail = ManualError.CUFD_NOT_KEPT.value)
     record = {
@@ -144,32 +144,32 @@ def open_manual_contingency(
         'created_by': created_by, 'created_at': now_iso(),
         **codes.model_dump(include = set(CONTINGENCY_CODES))
     }
-    write_item(dynamodb_resource, SETTINGS_TABLE, record)
+    write_item(db, SETTINGS_TABLE, record)
     message = f'{owner}: {created_by} opened a manual contingency with CAFC {contingency.cafc}.'
     logger.info(message)
     return _contingency_out(record)
 
 
 def list_manual_contingencies(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str
 ) -> ManualContingenciesResponse:
     '''
         The shop's manual contingencies, newest first.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
 
         Returns:
             ManualContingenciesResponse: Every one, open or sent.
     '''
-    rows = _settings_with_prefix(dynamodb_resource, owner, MANUAL_PREFIX)
+    rows = _settings_with_prefix(db, owner, MANUAL_PREFIX)
     return ManualContingenciesResponse(items = [_contingency_out(row) for row in reversed(rows)])
 
 
 def transcribe_invoice(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     contingency_id: str,
     paper: ManualInvoiceIn,
@@ -180,7 +180,7 @@ def transcribe_invoice(
         invoice waits offline for the sending.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             contingency_id (str): The manual contingency.
             paper (ManualInvoiceIn): What the paper invoice says.
@@ -196,10 +196,10 @@ def transcribe_invoice(
                 transcribed, the moment falls outside the event, or any
                 refusal of a sale.
     '''
-    record = _open_contingency(dynamodb_resource, owner, contingency_id)
-    if not get_settings(dynamodb_resource, owner).invoicing_enabled:
+    record = _open_contingency(db, owner, contingency_id)
+    if not get_settings(db, owner).invoicing_enabled:
         raise InvalidInputError(detail = ManualError.INVOICING_DISABLED.value)
-    cafc = _cafc_record(dynamodb_resource, owner, record['cafc'])
+    cafc = _cafc_record(db, owner, record['cafc'])
     if cafc is None:
         raise RegisterNotFoundError(detail = ManualError.CAFC_NOT_FOUND.value)
     if not cafc['first_number'] <= paper.number <= cafc['last_number']:
@@ -214,20 +214,20 @@ def transcribe_invoice(
                       payments = paper.payments, card_number = paper.card_number,
                       lines = [SaleLineIn(sku = line.sku, quantity = line.quantity)
                                for line in paper.lines])
-    sale = issue_sale(dynamodb_resource, owner, note, created_by, PaperSale(
+    sale = issue_sale(db, owner, note, created_by, PaperSale(
         issue = ManualIssue(number = paper.number, issued_at = issued, cafc = record['cafc']),
-        codes = _contingency_codes(dynamodb_resource, owner, record),
+        codes = _contingency_codes(db, owner, record),
         prices = {line.sku: line.unit_price for line in paper.lines}
     ))
     cafc['used_numbers'] = sorted([*cafc['used_numbers'], paper.number])
-    write_item(dynamodb_resource, SETTINGS_TABLE, cafc)
+    write_item(db, SETTINGS_TABLE, cafc)
     record['sale_ids'].append(sale.sale_id)
-    write_item(dynamodb_resource, SETTINGS_TABLE, record)
+    write_item(db, SETTINGS_TABLE, record)
     return sale
 
 
 def send_manual_contingency(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     contingency_id: str
 ) -> RecoveryOut:
@@ -237,7 +237,7 @@ def send_manual_contingency(
         packages with the CAFC.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             contingency_id (str): The manual contingency.
 
@@ -250,21 +250,21 @@ def send_manual_contingency(
                 the SIN refused the event.
             ServiceUnavailableError: The SIN went away halfway.
     '''
-    record = _open_contingency(dynamodb_resource, owner, contingency_id)
+    record = _open_contingency(db, owner, contingency_id)
     if not record['sale_ids']:
         raise InvalidInputError(detail = ManualError.NOTHING_TO_SEND.value)
     if not packages.verify_communication():
         return RecoveryOut(recovered = False)
 
-    emitter = emitter_for(dynamodb_resource, owner)
-    codes = register_event_once(dynamodb_resource, owner, record, record['ended_at'])
+    emitter = emitter_for(db, owner)
+    codes = register_event_once(db, owner, record, record['ended_at'])
 
-    sales = _sales_by_number(dynamodb_resource, owner, record['sale_ids'])
-    receipts = [send_batch(dynamodb_resource, owner, (emitter, codes, record),
+    sales = _sales_by_number(db, owner, record['sale_ids'])
+    receipts = [send_batch(db, owner, (emitter, codes, record),
                            sales[start:start + packages.MAX_PACKAGE_INVOICES])
                 for start in range(0, len(sales), packages.MAX_PACKAGE_INVOICES)]
     record['status'] = ManualContingencyStatus.SENT.value
-    write_item(dynamodb_resource, SETTINGS_TABLE, record)
+    write_item(db, SETTINGS_TABLE, record)
 
     message = (f'{owner} sent manual contingency {contingency_id}: event '
                f'{record["event_reception_code"]}, {len(sales)} invoice(s).')
@@ -275,7 +275,7 @@ def send_manual_contingency(
 
 
 def _open_contingency(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     contingency_id: str
 ) -> dict[str, Any]:
@@ -283,7 +283,7 @@ def _open_contingency(
         A manual contingency still taking transcriptions.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             contingency_id (str): The contingency.
 
@@ -291,9 +291,7 @@ def _open_contingency(
             RegisterNotFoundError: No such contingency in this shop.
             InvalidInputError: It was sent already.
     '''
-    record = from_dynamo(dynamodb_resource.Table(SETTINGS_TABLE).get_item(
-        Key = {OWNER_KEY: owner, SETTING_SORT_KEY: f'{MANUAL_PREFIX}{contingency_id}'}
-    ).get('Item'))
+    record = get_item(db, SETTINGS_TABLE, owner, f'{MANUAL_PREFIX}{contingency_id}')
     if not record:
         raise RegisterNotFoundError(detail = ManualError.MANUAL_CONTINGENCY_NOT_FOUND.value)
     if record['status'] != ManualContingencyStatus.OPEN.value:
@@ -302,7 +300,7 @@ def _open_contingency(
 
 
 def _contingency_codes(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     record: dict[str, Any]
 ) -> SiatCodesOut:
@@ -310,17 +308,17 @@ def _contingency_codes(
         The codes a manual contingency kept, for the shop's point of sale.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             record (dict[str, Any]): The contingency as stored.
     '''
-    emitter = emitter_for(dynamodb_resource, owner)
+    emitter = emitter_for(db, owner)
     return SiatCodesOut(branch = emitter.branch, point_of_sale = emitter.point_of_sale or 0,
                         **{field: record[field] for field in CONTINGENCY_CODES})
 
 
 def _cafc_record(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     cafc: str
 ) -> dict[str, Any] | None:
@@ -328,17 +326,15 @@ def _cafc_record(
         A stored CAFC, or None.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             cafc (str): The CAFC code.
     '''
-    return from_dynamo(dynamodb_resource.Table(SETTINGS_TABLE).get_item(
-        Key = {OWNER_KEY: owner, SETTING_SORT_KEY: f'{CAFC_PREFIX}{cafc}'}
-    ).get('Item'))
+    return get_item(db, SETTINGS_TABLE, owner, f'{CAFC_PREFIX}{cafc}')
 
 
 def _settings_with_prefix(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     prefix: str
 ) -> list[dict[str, Any]]:
@@ -346,24 +342,16 @@ def _settings_with_prefix(
         The shop's settings rows under one prefix, in key order.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             prefix (str): The sort-key prefix.
     '''
-    table = dynamodb_resource.Table(SETTINGS_TABLE)
-    condition = Key(OWNER_KEY).eq(owner) & Key(SETTING_SORT_KEY).begins_with(prefix)
-    request: dict[str, Any] = {'KeyConditionExpression': condition}
-    rows: list[dict[str, Any]] = []
-    while True:
-        page = table.query(**request)
-        rows.extend(from_dynamo(page.get('Items', [])))
-        if 'LastEvaluatedKey' not in page:
-            return rows
-        request['ExclusiveStartKey'] = page['LastEvaluatedKey']
+    return read_partition(db, SETTINGS_TABLE, owner,
+                          bounds = SortBounds(sort_key = SETTING_SORT_KEY, begins_with = prefix))
 
 
 def _sales_by_number(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     sale_ids: list[str]
 ) -> list[dict[str, Any]]:
@@ -372,13 +360,11 @@ def _sales_by_number(
         the paper invoices were numbered.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             sale_ids (list[str]): The sales.
     '''
-    table = dynamodb_resource.Table(SALES_TABLE)
-    sales = [from_dynamo(table.get_item(Key = {OWNER_KEY: owner, SALE_SORT_KEY: sale_id}
-                                        ).get('Item')) for sale_id in sale_ids]
+    sales = [get_item(db, SALES_TABLE, owner, sale_id) for sale_id in sale_ids]
     return sorted((sale for sale in sales if sale),
                   key = lambda sale: int(sale['invoice']['number']))
 

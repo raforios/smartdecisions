@@ -4,19 +4,19 @@
     Event emission, usage logging and centralized error handling for the
     BILLING microservice.
 
-    This module is the DynamoDB-backed derivation of the canonical MySQL
-    boilerplate `services/localization/core/utils.py`. The function names,
-    signatures and responsibilities are kept identical so every microservice
-    shares the same contract; only the storage-specific pieces are adapted:
+    This module derives from the canonical boilerplate
+    `services/localization/core/utils.py`. The function names, signatures and
+    responsibilities are kept identical so every microservice shares the same
+    contract. BILLING runs on PostgreSQL (Rafael, 10-nov-2026):
 
-        - SQLAlchemy `Session` / `SQLAlchemyError` handling is replaced with
-          botocore `ClientError` handling (DynamoDB has no transactional
-          rollback, so none is attempted).
+        - `SQLAlchemyError` answers as a database error, as in LOCALIZATION;
+          botocore `ClientError` is still handled, for the queue and the mail.
+          The transaction itself belongs to the route's session
+          (`GET_DB_TRANSACTION`), never to this module.
         - The SQL-only helper `sqlalchemy_object_as_dict` and the FILES bulk
-          upload helpers are dropped (analytics does not perform them).
-        - `audit_event` also supports synchronous callables, because the
-          DynamoDB service layer is synchronous (boto3), unlike localization's
-          async SQLAlchemy services.
+          upload helpers are dropped (BILLING does not perform them).
+        - `audit_event` also supports synchronous callables, because BILLING's
+          service layer is synchronous, unlike localization's async services.
 '''
 from dataclasses import dataclass
 import asyncio
@@ -31,12 +31,14 @@ from zoneinfo import ZoneInfo
 from functools import wraps
 from typing import Any
 
-import boto3
 import requests as req
 from fastapi import HTTPException, Request
 from jose import JWTError, jwt
 from pydantic import BaseModel, ValidationError
 from botocore.exceptions import ClientError as AWSClientError
+from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from core.logger_config import custom_logger as logger
 from core.exceptions import (
@@ -45,6 +47,8 @@ from core.exceptions import (
     RegisterNotFoundError
 )
 from core.environment import load_and_validate_env_vars
+from core.db_connection import ENGINE
+from models.billing_tables import ParameterRow
 
 # Loads the environment variables this module needs
 ENV_VARS = load_and_validate_env_vars(
@@ -314,6 +318,15 @@ def handle_service_errors(
                     status_code = status_code,
                     detail = 'A database client error occurred.'
                 ) from e
+            except SQLAlchemyError as e:
+                error_msg = f'Database error in {func.__name__}: {e}'
+                logger.error(error_msg, exc_info = True)
+                status_code = 500
+                response_data = {'detail': 'A database error occurred.'}
+                raise HTTPException(
+                    status_code = status_code,
+                    detail = 'A database error occurred.'
+                ) from e
             except (InvalidInputError, RegisterAlreadyExistsError, RegisterNotFoundError) as e:
                 # Our own HTTP errors already carry the right status (400/404/
                 # 409) and a stable code as detail. Re-raise them intact: the
@@ -518,7 +531,9 @@ def _caller_email(request: Request | None) -> str | None:
 # the parameter to the company. The `.env` keeps only the configuration.
 #
 # The table is read with the Lambda's own role, once per container, the first
-# time a module asks: no HTTP, no token, no other service. A value changed in
+# time a module asks: no HTTP, no token, no other service. In a service on
+# PostgreSQL (Rafael, 10-nov-2026) the table is the model's, in its own
+# database, read through the service's engine. A value changed in
 # the table is used by every container that starts after the change, with no
 # release. Like an environment variable, a missing or malformed value stops
 # the service instead of running on a number nobody chose. The definition and
@@ -527,11 +542,7 @@ def _caller_email(request: Request | None) -> str | None:
 #
 # The same block, word for word, in every service that has business values.
 
-SERVICE_PARAMETERS_TABLE = load_and_validate_env_vars(
-    env_vars = {
-        'DYNAMODB_TABLE_NAME_SERVICE_PARAMETERS': str
-    }
-)['DYNAMODB_TABLE_NAME_SERVICE_PARAMETERS']
+SERVICE_PARAMETERS_TABLE = ParameterRow.__tablename__
 
 # {code: value} as stored, read once per container.
 _SERVICE_PARAMETERS: dict[str, Any] = {}
@@ -542,17 +553,17 @@ def _read_service_parameters() -> dict[str, Any]:
         Every item of the service's parameters table, by code.
 
         Returns:
-            dict[str, Any]: {code: value} as DynamoDB returns it.
+            dict[str, Any]: {code: value} as the table stores it.
     '''
-    table = boto3.resource('dynamodb').Table(SERVICE_PARAMETERS_TABLE)
-    response = table.scan()
-    items = list(response.get('Items', []))
-    while 'LastEvaluatedKey' in response:
-        response = table.scan(ExclusiveStartKey = response['LastEvaluatedKey'])
-        items.extend(response.get('Items', []))
-    message = f'Read {len(items)} parameter(s) from {SERVICE_PARAMETERS_TABLE}.'
+    # Read on import, before the service creates its tables on startup: on a
+    # first deploy the table is created here, and stays empty until the
+    # INSERT of docs/parametros.md is applied.
+    ParameterRow.__table__.create(ENGINE, checkfirst = True)
+    with Session(ENGINE) as db:
+        rows = db.execute(select(ParameterRow.code, ParameterRow.value)).all()
+    message = f'Read {len(rows)} parameter(s) from {SERVICE_PARAMETERS_TABLE}.'
     logger.info(message)
-    return {item['code']: item.get('value') for item in items}
+    return dict(rows)
 
 
 def _typed_parameter(

@@ -515,15 +515,19 @@ DB_PASSWORD=...   # la pone quien la creó en el paso 4
 
 Una conexión por proceso porque cada ejecución de Lambda en paralelo tiene su propio pool y la `db.t4g.micro` acepta unas 80 conexiones. Cuando haga falta más, va un RDS Proxy delante y se sube `DB_POOL_SIZE`.
 
-### Paso 6. Crear las tablas del servicio
+### Paso 6. Las tablas y los parámetros del servicio
 
-El esquema de cada servicio se genera de sus modelos (en BILLING, `models/billing_schema.sql`, que una prueba mantiene igual a los modelos). Se aplica desde la misma sesión, conectado como el usuario del servicio:
+Las tablas no se crean a mano: el servicio las crea con SQLAlchemy al arrancar, desde sus modelos, como LOCALIZATION y TRADE; las que ya existen no se tocan. Sin Alembic: una columna nueva en una tabla que ya existe se agrega a mano con `ALTER TABLE`.
+
+Lo único que se aplica a mano son los parámetros. El servicio los lee al arrancar: en el primer despliegue crea `<servicio>_parameters` vacía y se detiene avisando qué valores faltan. Entonces se aplica, conectado como el usuario del servicio,
 
 ```bash
 psql "host=bearsoft-postgres.cwi4asu25chp.us-east-1.rds.amazonaws.com user=billing dbname=billing sslmode=require"
 ```
 
-y pegando el contenido del archivo. Sin Alembic: los cambios de esquema se versionan a mano en ese archivo.
+el contenido de `models/billing_parameters.sql`, que se genera de `docs/parametros.md` con `python -m tools.seeds.seed_service_parameters billing --sql` (una prueba lo mantiene igual al documento). Se puede volver a aplicar: reescribe los valores del documento.
+
+El Lambda del servicio llega a la base porque su `deploy.config` declara `VPC_ID`, `PRIVATE_SUBNET_IDS` e `INTERNAL_SG_ID` (los imprime `create_private_network.sh`); con esas tres variables `build_and_deploy.sh` lo despliega en la red privada.
 
 ### Cuando crezca
 

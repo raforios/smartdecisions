@@ -11,10 +11,10 @@
 '''
 from datetime import date as date_type
 
-from boto3.resources.base import ServiceResource
+from sqlalchemy.orm import Session
 from fastapi import APIRouter, Body, Depends, Path, Query, Request, status
 
-from core.db_connection_dydb import GET_DB_DEPENDENCY
+from core.db_connection import GET_DB_TRANSACTION
 from core.logger_config import custom_logger as logger
 from core.security import get_current_owner, get_current_user, require_roles
 from controllers.billing import (
@@ -162,7 +162,7 @@ def sale_cancellation(
 async def dashboard_endpoint(
     request: Request,
     window: DateWindow = Depends(date_window),
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> BillingDashboard:
@@ -170,7 +170,7 @@ async def dashboard_endpoint(
     message = f'Shop {owner} opened its dashboard.'
     logger.info(message)
     return await dashboard_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner, window = window,
+        db = db, owner = owner, window = window,
         request = request, current_user = current_user
     )
 
@@ -178,13 +178,13 @@ async def dashboard_endpoint(
 @router.get('/settings', response_model = SettingsResponse)
 async def get_settings_endpoint(
     request: Request,
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> SettingsResponse:
     ''' Endpoint for the shop's own parameters. '''
     return await get_settings_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner,
+        db = db, owner = owner,
         request = request, current_user = current_user
     )
 
@@ -193,7 +193,7 @@ async def get_settings_endpoint(
 async def save_settings_endpoint(
     request: Request,
     settings: BillingSettings,
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(require_roles(*MANAGERS)),
     current_user: str = Depends(get_current_user)
 ) -> SettingsResponse:
@@ -201,7 +201,7 @@ async def save_settings_endpoint(
     message = f'Shop {owner} saved its settings.'
     logger.info(message)
     return await save_settings_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner, settings = settings,
+        db = db, owner = owner, settings = settings,
         request = request, current_user = current_user
     )
 
@@ -210,13 +210,13 @@ async def save_settings_endpoint(
 async def list_products_endpoint(
     request: Request,
     only_active: bool = Query(False, description = 'Leave out deactivated SKUs.'),
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> ProductsResponse:
     ''' Endpoint for the catalogue with availability. '''
     return await list_products_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner,
+        db = db, owner = owner,
         only_active = only_active, request = request, current_user = current_user
     )
 
@@ -226,7 +226,7 @@ async def list_products_endpoint(
 async def create_product_endpoint(
     request: Request,
     product: ProductIn,
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(require_roles(*MANAGERS)),
     current_user: str = Depends(get_current_user)
 ) -> ProductOut:
@@ -234,7 +234,7 @@ async def create_product_endpoint(
     message = f'Shop {owner} registered SKU {product.sku}.'
     logger.info(message)
     return await create_product_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner, product = product,
+        db = db, owner = owner, product = product,
         request = request, current_user = current_user
     )
 
@@ -243,13 +243,13 @@ async def create_product_endpoint(
 async def get_product_endpoint(
     request: Request,
     sku: str = Path(..., min_length = 1, max_length = 40),
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> ProductOut:
     ''' Endpoint for one SKU. '''
     return await get_product_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner, sku = sku,
+        db = db, owner = owner, sku = sku,
         request = request, current_user = current_user
     )
 
@@ -258,7 +258,7 @@ async def get_product_endpoint(
 async def update_product_endpoint(
     request: Request,
     edit: ProductEdit = Depends(product_edit),
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(require_roles(*MANAGERS)),
     current_user: str = Depends(get_current_user)
 ) -> ProductOut:
@@ -266,7 +266,7 @@ async def update_product_endpoint(
     message = f'Shop {owner} edited SKU {edit.sku}.'
     logger.info(message)
     return await update_product_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner, edit = edit,
+        db = db, owner = owner, edit = edit,
         request = request, current_user = current_user
     )
 
@@ -275,13 +275,13 @@ async def update_product_endpoint(
 async def lots_endpoint(
     request: Request,
     query: LotQuery = Depends(lot_query),
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> LotsResponse:
     ''' Endpoint for the batches of one SKU, in selling order. '''
     return await lots_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner, query = query,
+        db = db, owner = owner, query = query,
         request = request, current_user = current_user
     )
 
@@ -290,7 +290,7 @@ async def lots_endpoint(
 async def reprice_lot_endpoint(
     request: Request,
     edit: LotEdit = Depends(lot_edit),
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(require_roles(*MANAGERS)),
     current_user: str = Depends(get_current_user)
 ) -> LotsResponse:
@@ -298,7 +298,7 @@ async def reprice_lot_endpoint(
     message = f'Shop {owner} re-priced lot {edit.lot_id} of {edit.sku}.'
     logger.info(message)
     return await reprice_lot_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner, edit = edit,
+        db = db, owner = owner, edit = edit,
         request = request, current_user = current_user
     )
 
@@ -308,7 +308,7 @@ async def reprice_lot_endpoint(
 async def receive_purchase_endpoint(
     request: Request,
     note: PurchaseNoteIn,
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(require_roles(*MANAGERS)),
     current_user: str = Depends(get_current_user)
 ) -> PurchaseNoteOut:
@@ -316,7 +316,7 @@ async def receive_purchase_endpoint(
     message = f'Shop {owner} received a delivery from {note.supplier_name}.'
     logger.info(message)
     return await receive_purchase_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner, note = note,
+        db = db, owner = owner, note = note,
         request = request, current_user = current_user
     )
 
@@ -325,13 +325,13 @@ async def receive_purchase_endpoint(
 async def list_purchases_endpoint(
     request: Request,
     window: DateWindow = Depends(date_window),
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(require_roles(*MANAGERS)),
     current_user: str = Depends(get_current_user)
 ) -> PurchaseNotesResponse:
     ''' Endpoint for the delivery notes of a window. '''
     return await list_purchases_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner, window = window,
+        db = db, owner = owner, window = window,
         request = request, current_user = current_user
     )
 
@@ -340,13 +340,13 @@ async def list_purchases_endpoint(
 async def get_purchase_endpoint(
     request: Request,
     purchase_id: str = Path(..., min_length = 1, max_length = 120),
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(require_roles(*MANAGERS)),
     current_user: str = Depends(get_current_user)
 ) -> PurchaseNoteOut:
     ''' Endpoint for one delivery note. '''
     return await get_purchase_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner,
+        db = db, owner = owner,
         purchase_id = purchase_id, request = request, current_user = current_user
     )
 
@@ -356,7 +356,7 @@ async def get_purchase_endpoint(
 async def issue_sale_endpoint(
     request: Request,
     note: SaleNoteIn,
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> SaleNoteOut:
@@ -364,7 +364,7 @@ async def issue_sale_endpoint(
     message = f'Shop {owner}: {current_user} is selling {len(note.lines)} line(s).'
     logger.info(message)
     return await issue_sale_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner, note = note,
+        db = db, owner = owner, note = note,
         request = request, current_user = current_user
     )
 
@@ -373,13 +373,13 @@ async def issue_sale_endpoint(
 async def list_sales_endpoint(
     request: Request,
     window: DateWindow = Depends(date_window),
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> SaleNotesResponse:
     ''' Endpoint for the sale notes of a window. '''
     return await list_sales_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner, window = window,
+        db = db, owner = owner, window = window,
         request = request, current_user = current_user
     )
 
@@ -388,13 +388,13 @@ async def list_sales_endpoint(
 async def get_sale_endpoint(
     request: Request,
     sale_id: str = Path(..., min_length = 1, max_length = 120),
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> SaleNoteOut:
     ''' Endpoint for one sale note, as it prints. '''
     return await get_sale_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner, sale_id = sale_id,
+        db = db, owner = owner, sale_id = sale_id,
         request = request, current_user = current_user
     )
 
@@ -403,13 +403,13 @@ async def get_sale_endpoint(
 async def sale_qr_endpoint(
     request: Request,
     sale_id: str = Path(..., min_length = 1, max_length = 120),
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> InvoiceQrOut:
     ''' Endpoint for the QR the invoice of a sale prints. '''
     return await sale_qr_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner, sale_id = sale_id,
+        db = db, owner = owner, sale_id = sale_id,
         request = request, current_user = current_user
     )
 
@@ -418,13 +418,13 @@ async def sale_qr_endpoint(
 async def resend_invoice_endpoint(
     request: Request,
     sale_id: str = Path(..., min_length = 1, max_length = 120),
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> SaleNoteOut:
     ''' Endpoint to mail the invoice of a sale to its buyer again. '''
     return await resend_invoice_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner, sale_id = sale_id,
+        db = db, owner = owner, sale_id = sale_id,
         request = request, current_user = current_user
     )
 
@@ -433,7 +433,7 @@ async def resend_invoice_endpoint(
 async def cancel_sale_endpoint(
     request: Request,
     cancellation: SaleCancellation = Depends(sale_cancellation),
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(require_roles(*MANAGERS)),
     current_user: str = Depends(get_current_user)
 ) -> SaleNoteOut:
@@ -441,6 +441,6 @@ async def cancel_sale_endpoint(
     message = f'Shop {owner}: {current_user} cancelled sale {cancellation.sale_id}.'
     logger.info(message)
     return await cancel_sale_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner, cancellation = cancellation,
+        db = db, owner = owner, cancellation = cancellation,
         request = request, current_user = current_user
     )

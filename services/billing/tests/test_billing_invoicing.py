@@ -29,15 +29,14 @@ from schemas.billing import (
     SaleLineIn,
     SaleNoteIn
 )
-# `_dynamodb` is the shared fixture, used by pytest and not by name here: it
+# `_database` is the shared fixture, used by pytest and not by name here: it
 # is imported rather than copied so both files build the pharmacy's tables the
-# same way. `_create_tables` is what it needs.
+# same way.
 from tests.test_billing import ( # pylint: disable=unused-import
     CASHIER,
     LATER,
     OWNER,
-    _create_tables,
-    _dynamodb,
+    _database,
     _receive,
     _register,
     _sell
@@ -49,108 +48,108 @@ from services.billing_invoice_xml import build_invoice_xml, validate_against_sch
 
 # --- electronic invoicing: nominatividad -------------------------------------
 
-def test_a_sale_without_a_buyer_is_refused_once_invoicing_electronically(dynamodb):
+def test_a_sale_without_a_buyer_is_refused_once_invoicing_electronically(db):
     '''
         Phase II names the buyer on every invoice, whatever the amount, so a
         pharmacy that is authorised cannot issue to the counter.
     '''
-    billing.save_settings(dynamodb, OWNER, BillingSettings(
+    billing.save_settings(db, OWNER, BillingSettings(
         trade_name = 'Farmacia Demo', buyer_required = True
     ))
-    _register(dynamodb)
+    _register(db)
 
     with pytest.raises(InvalidInputError) as refused:
-        _sell(dynamodb, [SaleLineIn(sku = 'PARA500', quantity = 1)])
+        _sell(db, [SaleLineIn(sku = 'PARA500', quantity = 1)])
 
     assert refused.value.detail == BillingError.BUYER_REQUIRED.value
 
 
-def test_the_document_is_what_the_norm_asks_for_not_the_name(dynamodb):
+def test_the_document_is_what_the_norm_asks_for_not_the_name(db):
     '''
         The norm is explicit: nominatividad means the DOCUMENT NUMBER, not the
         name or business name. So a document alone is a valid sale and a name
         alone is not — demanding both would refuse a sale the norm accepts,
         over a field the buyer is not obliged to give.
     '''
-    billing.save_settings(dynamodb, OWNER, BillingSettings(
+    billing.save_settings(db, OWNER, BillingSettings(
         trade_name = 'Farmacia Demo', buyer_required = True
     ))
-    _register(dynamodb)
-    _receive(dynamodb, [PurchaseLineIn(sku = 'PARA500', quantity = 10, unit_cost = 3.0,
+    _register(db)
+    _receive(db, [PurchaseLineIn(sku = 'PARA500', quantity = 10, unit_cost = 3.0,
                                        sale_price = 6.0, expiry_date = LATER)])
 
     # The document with no name is enough.
-    note = _sell(dynamodb, [SaleLineIn(sku = 'PARA500', quantity = 1)],
+    note = _sell(db, [SaleLineIn(sku = 'PARA500', quantity = 1)],
                  buyer = Buyer(document = '4567890'))
     assert note.buyer.document == '4567890'
 
     # The name with no document is not.
     with pytest.raises(InvalidInputError) as refused:
-        _sell(dynamodb, [SaleLineIn(sku = 'PARA500', quantity = 1)],
+        _sell(db, [SaleLineIn(sku = 'PARA500', quantity = 1)],
               buyer = Buyer(name = 'Ana Quispe'))
     assert refused.value.detail == BillingError.BUYER_REQUIRED.value
 
 
-def test_a_pharmacy_not_yet_authorised_still_sells_to_the_counter(dynamodb):
+def test_a_pharmacy_not_yet_authorised_still_sells_to_the_counter(db):
     '''
         The default. A pharmacy issuing internal notes has to keep working
         until the authorisation exists.
     '''
-    _register(dynamodb)
-    _receive(dynamodb, [PurchaseLineIn(sku = 'PARA500', quantity = 10, unit_cost = 3.0,
+    _register(db)
+    _receive(db, [PurchaseLineIn(sku = 'PARA500', quantity = 10, unit_cost = 3.0,
                                        sale_price = 6.0, expiry_date = LATER)])
-    note = _sell(dynamodb, [SaleLineIn(sku = 'PARA500', quantity = 1)])
+    note = _sell(db, [SaleLineIn(sku = 'PARA500', quantity = 1)])
 
     assert note.number
 
 
-def test_branch_and_point_of_sale_are_stored_for_the_cuf(dynamodb):
+def test_branch_and_point_of_sale_are_stored_for_the_cuf(db):
     '''
         They go INTO the CUF, so they are per-pharmacy settings and not
         service configuration: a CUF built with the wrong branch is a
         document the tax office rejects.
     '''
-    billing.save_settings(dynamodb, OWNER, BillingSettings(
+    billing.save_settings(db, OWNER, BillingSettings(
         trade_name = 'Farmacia Demo', branch = 2, point_of_sale = 7
     ))
 
-    stored = billing.get_settings(dynamodb, OWNER)
+    stored = billing.get_settings(db, OWNER)
 
     assert (stored.branch, stored.point_of_sale) == (2, 7)
 
 
-def test_a_card_number_is_stored_masked_and_never_whole(dynamodb):
+def test_a_card_number_is_stored_masked_and_never_whole(db):
     '''
         The norm requires the middle digits zeroed. Masking at the boundary is
         what makes it true of the table and the printed note too: the full
         number never gets written anywhere.
     '''
-    _register(dynamodb)
-    _receive(dynamodb, [PurchaseLineIn(sku = 'PARA500', quantity = 10, unit_cost = 3.0,
+    _register(db)
+    _receive(db, [PurchaseLineIn(sku = 'PARA500', quantity = 10, unit_cost = 3.0,
                                        sale_price = 6.0, expiry_date = LATER)])
 
-    note = billing_sales.issue_sale(dynamodb, OWNER, SaleNoteIn(
+    note = billing_sales.issue_sale(db, OWNER, SaleNoteIn(
         lines = [SaleLineIn(sku = 'PARA500', quantity = 1)],
         payment_method = PaymentMethod.DEBIT_CARD,
         card_number = '4797123456787896'
     ), CASHIER)
 
     assert note.card_number == '4797000000007896'
-    stored = billing_sales.get_sale(dynamodb, OWNER, note.sale_id)
+    stored = billing_sales.get_sale(db, OWNER, note.sale_id)
     assert stored.card_number == '4797000000007896'
 
 
-def test_a_card_number_on_a_cash_sale_is_refused(dynamodb):
+def test_a_card_number_on_a_cash_sale_is_refused(db):
     '''
         The tax office reports it as an error, so it is refused here instead
         of being sent and bounced.
     '''
-    _register(dynamodb)
-    _receive(dynamodb, [PurchaseLineIn(sku = 'PARA500', quantity = 10, unit_cost = 3.0,
+    _register(db)
+    _receive(db, [PurchaseLineIn(sku = 'PARA500', quantity = 10, unit_cost = 3.0,
                                        sale_price = 6.0, expiry_date = LATER)])
 
     with pytest.raises(InvalidInputError) as refused:
-        billing_sales.issue_sale(dynamodb, OWNER, SaleNoteIn(
+        billing_sales.issue_sale(db, OWNER, SaleNoteIn(
             lines = [SaleLineIn(sku = 'PARA500', quantity = 1)],
             payment_method = PaymentMethod.CASH,
             card_number = '4797123456787896'
@@ -159,7 +158,7 @@ def test_a_card_number_on_a_cash_sale_is_refused(dynamodb):
     assert refused.value.detail == BillingError.CARD_WITHOUT_CARD_PAYMENT.value
 
 
-def test_every_payment_method_has_a_code_for_the_tax_office(dynamodb): # pylint: disable=unused-argument
+def test_every_payment_method_has_a_code_for_the_tax_office(db): # pylint: disable=unused-argument
     '''
         Cash, both cards, bank transfer and mobile wallet each have theirs.
     '''
@@ -226,14 +225,14 @@ def _invoice_line(**overrides):
 
 
 def _issued_sale(
-    dynamodb,
+    db,
     **note_overrides
 ):
     '''
         A sale issued over stocked product.
 
         Args:
-            dynamodb: The resource.
+            db: The resource.
             **note_overrides: Fields of the note.
 
         Returns:
@@ -242,10 +241,10 @@ def _issued_sale(
     # Tolerates being called twice in one test: the second sale of the same
     # product needs stock, not another catalogue entry.
     try:
-        _register(dynamodb)
+        _register(db)
     except RegisterAlreadyExistsError:
         pass
-    _receive(dynamodb, [PurchaseLineIn(sku = 'PARA500', quantity = 10, unit_cost = 3.0,
+    _receive(db, [PurchaseLineIn(sku = 'PARA500', quantity = 10, unit_cost = 3.0,
                                        sale_price = 6.0, expiry_date = LATER)])
     note = SaleNoteIn(**{
         'lines': [SaleLineIn(sku = 'PARA500', quantity = 2)],
@@ -253,17 +252,17 @@ def _issued_sale(
         'buyer': Buyer(name = 'Ana Quispe', document = '4567890', document_type = 1),
         **note_overrides
     })
-    return billing_sales.issue_sale(dynamodb, OWNER, note, CASHIER)
+    return billing_sales.issue_sale(db, OWNER, note, CASHIER)
 
 
-def test_the_invoice_xml_validates_against_the_siat_schema(dynamodb):
+def test_the_invoice_xml_validates_against_the_siat_schema(db):
     '''
         The only test that means anything here: the document is checked against
         the XSD the tax office publishes, not against our idea of it. An
         element out of order is invalid even when every value is right, and
         that is exactly the mistake a hand-written builder makes.
     '''
-    sale = _issued_sale(dynamodb)
+    sale = _issued_sale(db)
 
     xml = build_invoice_xml(sale, _context(), [_invoice_line()])
     problems = validate_against_schema(xml, XSD_PATH)
@@ -271,12 +270,12 @@ def test_the_invoice_xml_validates_against_the_siat_schema(dynamodb):
     assert problems == [], problems
 
 
-def test_a_card_sale_carries_the_masked_number_and_a_cash_sale_does_not(dynamodb):
+def test_a_card_sale_carries_the_masked_number_and_a_cash_sale_does_not(db):
     '''
         The norm reports a card number on a non-card sale as an error, so the
         element stays empty there. On a card sale it travels masked.
     '''
-    card_sale = _issued_sale(dynamodb, payment_method = PaymentMethod.DEBIT_CARD,
+    card_sale = _issued_sale(db, payment_method = PaymentMethod.DEBIT_CARD,
                              card_number = '4797123456787896')
     xml = build_invoice_xml(card_sale, _context(), [_invoice_line()])
 
@@ -285,18 +284,18 @@ def test_a_card_sale_carries_the_masked_number_and_a_cash_sale_does_not(dynamodb
 
     # Absent, and it has to SAY so: an empty element is not a valid integer,
     # which is what the schema reported when it was written that way.
-    cash_xml = build_invoice_xml(_issued_sale(dynamodb), _context(), [_invoice_line()])
+    cash_xml = build_invoice_xml(_issued_sale(db), _context(), [_invoice_line()])
     assert 'numeroTarjeta' in cash_xml and 'nil="true"' in cash_xml
     assert validate_against_schema(cash_xml, XSD_PATH) == []
 
 
-def test_a_product_without_its_sin_codes_cannot_be_invoiced(dynamodb):
+def test_a_product_without_its_sin_codes_cannot_be_invoiced(db):
     '''
         Refused here rather than filled with a plausible number. An invoice
         with a made-up product code is rejected by the tax office AFTER the
         sale is already in the client's hands.
     '''
-    sale = _issued_sale(dynamodb)
+    sale = _issued_sale(db)
 
     with pytest.raises(InvalidInputError) as refused:
         build_invoice_xml(sale, _context(),
@@ -305,13 +304,13 @@ def test_a_product_without_its_sin_codes_cannot_be_invoiced(dynamodb):
     assert refused.value.detail == BillingError.PRODUCT_NOT_HOMOLOGATED.value
 
 
-def test_amounts_carry_exactly_two_decimals(dynamodb):
+def test_amounts_carry_exactly_two_decimals(db):
     '''
         The schema types every amount as a decimal with two fraction digits.
         Sending a float's repr is how 0.1 + 0.2 reaches the tax office as
         0.30000000000000004 and the document is rejected.
     '''
-    sale = _issued_sale(dynamodb)
+    sale = _issued_sale(db)
 
     xml = build_invoice_xml(sale, _context(),
                             [_invoice_line(unit_price = 6.005, subtotal = 12.01)])

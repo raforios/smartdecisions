@@ -2,15 +2,21 @@
     Tests for the business values read from the service's parameters table
     (the SERVICE PARAMETERS block of `core/utils.py`).
 
-    The table was seeded in moto from `docs/parametros.md` before the modules
-    were imported (tests/conftest.py); here the reading itself is tested.
+    The values of `docs/parametros.md` are loaded in memory before the modules
+    are imported (tests/conftest.py); here the reading itself is tested, on
+    the service's own table in the test database.
 '''
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
+from sqlalchemy.orm import Session
 
 from core import utils
+from core.db_connection import ENGINE
 from core.utils import load_parameters
+from models.billing_tables import ParameterRow
+from tests.conftest import PARAMETERS_DOCUMENT
 
 
 def test_the_values_come_typed_from_the_table():
@@ -32,30 +38,36 @@ def test_a_whole_number_must_be_whole(monkeypatch: pytest.MonkeyPatch):
         load_parameters({'HALF': int})
 
 
-def test_the_table_is_read_page_by_page(monkeypatch: pytest.MonkeyPatch):
-    '''Every page of the scan is read, and the items come back by code.'''
-    pages = [{'Items': [{'code': 'A', 'value': 1}], 'LastEvaluatedKey': {'code': 'A'}},
-             {'Items': [{'code': 'B', 'value': 'x'}]}]
+def test_the_table_is_read_by_code():
+    '''Missing, the table is created empty; then every row comes back by its code.'''
+    try:
+        assert not utils._read_service_parameters()  # pylint: disable=protected-access
+        with Session(ENGINE) as db:
+            db.add_all([ParameterRow(code = 'A', value = 1), ParameterRow(code = 'B', value = 'x')])
+            db.commit()
+        assert utils._read_service_parameters() == {'A': 1, 'B': 'x'}  # pylint: disable=protected-access
+    finally:
+        ParameterRow.__table__.drop(ENGINE)
 
-    class _Table:  # pylint: disable=too-few-public-methods
-        '''A table that answers two pages.'''
 
-        def scan(
-            self,
-            **kwargs: dict
-        ) -> dict:
-            '''The second page when asked to continue, the first otherwise.'''
-            return pages[1] if kwargs else pages[0]
+SEED_FILE = Path(__file__).resolve().parents[1] / 'models' / 'billing_parameters.sql'
 
-    class _Resource:  # pylint: disable=too-few-public-methods
-        '''The DynamoDB resource, with that table.'''
 
-        def Table(  # pylint: disable=invalid-name
-            self,
-            name: str  # pylint: disable=unused-argument
-        ) -> _Table:
-            '''The table.'''
-            return _Table()
+def test_the_seed_file_is_the_document():
+    '''Regenerate it with seed_service_parameters.py billing --sql when the document changes.'''
+    assert SEED_FILE.read_text(encoding = 'utf-8') == PARAMETERS_DOCUMENT.parameters_sql(
+        ParameterRow.__tablename__, PARAMETERS_DOCUMENT.read_rows('billing'))
 
-    monkeypatch.setattr(utils.boto3, 'resource', lambda service: _Resource())
-    assert utils._read_service_parameters() == {'A': 1, 'B': 'x'}  # pylint: disable=protected-access
+
+def test_the_seed_file_loads_every_value_in_its_type():
+    '''Applied to the table, each value reads back as the document defines it.'''
+    ParameterRow.__table__.create(ENGINE)
+    try:
+        with ENGINE.begin() as connection:
+            for statement in SEED_FILE.read_text(encoding = 'utf-8').split(';\n')[:-1]:
+                connection.exec_driver_sql(statement)
+        stored = utils._read_service_parameters()  # pylint: disable=protected-access
+    finally:
+        ParameterRow.__table__.drop(ENGINE)
+    assert stored == {code: float(value) if not isinstance(value, (str, list)) else value
+                      for code, value in PARAMETERS_DOCUMENT.values('billing').items()}

@@ -5,10 +5,10 @@
     known buyer; only whoever runs the shop corrects one. The owner is the shop
     the token names, never a parameter.
 '''
-from boto3.resources.base import ServiceResource
+from sqlalchemy.orm import Session
 from fastapi import APIRouter, Body, Depends, Path, Request
 
-from core.db_connection_dydb import GET_DB_DEPENDENCY
+from core.db_connection import GET_DB_TRANSACTION
 from core.logger_config import custom_logger as logger
 from core.security import get_current_owner, get_current_user, require_roles
 from controllers.billing_customers import (
@@ -44,13 +44,13 @@ def customer_edit(
 @router.get('', response_model = CustomersResponse)
 async def list_customers_endpoint(
     request: Request,
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> CustomersResponse:
     ''' Endpoint for every customer of the shop. '''
     return await list_customers_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner,
+        db = db, owner = owner,
         request = request, current_user = current_user
     )
 
@@ -59,13 +59,13 @@ async def list_customers_endpoint(
 async def get_customer_endpoint(
     request: Request,
     document: str = Path(..., min_length = 1, max_length = 40),
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> CustomerOut:
     ''' Endpoint for one customer, by NIT or CI. '''
     return await get_customer_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner, document = document,
+        db = db, owner = owner, document = document,
         request = request, current_user = current_user
     )
 
@@ -74,7 +74,7 @@ async def get_customer_endpoint(
 async def update_customer_endpoint(
     request: Request,
     edit: CustomerEdit = Depends(customer_edit),
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(require_roles(*MANAGERS)),
     current_user: str = Depends(get_current_user)
 ) -> CustomerOut:
@@ -82,6 +82,6 @@ async def update_customer_endpoint(
     message = f'Shop {owner}: {current_user} corrects customer {edit.document}.'
     logger.info(message)
     return await update_customer_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner, edit = edit,
+        db = db, owner = owner, edit = edit,
         request = request, current_user = current_user
     )

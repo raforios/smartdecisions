@@ -9,10 +9,10 @@
 from datetime import date as date_type
 from typing import Any
 
-from boto3.resources.base import ServiceResource
+from sqlalchemy.orm import Session
 from fastapi import APIRouter, Depends, Path, Query, Request, status
 
-from core.db_connection_dydb import GET_DB_DEPENDENCY
+from core.db_connection import GET_DB_TRANSACTION
 from core.logger_config import custom_logger as logger
 from core.security import get_current_owner, get_current_payload, get_current_user
 from controllers.billing_cash import (
@@ -135,7 +135,7 @@ def till_close(
 async def open_till_endpoint(
     request: Request,
     opening: CashOpenIn,
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> CashSessionOut:
@@ -143,7 +143,7 @@ async def open_till_endpoint(
     message = f'{current_user} opens a till in {owner}.'
     logger.info(message)
     return await open_till_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner, opening = opening,
+        db = db, owner = owner, opening = opening,
         request = request, current_user = current_user
     )
 
@@ -151,13 +151,13 @@ async def open_till_endpoint(
 @router.get('/sessions/current', response_model = CashSessionOut)
 async def current_till_endpoint(
     request: Request,
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> CashSessionOut:
     ''' Endpoint for the caller's open till. '''
     return await current_till_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner,
+        db = db, owner = owner,
         request = request, current_user = current_user
     )
 
@@ -166,13 +166,13 @@ async def current_till_endpoint(
 async def list_tills_endpoint(
     request: Request,
     query: TillQuery = Depends(till_query),
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> CashSessionsResponse:
     ''' Endpoint for the tills of the shop. '''
     return await list_tills_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner, query = query,
+        db = db, owner = owner, query = query,
         request = request, current_user = current_user
     )
 
@@ -181,13 +181,13 @@ async def list_tills_endpoint(
 async def get_till_endpoint(
     request: Request,
     ref: TillRef = Depends(till_ref),
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> CashSessionOut:
     ''' Endpoint for one till and its count. '''
     return await get_till_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner,
+        db = db, owner = owner,
         ref = ref,
         request = request, current_user = current_user
     )
@@ -198,7 +198,7 @@ async def get_till_endpoint(
 async def add_expense_endpoint(
     request: Request,
     target: TillExpense = Depends(till_expense),
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> CashSessionOut:
@@ -207,7 +207,7 @@ async def add_expense_endpoint(
                f'out of till {target.session_id}.')
     logger.info(message)
     return await add_expense_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner,
+        db = db, owner = owner,
         target = target,
         request = request, current_user = current_user
     )
@@ -218,7 +218,7 @@ async def add_expense_endpoint(
 async def cancel_expense_endpoint(
     request: Request,
     target: TillExpenseRef = Depends(till_expense_ref),
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> CashSessionOut:
@@ -227,7 +227,7 @@ async def cancel_expense_endpoint(
                f'of till {target.session_id}.')
     logger.info(message)
     return await cancel_expense_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner,
+        db = db, owner = owner,
         target = target,
         request = request, current_user = current_user
     )
@@ -237,7 +237,7 @@ async def cancel_expense_endpoint(
 async def close_till_endpoint(
     request: Request,
     target: TillClose = Depends(till_close),
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> CashSessionOut:
@@ -246,7 +246,7 @@ async def close_till_endpoint(
                f'counting {target.closing.counted_cash}.')
     logger.info(message)
     return await close_till_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner,
+        db = db, owner = owner,
         target = target,
         request = request, current_user = current_user
     )
@@ -256,12 +256,12 @@ async def close_till_endpoint(
 async def till_alerts_endpoint(
     request: Request,
     manager: bool = Depends(is_manager),
-    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> CashAlertsResponse:
     ''' Endpoint for the tills to close now. '''
     return await till_alerts_controller(
-        dynamodb_resource = dynamodb_resource, owner = owner, is_manager = manager,
+        db = db, owner = owner, is_manager = manager,
         request = request, current_user = current_user
     )

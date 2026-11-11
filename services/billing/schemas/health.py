@@ -8,28 +8,22 @@ from pydantic import BaseModel, Field
 
 class TableState(str, Enum):
     '''
-        The state of one table: DynamoDB's own, or why it could not be read.
+        The state of one table: there and readable, missing, or unreadable.
     '''
     ACTIVE = 'ACTIVE'
-    CREATING = 'CREATING'
-    UPDATING = 'UPDATING'
-    DELETING = 'DELETING'
-    ARCHIVING = 'ARCHIVING'
-    ARCHIVED = 'ARCHIVED'
-    INACCESSIBLE_ENCRYPTION_CREDENTIALS = 'INACCESSIBLE_ENCRYPTION_CREDENTIALS'
     MISSING = 'MISSING'
     UNREACHABLE = 'UNREACHABLE'
 
 
 class TableHealth(BaseModel):
     '''
-        One table the service uses, as DynamoDB describes it. The counts are
-        DynamoDB's own, refreshed about every six hours.
+        One table the service uses, as its PostgreSQL database sees it: the
+        rows counted when asked, the size with its indexes.
     '''
     name: str = Field(..., description = 'Table name.')
     status: TableState = Field(..., description = 'Table state.')
-    item_count: int | None = Field(None, description = 'Approximate number of items.')
-    size_bytes: int | None = Field(None, description = 'Approximate size in bytes.')
+    item_count: int | None = Field(None, description = 'Number of rows.')
+    size_bytes: int | None = Field(None, description = 'Size in bytes, with indexes.')
 
 
 class TablesHealthResponse(BaseModel):

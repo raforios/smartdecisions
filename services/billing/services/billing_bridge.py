@@ -18,6 +18,10 @@
     a FIFO queue grouped by shop, which COMMERCIAL drains in order: two sales
     of one shop never rewrite its dataset at the same time. Queuing takes
     milliseconds and never holds the sale back; a failure is only logged.
+
+    The message is built inside the operation, from what it stored, but it
+    leaves only once that operation is committed, and is dropped if it is
+    rolled back: SmartDecisions never hears of a sale that was not saved.
 '''
 import hashlib
 import json
@@ -26,7 +30,7 @@ from typing import Any
 
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
-from boto3.resources.base import ServiceResource
+from sqlalchemy.orm import Session
 from fastapi import Request
 
 from core.environment import load_and_validate_env_vars
@@ -48,6 +52,7 @@ from services.billing import (
 from services.billing_returns import net_of_returns
 from services.billing_sales import read_sale, sale_out
 from services.billing_siat_codes import get_catalog
+from services.billing_store import after_commit
 
 VAT_RATE = load_parameters({'BILLING_VAT_RATE': float})['BILLING_VAT_RATE']
 LIVE_QUEUE_URL = load_and_validate_env_vars({'COMMERCIAL_LIVE_QUEUE_URL': str})[
@@ -158,7 +163,7 @@ def _standing_rows(stored: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _reason(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     code: Any
 ) -> str | None:
@@ -167,7 +172,7 @@ def _reason(
         publishes, not wording of ours.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             code (Any): The reason code; None for an internal note.
 
@@ -177,14 +182,14 @@ def _reason(
     if code is None:
         return None
     try:
-        entries = get_catalog(dynamodb_resource, owner, SiatCatalog.CANCELLATION_REASONS).entries
+        entries = get_catalog(db, owner, SiatCatalog.CANCELLATION_REASONS).entries
     except RegisterNotFoundError:
         return None
     return next((entry.description for entry in entries if entry.code == str(code)), None)
 
 
 def cancellation_record(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     stored: dict[str, Any]
 ) -> dict[str, Any]:
@@ -193,7 +198,7 @@ def cancellation_record(
         sale is cancelled, reverted once it is valid again.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             stored (dict[str, Any]): The sale as stored after the change.
 
@@ -207,7 +212,7 @@ def cancellation_record(
         'order_id': stored['number'],
         'date': str(stored.get('cancelled_at') or stored['created_at'])[:10],
         'reason_code': int(code) if code else None,
-        'reason': _reason(dynamodb_resource, owner, code),
+        'reason': _reason(db, owner, code),
         # What the cancellation undid: what the buyer still had of the sale.
         'lines': _undone_lines((net_of_returns(stored) or stored)['lines']),
         'rows': _standing_rows(stored)
@@ -280,7 +285,7 @@ def queue_request(
 
 
 def share_if_wanted(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     request: Request | None,
     delivery: tuple[str, str, dict[str, Any]],
@@ -290,7 +295,7 @@ def share_if_wanted(
         Queues one delivery when the shop has the switch on.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             request (Request | None): The incoming request, for the token.
             delivery (tuple[str, str, dict[str, Any]]): The queue, the path
@@ -301,19 +306,19 @@ def share_if_wanted(
     if not authorization:
         return
     try:
-        wanted = get_settings(dynamodb_resource, owner).send_to_smartdecisions
+        wanted = get_settings(db, owner).send_to_smartdecisions
     except RegisterNotFoundError:
         # A shop not set up yet has not turned the switch on either.
         return
     if not wanted:
         return
     queue_url, path, body = delivery
-    queue_request(queue_url, owner, {'method': method, 'path': path, 'body': body,
-                                     'authorization': authorization})
+    sent = {'method': method, 'path': path, 'body': body, 'authorization': authorization}
+    after_commit(db, lambda: queue_request(queue_url, owner, sent))
 
 
 def share_sale(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     sale: SaleNoteOut,
     request: Request | None
@@ -322,17 +327,17 @@ def share_sale(
         Sends a sale just issued to SmartDecisions, when the shop wants it.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             sale (SaleNoteOut): The sale issued.
             request (Request | None): The incoming request, for the token.
     '''
-    share_if_wanted(dynamodb_resource, owner, request,
+    share_if_wanted(db, owner, request,
                     (LIVE_QUEUE_URL, LIVE_SALES_PATH, {'rows': sale_rows(sale)}))
 
 
 def share_product(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     product: ProductOut,
     request: Request | None,
@@ -347,24 +352,24 @@ def share_product(
         created before it is corrected.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             product (ProductOut): The product saved.
             request (Request | None): The incoming request, for the token.
             edited (bool): Whether it was an edit of a product already there.
     '''
     record = product_record(product)
-    share_if_wanted(dynamodb_resource, owner, request,
+    share_if_wanted(db, owner, request,
                     (LIVE_QUEUE_URL, PRODUCTS_PATH, {'products': [record]}))
     if edited:
-        share_if_wanted(dynamodb_resource, owner, request,
+        share_if_wanted(db, owner, request,
                         (LIVE_QUEUE_URL, f'{PRODUCTS_PATH}/{quote(product.sku, safe = "")}',
                          {key: value for key, value in record.items() if key != 'sku'}),
                         method = 'PATCH')
 
 
 def share_cancellation(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     sale_id: str,
     request: Request | None
@@ -374,20 +379,20 @@ def share_cancellation(
         the shop wants it.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             sale_id (str): The sale just cancelled or made valid again.
             request (Request | None): The incoming request, for the token.
     '''
-    stored = read_sale(dynamodb_resource, owner, sale_id)
+    stored = read_sale(db, owner, sale_id)
     if stored:
-        share_if_wanted(dynamodb_resource, owner, request,
+        share_if_wanted(db, owner, request,
                         (LIVE_QUEUE_URL, REVERSALS_PATH,
-                         cancellation_record(dynamodb_resource, owner, stored)))
+                         cancellation_record(db, owner, stored)))
 
 
 def share_return(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     note: CreditNoteOut,
     request: Request | None
@@ -397,16 +402,16 @@ def share_return(
         SmartDecisions, when the shop wants it.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             note (CreditNoteOut): The credit note just issued or changed.
             request (Request | None): The incoming request, for the token.
     '''
-    stored = read_sale(dynamodb_resource, owner, note.sale_id)
+    stored = read_sale(db, owner, note.sale_id)
     stored_note = next((item for item in (stored or {}).get('credit_notes', [])
                         if item['credit_note_id'] == note.credit_note_id), None)
     if stored_note:
-        share_if_wanted(dynamodb_resource, owner, request,
+        share_if_wanted(db, owner, request,
                         (LIVE_QUEUE_URL, REVERSALS_PATH, return_record(stored, stored_note)))
 
 
@@ -443,7 +448,7 @@ def lot_shares(
 
 
 def stock_rows(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     day: str
 ) -> list[dict[str, Any]]:
@@ -453,21 +458,21 @@ def stock_rows(
         (Rafael, 8-nov-2026).
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             day (str): The photo's day, ISO date.
 
         Returns:
             list[dict[str, Any]]: Rows in SmartDecisions' stock contract.
     '''
-    stored = read_partition(dynamodb_resource, LOTS_TABLE, owner)
-    shares = lot_shares(stored, read_partition(dynamodb_resource, PURCHASES_TABLE, owner))
+    stored = read_partition(db, LOTS_TABLE, owner)
+    shares = lot_shares(stored, read_partition(db, PURCHASES_TABLE, owner))
     lots: dict[str, list[dict[str, Any]]] = {}
     for lot in stored:
         if float(lot['quantity_remaining']) > 0:
             lots.setdefault(lot['sku'], []).append(lot)
     rows = []
-    for sku, product in products_by_sku(dynamodb_resource, owner).items():
+    for sku, product in products_by_sku(db, owner).items():
         held = sorted(lots.get(sku, []), key = expiry_order)
         units = sum(float(lot['quantity_remaining']) for lot in held)
         cost = sum(float(lot['quantity_remaining']) * float(lot['unit_cost']) for lot in held)
@@ -484,7 +489,7 @@ def stock_rows(
 
 
 def share_stock(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     request: Request | None
 ) -> None:
@@ -492,18 +497,18 @@ def share_stock(
         Sends today's shelf to SmartDecisions, when the shop wants it.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             request (Request | None): The incoming request, for the token.
     '''
-    rows = stock_rows(dynamodb_resource, owner, get_current_time_gmt().date().isoformat())
+    rows = stock_rows(db, owner, get_current_time_gmt().date().isoformat())
     if rows:
-        share_if_wanted(dynamodb_resource, owner, request,
+        share_if_wanted(db, owner, request,
                         (LIVE_QUEUE_URL, STOCK_PATH, {'mode': 'APPEND', 'rows': rows}))
 
 
 def share_purchase(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     purchase: PurchaseNoteOut,
     request: Request | None
@@ -512,16 +517,16 @@ def share_purchase(
         Sends a purchase just received to SmartDecisions, when the shop wants it.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             purchase (PurchaseNoteOut): The purchase.
             request (Request | None): The incoming request, for the token.
     '''
-    products = products_by_sku(dynamodb_resource, owner)
+    products = products_by_sku(db, owner)
     rows = [{'purchase_date': purchase.created_at[:10], 'supplier': purchase.supplier_name,
              'product_id': line.sku,
              'product_name': products.get(line.sku, {}).get('description', line.sku),
              'quantity': line.quantity, 'unit_cost': line.unit_cost, 'currency': CURRENCY}
             for line in purchase.lines]
-    share_if_wanted(dynamodb_resource, owner, request,
+    share_if_wanted(db, owner, request,
                     (LIVE_QUEUE_URL, PURCHASES_PATH, {'mode': 'APPEND', 'rows': rows}))

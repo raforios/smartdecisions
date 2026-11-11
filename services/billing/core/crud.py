@@ -6,9 +6,9 @@
     owner and its own key, never by an id alone, so a record of another
     company answers exactly like one that does not exist.
 
-    The functions flush and never commit: the controller commits once, at
-    the end of the operation, so a sale and its stock movement are saved
-    together or not at all.
+    The functions flush and never commit: the session the route receives
+    (GET_DB_TRANSACTION) commits once, at the end of the operation, so a
+    sale and its stock movement are saved together or not at all.
 '''
 from typing import Any
 

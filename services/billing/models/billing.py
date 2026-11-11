@@ -1,52 +1,35 @@
 '''
-    Billing: the DynamoDB items.
+    Billing: the records the services work with, as `billing_store` reads
+    and writes them (the tables are in models/billing_tables.py).
 
-    Eight tables, all partitioned by owner — the shop. The owner is part of every
-    key and never a filter applied afterwards: a shop that could read
-    another's shelf would be reading its margins.
-
-    | Table                | Partition | Sort                  |
-    |----------------------|-----------|-----------------------|
-    | billing_products     | owner     | sku                   |
-    | billing_lots         | owner     | lot_key = sku#lot_id  |
-    | billing_sales        | owner     | sale_id (time-sorted) |
-    | billing_purchases    | owner     | purchase_id           |
-    | billing_settings     | owner     | setting_key           |
-    | billing_cash_sessions| owner     | session_id (time-sorted) |
-    | billing_cash_movements| owner    | movement_key = session_id#movement_id |
-    | billing_customers    | owner     | document              |
-
-    `lot_key` puts every lot of one SKU together, so the batches to sell next
-    come back with a single `begins_with` query instead of a scan. The sale and
-    purchase identifiers start with the timestamp, which is what makes a date
-    window a bounded Query on the sort key rather than a filter over the table.
+    Every record carries the shop (`owner`) and its own key. The lot key is
+    "sku#lot_id", so the batches of one SKU come back together with a prefix;
+    the sale and purchase identifiers start with their timestamp, so a date
+    window is a range on that key and not a filter over the table.
 '''
 from dataclasses import dataclass, field
 from typing import Any
 
-from core.environment import load_and_validate_env_vars
-
-ENV_VARS = load_and_validate_env_vars(
-    {
-        'DYNAMODB_TABLE_NAME_BILLING_PRODUCTS': str,
-        'DYNAMODB_TABLE_NAME_BILLING_LOTS': str,
-        'DYNAMODB_TABLE_NAME_BILLING_SALES': str,
-        'DYNAMODB_TABLE_NAME_BILLING_PURCHASES': str,
-        'DYNAMODB_TABLE_NAME_BILLING_SETTINGS': str,
-        'DYNAMODB_TABLE_NAME_BILLING_CASH_SESSIONS': str,
-        'DYNAMODB_TABLE_NAME_BILLING_CASH_MOVEMENTS': str,
-        'DYNAMODB_TABLE_NAME_BILLING_CUSTOMERS': str
-    }
+from models.billing_tables import (
+    CashMovementRow,
+    CashSessionRow,
+    CustomerRow,
+    LotRow,
+    ProductRow,
+    PurchaseRow,
+    SaleRow,
+    SettingRow
 )
 
-PRODUCTS_TABLE = ENV_VARS['DYNAMODB_TABLE_NAME_BILLING_PRODUCTS']
-LOTS_TABLE = ENV_VARS['DYNAMODB_TABLE_NAME_BILLING_LOTS']
-SALES_TABLE = ENV_VARS['DYNAMODB_TABLE_NAME_BILLING_SALES']
-PURCHASES_TABLE = ENV_VARS['DYNAMODB_TABLE_NAME_BILLING_PURCHASES']
-SETTINGS_TABLE = ENV_VARS['DYNAMODB_TABLE_NAME_BILLING_SETTINGS']
-CASH_SESSIONS_TABLE = ENV_VARS['DYNAMODB_TABLE_NAME_BILLING_CASH_SESSIONS']
-CASH_MOVEMENTS_TABLE = ENV_VARS['DYNAMODB_TABLE_NAME_BILLING_CASH_MOVEMENTS']
-CUSTOMERS_TABLE = ENV_VARS['DYNAMODB_TABLE_NAME_BILLING_CUSTOMERS']
+# The names the services pass to `billing_store`, taken from the models.
+PRODUCTS_TABLE = ProductRow.__tablename__
+LOTS_TABLE = LotRow.__tablename__
+SALES_TABLE = SaleRow.__tablename__
+PURCHASES_TABLE = PurchaseRow.__tablename__
+SETTINGS_TABLE = SettingRow.__tablename__
+CASH_SESSIONS_TABLE = CashSessionRow.__tablename__
+CASH_MOVEMENTS_TABLE = CashMovementRow.__tablename__
+CUSTOMERS_TABLE = CustomerRow.__tablename__
 
 OWNER_KEY = 'owner'
 PRODUCT_SORT_KEY = 'sku'

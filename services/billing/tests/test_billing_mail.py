@@ -23,7 +23,7 @@ from models.billing import OWNER_KEY, SETTINGS_TABLE, SETTING_SORT_KEY
 from schemas.billing import BillingError, BillingSettings, Buyer, SaleNoteOut
 from schemas.billing_siat import CatalogEntry, CatalogOut, SiatCatalog
 from services import billing, billing_invoice_pdf, billing_mail, billing_sales
-from tests.test_billing import CASHIER, OWNER, _dynamodb # pylint: disable=unused-import
+from tests.test_billing import CASHIER, OWNER, _database # pylint: disable=unused-import
 from tests.test_billing_sale_invoice import ( # pylint: disable=unused-import
     BUYER,
     _cancelled_at_sin,
@@ -96,15 +96,15 @@ def test_text_the_font_lacks_is_folded():
 
 
 def test_the_roll_is_as_long_as_the_invoice(
-    dynamodb,
+    db,
     sent # pylint: disable=unused-argument
 ):
     '''
         One page, 80 mm wide, that grows with the lines.
     '''
-    _invoicing_shop(dynamodb)
-    settings = billing.get_settings(dynamodb, OWNER)
-    note = _sell(dynamodb)
+    _invoicing_shop(db)
+    settings = billing.get_settings(db, OWNER)
+    note = _sell(db)
     longer = note.model_copy(update = {'lines': note.lines * 6})
 
     short_pdf = billing_invoice_pdf.invoice_pdf(note, settings)
@@ -119,7 +119,7 @@ def test_the_roll_is_as_long_as_the_invoice(
 
 
 def test_a_buyer_with_an_address_gets_the_invoice(
-    dynamodb,
+    db,
     sent, # pylint: disable=unused-argument
     ses
 ):
@@ -127,9 +127,9 @@ def test_a_buyer_with_an_address_gets_the_invoice(
         From BearSoft, with the PDF and the very XML the SIN received; the
         sale keeps when it went out.
     '''
-    _invoicing_shop(dynamodb)
+    _invoicing_shop(db)
 
-    note = _sell(dynamodb, MAILED_BUYER)
+    note = _sell(db, MAILED_BUYER)
 
     mail = ses.mails[0]
     assert mail['To'] == 'ana@example.com'
@@ -139,29 +139,29 @@ def test_a_buyer_with_an_address_gets_the_invoice(
              for part in mail.iter_attachments()}
     number = note.invoice.number
     assert files[f'factura-{number}.pdf'].startswith(b'%PDF')
-    stored = billing_sales.read_sale(dynamodb, OWNER, note.sale_id)
+    stored = billing_sales.read_sale(db, OWNER, note.sale_id)
     assert files[f'factura-{number}.xml'].decode('utf-8') == stored['invoice_xml']
     assert stored['invoice']['emailed_at']
 
 
 def test_no_address_no_mail(
-    dynamodb,
+    db,
     sent, # pylint: disable=unused-argument
     ses
 ):
     '''
         A buyer who gave no address is not written to.
     '''
-    _invoicing_shop(dynamodb)
+    _invoicing_shop(db)
 
-    note = _sell(dynamodb)
+    note = _sell(db)
 
     assert not ses.mails
     assert note.invoice.emailed_at is None
 
 
 def test_a_failed_send_keeps_the_sale_and_can_be_sent_again(
-    dynamodb,
+    db,
     sent, # pylint: disable=unused-argument
     ses
 ):
@@ -169,19 +169,19 @@ def test_a_failed_send_keeps_the_sale_and_can_be_sent_again(
         The invoice is valid without the mail; the shop sends it again once
         SES takes it.
     '''
-    _invoicing_shop(dynamodb)
+    _invoicing_shop(db)
     ses.refuse = True
 
-    note = _sell(dynamodb, MAILED_BUYER)
+    note = _sell(db, MAILED_BUYER)
 
     assert note.invoice.state.value == 'ACCEPTED'
     assert note.invoice.emailed_at is None
     with pytest.raises(ServiceUnavailableError) as refused:
-        billing_sales.resend_invoice(dynamodb, OWNER, note.sale_id)
+        billing_sales.resend_invoice(db, OWNER, note.sale_id)
     assert refused.value.detail == BillingError.MAIL_NOT_SENT.value
 
     ses.refuse = False
-    resent = billing_sales.resend_invoice(dynamodb, OWNER, note.sale_id)
+    resent = billing_sales.resend_invoice(db, OWNER, note.sale_id)
     assert resent.invoice.emailed_at
     assert len(ses.mails) == 1
 
@@ -192,7 +192,7 @@ def test_a_failed_send_keeps_the_sale_and_can_be_sent_again(
     (None, BillingError.SALE_NOT_INVOICED)
 ])
 def test_a_resend_needs_an_invoice_and_an_address(
-    dynamodb,
+    db,
     sent, # pylint: disable=unused-argument
     ses, # pylint: disable=unused-argument
     buyer,
@@ -201,20 +201,20 @@ def test_a_resend_needs_an_invoice_and_an_address(
     '''
         Nothing to send, or nowhere to send it.
     '''
-    _invoicing_shop(dynamodb)
+    _invoicing_shop(db)
     if buyer is None:
-        billing.save_settings(dynamodb, OWNER, BillingSettings(
+        billing.save_settings(db, OWNER, BillingSettings(
             trade_name = 'Consultora Demo', document = '4746720010', invoicing_enabled = False))
-    note = _sell(dynamodb, buyer or BUYER)
+    note = _sell(db, buyer or BUYER)
 
     with pytest.raises(InvalidInputError) as refused:
-        billing_sales.resend_invoice(dynamodb, OWNER, note.sale_id)
+        billing_sales.resend_invoice(db, OWNER, note.sale_id)
 
     assert refused.value.detail == code.value
 
 
 def test_a_cancelled_invoice_is_notified_with_its_reason(
-    dynamodb,
+    db,
     sent, # pylint: disable=unused-argument
     cancelled_at_sin, # pylint: disable=unused-argument
     ses
@@ -223,17 +223,17 @@ def test_a_cancelled_invoice_is_notified_with_its_reason(
         The notice carries the number, the CUF and the reason as the SIN's
         catalogue names it.
     '''
-    _invoicing_shop(dynamodb)
-    billing.write_item(dynamodb, SETTINGS_TABLE, {
+    _invoicing_shop(db)
+    billing.write_item(db, SETTINGS_TABLE, {
         OWNER_KEY: OWNER,
         SETTING_SORT_KEY: f'siat#catalog#{SiatCatalog.CANCELLATION_REASONS.name}',
         **CatalogOut(catalog = SiatCatalog.CANCELLATION_REASONS, synced_at = '2026-10-28',
                      entries = [CatalogEntry(code = '1', description = 'FACTURA MAL EMITIDA')]
                      ).model_dump(mode = 'json')
     })
-    note = _sell(dynamodb, MAILED_BUYER)
+    note = _sell(db, MAILED_BUYER)
 
-    billing_sales.cancel_sale(dynamodb, OWNER, note.sale_id, CASHIER, 1)
+    billing_sales.cancel_sale(db, OWNER, note.sale_id, CASHIER, 1)
 
     notice = ses.mails[1]
     body = notice.get_content()
@@ -243,20 +243,20 @@ def test_a_cancelled_invoice_is_notified_with_its_reason(
 
 
 def test_the_resend_controller_returns_the_sale(
-    dynamodb,
+    db,
     sent, # pylint: disable=unused-argument
     ses
 ):
     '''
         The endpoint's controller hands back the sale, audited.
     '''
-    _invoicing_shop(dynamodb)
-    note = _sell(dynamodb, MAILED_BUYER)
+    _invoicing_shop(db)
+    note = _sell(db, MAILED_BUYER)
 
     with patch.object(utils, '_audit_payload', lambda *_: {}), \
             patch.object(utils, 'send_audit_event', AsyncMock()) as audited:
         resent = asyncio.run(controllers.resend_invoice_controller(
-            dynamodb_resource = dynamodb, owner = OWNER, sale_id = note.sale_id,
+            db = db, owner = OWNER, sale_id = note.sale_id,
             request = None, current_user = CASHIER
         ))
 

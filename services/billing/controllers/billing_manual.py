@@ -6,7 +6,7 @@
     `@handle_service_errors`, and every one that changes something carries
     `@audit_event`.
 '''
-from boto3.resources.base import ServiceResource
+from sqlalchemy.orm import Session
 from fastapi import Request
 
 from core.utils import audit_event, handle_service_errors
@@ -30,7 +30,7 @@ SERVICE = 'BILLING'
 
 @handle_service_errors(SERVICE)
 async def list_cafcs_controller(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     request: Request, # pylint: disable=unused-argument
     current_user: str # pylint: disable=unused-argument
@@ -38,13 +38,13 @@ async def list_cafcs_controller(
     '''
         The shop's CAFCs.
     '''
-    return billing_manual.list_cafcs(dynamodb_resource, owner)
+    return billing_manual.list_cafcs(db, owner)
 
 
 @handle_service_errors(SERVICE)
 @audit_event(SERVICE, 'SiatCafc', 'CREATE', id_field = 'cafc')
 async def register_cafc_controller(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     cafc: CafcIn,
     request: Request, # pylint: disable=unused-argument
@@ -53,12 +53,12 @@ async def register_cafc_controller(
     '''
         Keeps a CAFC and its range.
     '''
-    return billing_manual.register_cafc(dynamodb_resource, owner, cafc)
+    return billing_manual.register_cafc(db, owner, cafc)
 
 
 @handle_service_errors(SERVICE)
 async def list_manual_contingencies_controller(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     request: Request, # pylint: disable=unused-argument
     current_user: str # pylint: disable=unused-argument
@@ -66,13 +66,13 @@ async def list_manual_contingencies_controller(
     '''
         The shop's manual contingencies.
     '''
-    return billing_manual.list_manual_contingencies(dynamodb_resource, owner)
+    return billing_manual.list_manual_contingencies(db, owner)
 
 
 @handle_service_errors(SERVICE)
 @audit_event(SERVICE, 'ManualContingency', 'OPEN', id_field = 'contingency_id')
 async def open_manual_contingency_controller(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     contingency: ManualContingencyIn,
     request: Request, # pylint: disable=unused-argument
@@ -81,14 +81,14 @@ async def open_manual_contingency_controller(
     '''
         Opens a contingency of paper invoices.
     '''
-    return billing_manual.open_manual_contingency(dynamodb_resource, owner, contingency,
+    return billing_manual.open_manual_contingency(db, owner, contingency,
                                                   current_user)
 
 
 @handle_service_errors(SERVICE)
 @audit_event(SERVICE, 'SaleNote', 'TRANSCRIBE')
 async def transcribe_invoice_controller(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     transcription: ManualTranscription,
     request: Request,
@@ -98,18 +98,18 @@ async def transcribe_invoice_controller(
         Transcribes one paper invoice: a sale like any other, so it reaches
         SmartDecisions too when the shop wants it.
     '''
-    sale = billing_manual.transcribe_invoice(dynamodb_resource, owner,
+    sale = billing_manual.transcribe_invoice(db, owner,
                                              transcription.contingency_id,
                                              transcription.invoice, current_user)
-    share_sale(dynamodb_resource, owner, sale, request)
-    share_movement(dynamodb_resource, owner, sale.created_at, request)
+    share_sale(db, owner, sale, request)
+    share_movement(db, owner, sale.created_at, request)
     return sale
 
 
 @handle_service_errors(SERVICE)
 @audit_event(SERVICE, 'ManualContingency', 'SEND')
 async def send_manual_contingency_controller(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     contingency_id: str,
     request: Request, # pylint: disable=unused-argument
@@ -118,4 +118,4 @@ async def send_manual_contingency_controller(
     '''
         Sends the transcribed invoices to the SIN.
     '''
-    return billing_manual.send_manual_contingency(dynamodb_resource, owner, contingency_id)
+    return billing_manual.send_manual_contingency(db, owner, contingency_id)

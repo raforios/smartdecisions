@@ -6,27 +6,29 @@
     the nota de venta. Wires the billing router and exposes the
     Lambda-friendly ASGI handler via Mangum.
 '''
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 import socket
 from datetime import date, datetime, timezone
 from typing import Any
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 
-import boto3
-from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import HTMLResponse
 
 from mangum import Mangum
+from sqlalchemy import Table, func, inspect, select
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import SQLAlchemyError
 import uvicorn
 
 from core.api_exceptions import setup_exception_handlers
-from core.db_connection_dydb import dynamodb_resource
+from core.db_connection import ENGINE, GET_DB_TRANSACTION, Base
 from core.security import require_roles
 from core.environment import load_and_validate_env_vars
 from core.logger_config import custom_logger as logger
+from models.billing_tables import TABLES
 from routes.billing import router as billing_router
 from routes.billing_cash import router as billing_cash_router
 from routes.billing_customers import router as billing_customers_router
@@ -62,16 +64,23 @@ OPENAPI_URL = f'{DOCS_BASE}/openapi.json'
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
     '''
-        Nothing to provision at startup.
+        Creates the tables that are missing when the service starts, as
+        LOCALIZATION and TRADE do: SQLAlchemy builds them from the models,
+        and a table that exists is left as it is.
 
-        The DynamoDB tables are created by `services/ci/api/
-        create_dynamodb_tables.sh`, which is reviewed and run on purpose. A
-        service that provisioned its own storage on every cold start would be
-        one deploy away from creating a table nobody agreed to.
+        Raises:
+            RuntimeError: The database could not be prepared; the service
+                does not start on half a schema.
     '''
-    message = 'Application startup: billing service ready.'
+    try:
+        Base.metadata.create_all(bind = ENGINE, tables = TABLES)
+    except SQLAlchemyError as error:
+        error_msg = f'Database initialization failed on startup: {error}'
+        logger.critical(error_msg, exc_info = True)
+        raise RuntimeError('Database initialization failed during application startup.') from error
+    message = 'Application startup: billing tables created or verified.'
     logger.info(message)
     yield
 
@@ -138,81 +147,63 @@ def root() -> dict[str, Any]:
 # The health of the tables lives here, in the service shell, next to the
 # public health check: every service answers it the same way.
 def describe_table(
-    client: Any,
-    name: str
+    engine: Engine,
+    table: Table
 ) -> TableHealth:
     '''
-        One table as DynamoDB describes it. A table that does not exist is
+        One table as the database sees it. A table that does not exist is
         MISSING; one that cannot be read for any other reason, UNREACHABLE.
 
         Args:
-            client (Any): A boto3 DynamoDB client.
-            name (str): Table name.
+            engine (Engine): The service's database.
+            table (Table): The table, as its model defines it.
 
         Returns:
-            TableHealth: The table's state and DynamoDB's approximate counts.
+            TableHealth: The table's state, its rows and, on PostgreSQL, its size.
     '''
     try:
-        table = client.describe_table(TableName = name)['Table']
-    except ClientError as error:
-        code = error.response.get('Error', {}).get('Code')
-        if code == 'ResourceNotFoundException':
-            error_msg = f'Health check: table {name} does not exist.'
-            logger.error(error_msg)
-            return TableHealth(name = name, status = TableState.MISSING)
-        error_msg = f'Health check: table {name} could not be described ({code}).'
+        with engine.connect() as connection:
+            if not inspect(connection).has_table(table.name):
+                error_msg = f'Health check: table {table.name} does not exist.'
+                logger.error(error_msg)
+                return TableHealth(name = table.name, status = TableState.MISSING)
+            rows = connection.execute(select(func.count()).select_from(table)).scalar_one()
+            size = (connection.execute(select(func.pg_total_relation_size(table.name))
+                                       ).scalar_one()
+                    if engine.dialect.name == 'postgresql' else None)
+    except SQLAlchemyError as error:
+        error_msg = f'Health check: table {table.name} could not be read: {error}'
         logger.error(error_msg)
-        return TableHealth(name = name, status = TableState.UNREACHABLE)
-    except BotoCoreError as error:
-        error_msg = f'Health check: table {name} could not be described: {error}'
-        logger.error(error_msg)
-        return TableHealth(name = name, status = TableState.UNREACHABLE)
-    return TableHealth(
-        name = name,
-        status = TableState(table['TableStatus']),
-        item_count = table.get('ItemCount'),
-        size_bytes = table.get('TableSizeBytes')
-    )
+        return TableHealth(name = table.name, status = TableState.UNREACHABLE)
+    return TableHealth(name = table.name, status = TableState.ACTIVE,
+                       item_count = rows, size_bytes = size)
 
 
 def tables_health(
-    client: Any,
+    engine: Engine,
     service: str,
-    names: list[str]
+    tables: list[Table]
 ) -> TablesHealthResponse:
     '''
         Every table the service uses, and whether all of them are active.
 
         Args:
-            client (Any): A boto3 DynamoDB client.
+            engine (Engine): The service's database.
             service (str): Service code.
-            names (list[str]): The service's table names.
+            tables (list[Table]): The service's tables.
 
         Returns:
             TablesHealthResponse: One entry per table.
     '''
-    tables = [describe_table(client, name) for name in names]
-    message = f'Health check of {service}: {len(tables)} tables read.'
+    described = [describe_table(engine, table) for table in tables]
+    message = f'Health check of {service}: {len(described)} tables read.'
     logger.info(message)
     return TablesHealthResponse(
         service = service,
-        healthy = all(table.status == TableState.ACTIVE for table in tables),
+        healthy = all(table.status == TableState.ACTIVE for table in described),
         checked_at = datetime.now(timezone.utc),
-        tables = tables
+        tables = described
     )
-
-
-# The tables this service reads and writes, by the variables that name them.
-HEALTH_TABLE_VARS = (
-    'DYNAMODB_TABLE_NAME_BILLING_PRODUCTS',
-    'DYNAMODB_TABLE_NAME_BILLING_LOTS',
-    'DYNAMODB_TABLE_NAME_BILLING_SALES',
-    'DYNAMODB_TABLE_NAME_BILLING_PURCHASES',
-    'DYNAMODB_TABLE_NAME_BILLING_SETTINGS',
-    'DYNAMODB_TABLE_NAME_BILLING_CASH_SESSIONS',
-    'DYNAMODB_TABLE_NAME_BILLING_CASH_MOVEMENTS',
-    'DYNAMODB_TABLE_NAME_SERVICE_PARAMETERS',
-)
 
 
 @app.get(
@@ -226,9 +217,7 @@ def tables_health_endpoint() -> TablesHealthResponse:
         The state of every table this service uses (ADMIN only): the table
         names stay off the public health check (Rafael, 21-oct-2026).
     '''
-    names = load_and_validate_env_vars(env_vars = dict.fromkeys(HEALTH_TABLE_VARS, str))
-    return tables_health(boto3.client('dynamodb'), 'billing',
-                         [names[variable] for variable in HEALTH_TABLE_VARS])
+    return tables_health(ENGINE, 'billing', TABLES)
 
 
 @app.get('/openapi.json', include_in_schema = False)
@@ -324,7 +313,10 @@ def handler(
             Any: The HTTP response, or what the contingency run touched.
     '''
     if isinstance(event, dict) and event.get('task') == _CONTINGENCY_TASK:
-        done = billing_contingency.run_scheduled(dynamodb_resource)
+        # Outside a request there is no dependency to open the session: the
+        # run takes the same transaction a route gets.
+        with contextmanager(GET_DB_TRANSACTION)() as db:
+            done = billing_contingency.run_scheduled(db)
         message = f'Scheduled SIAT contingency run touched {len(done)} row(s).'
         logger.info(message)
         return {'touched': done}

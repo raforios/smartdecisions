@@ -139,7 +139,7 @@ un solo microservicio con varias partes, como FINANCE) y MINING_ANALYSIS
 (minerales y «vender hoy o esperar»).
 
 **BILLING** (antes SUPPLIES) es el otro producto propio: facturación de
-comercios sobre DynamoDB, con las farmacias como primer vertical. Se vende solo
+comercios sobre PostgreSQL, con las farmacias como primer vertical. Se vende solo
 o junto a SmartDecisions.
 
 **Dónde guarda sus datos cada servicio** (Rafael, 10-nov-2026): el que necesita
@@ -148,6 +148,26 @@ PostgreSQL compartida**, con **su propia base de datos, usuario y contraseña**;
 PostgreSQL no consulta entre bases, así que ninguno lee las tablas de otro. El
 resto (AUTH, EVENTS, FILES, AI, MINING_ANALYSIS, QUOTES) sigue en DynamoDB; ML_FUNCTIONS
 no guarda nada. La red y la instancia las crea `services/ci/api/create_private_network.sh`.
+- **Un servicio en PostgreSQL guarda todo en PostgreSQL** (Rafael, 10-nov-2026):
+  sus tablas, sus parámetros (`<servicio>_parameters`) y su chequeo de salud.
+  Los nombres de las tablas viven en los modelos (`__tablename__`), como en
+  TRADE y LOCALIZATION, nunca en el `.env`. Las tablas las crea SQLAlchemy al
+  arrancar (`Base.metadata.create_all` en el `lifespan`); el único SQL a mano
+  es el INSERT de los parámetros.
+- **Los modelos SQL siguen el estándar de TRADE, FORMS y LOCALIZATION**
+  (Rafael, 10-nov-2026): los modelos de BILLING del paso 2 no lo seguían.
+  Las tablas llevan el prefijo del servicio (`billing_*`), **sin `t_`**: ese
+  prefijo lo pidió BINARIA para sus servicios y no es el estándar propio.
+  **Se normalizan** (formas normales): sin JSON ni listas, sin dependencias
+  transitivas, sin datos calculables guardados; toda redundancia que quede
+  se escribe en el modelo con su motivo.
+- **La venta se registra antes de facturar** (Rafael, 10-nov-2026): primero
+  se guarda la venta y después se emite la factura y se envía el correo; un
+  rechazo del SIN no deshace la venta registrada.
+- **DynamoDB junto a PostgreSQL sólo en casos como FORMS** (Rafael,
+  10-nov-2026): un servicio transaccional que además guarda documentos sin
+  esquema. Sólo ahí van `core/crud_dydb.py` y `core/db_connection_dydb.py`;
+  un servicio que pasa a PostgreSQL no los conserva.
 
 **De referencia al crear uno nuevo:** `quotes` para DynamoDB; para PostgreSQL,
 `core/db_connection.py` y el skill `/nuevo-microservicio`. Todo debe ser uniforme entre servicios: mismos nombres,

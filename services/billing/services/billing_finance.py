@@ -26,7 +26,7 @@
 '''
 from typing import Any
 
-from boto3.resources.base import ServiceResource
+from sqlalchemy.orm import Session
 from fastapi import Request
 
 from core.environment import load_and_validate_env_vars
@@ -103,7 +103,7 @@ def _month_before(month: str) -> str:
 
 
 def _documents(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     table: tuple[str, str],
     since: str
@@ -112,7 +112,7 @@ def _documents(
         A shop's sales or purchases from the first day of a month on.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             table (tuple[str, str]): The table and its sort key.
             since (str): 'YYYY-MM', the first month read.
@@ -121,7 +121,7 @@ def _documents(
             list[dict[str, Any]]: The documents, oldest first.
     '''
     name, sort_key = table
-    return read_partition(dynamodb_resource, name, owner, SortBounds(
+    return read_partition(db, name, owner, SortBounds(
         sort_key = sort_key, between = date_window(f'{since}-01', None)))
 
 
@@ -270,7 +270,7 @@ def _month_amounts(
 
 
 def finance_rows(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     first_month: str
 ) -> list[dict[str, Any]]:
@@ -279,7 +279,7 @@ def finance_rows(
         current one, as FINANCE's monthly rows.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             first_month (str): 'YYYY-MM', the month the change happened in.
 
@@ -292,12 +292,12 @@ def finance_rows(
         reach = _month_before(reach)
     # Every purchase, not only the recent ones: a lot on the shelf may come
     # from any of them, and its invoice decides what it is worth.
-    purchases = read_partition(dynamodb_resource, PURCHASES_TABLE, owner)
-    lots = read_partition(dynamodb_resource, LOTS_TABLE, owner)
-    data = {'sales': _documents(dynamodb_resource, owner, (SALES_TABLE, SALE_SORT_KEY), reach),
+    purchases = read_partition(db, PURCHASES_TABLE, owner)
+    lots = read_partition(db, LOTS_TABLE, owner)
+    data = {'sales': _documents(db, owner, (SALES_TABLE, SALE_SORT_KEY), reach),
             'purchases': purchases, 'lot_factor': lot_shares(lots, purchases)}
     units = {sku: product.get('unit') for sku, product in
-             products_by_sku(dynamodb_resource, owner).items()}
+             products_by_sku(db, owner).items()}
     shelf = sum(float(lot['quantity_remaining']) * float(lot['unit_cost']) *
                 data['lot_factor'][lot['lot_id']] for lot in lots)
     rows: list[dict[str, Any]] = []
@@ -312,7 +312,7 @@ def finance_rows(
 
 
 def share_month(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     day: str,
     request: Request | None
@@ -322,7 +322,7 @@ def share_month(
         every month after it, when the shop wants it.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             day (str): When the change happened, ISO date or timestamp.
             request (Request | None): The incoming request, for the token.
@@ -330,6 +330,6 @@ def share_month(
     first_month = str(day)[:7]
     if not first_month or first_month > get_current_time_gmt().date().isoformat()[:7]:
         return
-    share_if_wanted(dynamodb_resource, owner, request, (
+    share_if_wanted(db, owner, request, (
         FINANCE_QUEUE_URL, LOADS_PATH,
-        {'flow': 'PROCESSED', 'rows': finance_rows(dynamodb_resource, owner, first_month)}))
+        {'flow': 'PROCESSED', 'rows': finance_rows(db, owner, first_month)}))

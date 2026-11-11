@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
-from boto3.resources.base import ServiceResource
+from sqlalchemy.orm import Session
 
 from core.exceptions import InvalidInputError, RegisterNotFoundError, ServiceUnavailableError
 from core.logger_config import custom_logger as logger
@@ -390,14 +390,14 @@ class _IssuedNote:
 
 
 def _stamp_note(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str
 ) -> _Stamp:
     '''
         Takes the next note number and builds its CUF with the codes in force.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
 
         Returns:
@@ -407,9 +407,9 @@ def _stamp_note(
             ServiceUnavailableError: The SIAT is unreachable: a note is only
                 issued online.
     '''
-    codes = current_codes(dynamodb_resource, owner)
-    emitter = emitter_for(dynamodb_resource, owner)
-    number = take_counter(dynamodb_resource, owner, f'{CREDIT_NOTE_COUNTER_PREFIX}'
+    codes = current_codes(db, owner)
+    emitter = emitter_for(db, owner)
+    number = take_counter(db, owner, f'{CREDIT_NOTE_COUNTER_PREFIX}'
                           f'{emitter.branch}#{emitter.point_of_sale or 0}')
     now = get_current_time_gmt()
     # The CUF carries milliseconds and the XML the same moment: cut once.
@@ -424,7 +424,7 @@ def _stamp_note(
 
 
 def _issue_note(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     stored: dict[str, Any],
     returned: list[CreditNoteLineOut],
@@ -434,7 +434,7 @@ def _issue_note(
         Builds the note's XML and hands it to the SIN.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             stored (dict[str, Any]): The sale as stored, with its invoice.
             returned (list[CreditNoteLineOut]): What comes back.
@@ -448,9 +448,9 @@ def _issue_note(
             ServiceUnavailableError: The SIAT is unreachable.
     '''
     invoice = SaleInvoice(**stored['invoice'])
-    products = products_by_sku(dynamodb_resource, owner)
-    settings = get_settings(dynamodb_resource, owner)
-    stamp = _stamp_note(dynamodb_resource, owner)
+    products = products_by_sku(db, owner)
+    settings = get_settings(db, owner)
+    stamp = _stamp_note(db, owner)
     amount = round(sum(line.total for line in returned), MONEY_DECIMALS)
     xml = build_credit_note_xml(
         CreditNoteIssuer(nit = stamp.emitter.nit, trade_name = settings.trade_name,
@@ -483,7 +483,7 @@ def _issue_note(
 
 
 def return_sale(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     request: SaleReturn,
     returned_by: str
@@ -493,7 +493,7 @@ def return_sale(
         Crédito-Débito, and undoes it once the SIN accepts.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             request (SaleReturn): The sale and what comes back.
             returned_by (str): Who takes it back; the cash leaves their till.
@@ -509,20 +509,20 @@ def return_sale(
                 homologated, or the SIN refused the note.
             ServiceUnavailableError: The SIAT is unreachable; nothing changed.
     '''
-    stored = read_sale(dynamodb_resource, owner, request.sale_id)
+    stored = read_sale(db, owner, request.sale_id)
     _check_returnable(stored)
     lines = _returned_lines(stored, request)
     amount = round(sum(line.total for line in lines), MONEY_DECIMALS)
     refunds = _refunds(stored, amount)
     cash = cash_of(refunds)
     # Before the SIN: a return the drawer cannot pay must not reach it.
-    session_id = require_sale_session(dynamodb_resource, owner, returned_by)
-    require_cash(dynamodb_resource, owner, session_id, cash)
+    session_id = require_sale_session(db, owner, returned_by)
+    require_cash(db, owner, session_id, cash)
 
-    issued = _issue_note(dynamodb_resource, owner, stored, lines, returned_by)
+    issued = _issue_note(db, owner, stored, lines, returned_by)
 
-    give_back(dynamodb_resource, owner, {line.sku: line.allocations for line in lines})
-    movement_id = (write_movement(dynamodb_resource, owner, returned_by, session_id, ExpenseIn(
+    give_back(db, owner, {line.sku: line.allocations for line in lines})
+    movement_id = (write_movement(db, owner, returned_by, session_id, ExpenseIn(
         expense_type = ExpenseType.REFUND, amount = cash, concept = stored['number']))
         if cash > 0 else None)
     stamp = issued.stamp
@@ -539,8 +539,8 @@ def return_sale(
     )
     stored.setdefault('credit_notes', []).append(
         {**note.model_dump(mode = 'json'), 'xml': issued.xml})
-    write_item(dynamodb_resource, SALES_TABLE, stored)
-    note = _mail_note(dynamodb_resource, owner, stored, note)
+    write_item(db, SALES_TABLE, stored)
+    note = _mail_note(db, owner, stored, note)
 
     message = (f'Credit note {stamp.number} of sale {stored["number"]} accepted for '
                f'{owner}: returned {amount}.')
@@ -549,7 +549,7 @@ def return_sale(
 
 
 def _mail_note(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     stored: dict[str, Any],
     note: CreditNoteOut
@@ -560,7 +560,7 @@ def _mail_note(
         valid anyway, and the note shows it was not sent.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             stored (dict[str, Any]): The sale as stored, the note already in it.
             note (CreditNoteOut): The note.
@@ -573,15 +573,15 @@ def _mail_note(
     item = next(item for item in stored['credit_notes']
                 if item['credit_note_id'] == note.credit_note_id)
     if not send_credit_note(CreditNoteMail(sale_out(stored), note), item['xml'],
-                            get_settings(dynamodb_resource, owner)):
+                            get_settings(db, owner)):
         return note
     item['emailed_at'] = now_iso()
-    write_item(dynamodb_resource, SALES_TABLE, stored)
+    write_item(db, SALES_TABLE, stored)
     return note.model_copy(update = {'emailed_at': item['emailed_at']})
 
 
 def list_credit_notes(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     sale_id: str
 ) -> CreditNotesResponse:
@@ -589,7 +589,7 @@ def list_credit_notes(
         The returns of one sale.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             sale_id (str): The sale.
 
@@ -599,7 +599,7 @@ def list_credit_notes(
         Raises:
             RegisterNotFoundError: No such sale in this shop.
     '''
-    stored = read_sale(dynamodb_resource, owner, sale_id)
+    stored = read_sale(db, owner, sale_id)
     if stored is None:
         raise RegisterNotFoundError(detail = BillingError.SALE_NOT_FOUND.value)
     items = [note_out(note) for note in stored.get('credit_notes') or []]
@@ -607,7 +607,7 @@ def list_credit_notes(
 
 
 def cancel_credit_note(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     cancellation: CreditNoteCancellation,
     cancelled_by: str
@@ -621,7 +621,7 @@ def cancel_credit_note(
         owing units to a note the SIN no longer holds.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             cancellation (CreditNoteCancellation): The sale, the note and why.
             cancelled_by (str): Who cancels it.
@@ -636,7 +636,7 @@ def cancel_credit_note(
                 are no longer on the shelf, or the SIN refused.
             ServiceUnavailableError: The SIAT is unreachable; nothing changed.
     '''
-    stored = read_sale(dynamodb_resource, owner, cancellation.sale_id)
+    stored = read_sale(db, owner, cancellation.sale_id)
     position, note = find_note(stored, cancellation.credit_note_id)
     if note.state != InvoiceState.ACCEPTED:
         raise InvalidInputError(detail = ReturnError.CREDIT_NOTE_CANCELLED.value)
@@ -645,40 +645,40 @@ def cancel_credit_note(
     if get_current_time_gmt().date() > cancellation_deadline(note.issued_at):
         raise InvalidInputError(detail = BillingError.CANCELLATION_DEADLINE_PASSED.value)
     if note.refund_session_id:
-        require_till_open(dynamodb_resource, owner, note.refund_session_id)
+        require_till_open(db, owner, note.refund_session_id)
 
     units = {line.sku: line.allocations for line in note.lines}
-    draw_down(dynamodb_resource, owner, units)
+    draw_down(db, owner, units)
     try:
         receipt = siat_client.cancel_credit_note(
-            emitter_for(dynamodb_resource, owner),
-            _cancellation_request(dynamodb_resource, owner, note.cuf, cancellation.reason_code))
+            emitter_for(db, owner),
+            _cancellation_request(db, owner, note.cuf, cancellation.reason_code))
     except ServiceUnavailableError:
-        give_back(dynamodb_resource, owner, units)
+        give_back(db, owner, units)
         raise
     if not receipt.accepted:
-        give_back(dynamodb_resource, owner, units)
+        give_back(db, owner, units)
         error_msg = (f'SIAT refused to cancel credit note {note.number} of sale '
                      f'{stored["number"]} for {owner}: {receipt.messages or "no messages"}')
         logger.error(error_msg)
         raise InvalidInputError(detail = BillingError.SIAT_REFUSED.value)
 
     if note.refund_movement_id:
-        void_movement(dynamodb_resource, owner, note.refund_session_id,
+        void_movement(db, owner, note.refund_session_id,
                       note.refund_movement_id, cancelled_by)
     cancelled = note.model_copy(update = {
         'state': InvoiceState.CANCELLED, 'cancellation_reason': cancellation.reason_code,
         'siat_state': receipt.state, 'cancelled_at': now_iso(), 'cancelled_by': cancelled_by
     })
     stored['credit_notes'][position].update(cancelled.model_dump(mode = 'json'))
-    write_item(dynamodb_resource, SALES_TABLE, stored)
+    write_item(db, SALES_TABLE, stored)
     if buyer_email(stored):
         reasons = {entry.code: entry.description for entry in get_catalog(
-            dynamodb_resource, owner, SiatCatalog.CANCELLATION_REASONS).entries}
+            db, owner, SiatCatalog.CANCELLATION_REASONS).entries}
         send_credit_note_cancellation(
             CreditNoteMail(sale_out(stored), cancelled),
             reasons.get(str(cancellation.reason_code), str(cancellation.reason_code)),
-            get_settings(dynamodb_resource, owner))
+            get_settings(db, owner))
 
     message = f'Credit note {note.number} of sale {stored["number"]} cancelled for {owner}.'
     logger.info(message)
@@ -725,7 +725,7 @@ def find_note(
 
 
 def _cancellation_request(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     cuf: str,
     reason_code: int
@@ -734,7 +734,7 @@ def _cancellation_request(
         The SIN's cancellation of one document, with the codes in force today.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             cuf (str): The note's CUF.
             reason_code (int): Code of CANCELLATION_REASONS.
@@ -742,13 +742,13 @@ def _cancellation_request(
         Returns:
             InvoiceCancellation: The request.
     '''
-    codes = current_codes(dynamodb_resource, owner)
+    codes = current_codes(db, owner)
     return InvoiceCancellation(cuis = codes.cuis, cufd = codes.cufd, cuf = cuf,
                                reason_code = reason_code)
 
 
 def credit_note_qr(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     ref: CreditNoteRef
 ) -> InvoiceQrOut:
@@ -756,7 +756,7 @@ def credit_note_qr(
         The QR a note prints, drawn from the link it stored.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             ref (CreditNoteRef): The sale and the note.
 
@@ -766,5 +766,5 @@ def credit_note_qr(
         Raises:
             RegisterNotFoundError: No such sale or note in this shop.
     '''
-    _, note = find_note(read_sale(dynamodb_resource, owner, ref.sale_id), ref.credit_note_id)
+    _, note = find_note(read_sale(db, owner, ref.sale_id), ref.credit_note_id)
     return InvoiceQrOut(sale_id = ref.sale_id, svg = qr_svg(note.qr_url))

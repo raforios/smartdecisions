@@ -5,15 +5,16 @@
     money of its month: the financial analysis gets the month again and the
     commercial one gets today's shelf, both only when the shop wants it.
 '''
-from boto3.resources.base import ServiceResource
+from sqlalchemy.orm import Session
 from fastapi import Request
 
-from services.billing_bridge import share_stock
+from schemas.billing_returns import CreditNoteOut
+from services.billing_bridge import share_return, share_stock
 from services.billing_finance import share_month
 
 
 def share_movement(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     day: str,
     request: Request | None
@@ -23,10 +24,30 @@ def share_movement(
         to COMMERCIAL.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             day (str): When the movement's money counts, ISO date or timestamp.
             request (Request | None): The incoming request, for the token.
     '''
-    share_month(dynamodb_resource, owner, day, request)
-    share_stock(dynamodb_resource, owner, request)
+    share_month(db, owner, day, request)
+    share_stock(db, owner, request)
+
+
+def share_credit_note(
+    db: Session,
+    owner: str,
+    note: CreditNoteOut,
+    request: Request | None
+) -> None:
+    '''
+        Sends a credit note —issued, cancelled or its cancellation reverted—
+        and the movement it made, on the day it was issued.
+
+        Args:
+            db (Session): The database session.
+            owner (str): The shop.
+            note (CreditNoteOut): The credit note just issued or changed.
+            request (Request | None): The incoming request, for the token.
+    '''
+    share_return(db, owner, note, request)
+    share_movement(db, owner, note.issued_at, request)

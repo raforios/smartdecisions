@@ -11,7 +11,7 @@
 '''
 from typing import Any
 
-from boto3.resources.base import ServiceResource
+from sqlalchemy.orm import Session
 
 from core.exceptions import RegisterNotFoundError
 from core.logger_config import custom_logger as logger
@@ -35,7 +35,6 @@ from services.billing import (
     SortBounds,
     date_window,
     document_id,
-    from_dynamo,
     get_settings,
     new_id,
     next_number,
@@ -44,12 +43,13 @@ from services.billing import (
     read_partition,
     write_item
 )
+from services.billing_store import get_item
 from services.billing_stock import create_lot
 
 
 
 def receive_purchase(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     note: PurchaseNoteIn,
     created_by: str
@@ -58,7 +58,7 @@ def receive_purchase(
         Records a delivery and puts its batches on the shelf.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The pharmacy.
             note (PurchaseNoteIn): What arrived.
             created_by (str): Who received it.
@@ -69,8 +69,8 @@ def receive_purchase(
         Raises:
             RegisterNotFoundError: A SKU is not in the catalogue.
     '''
-    settings = get_settings(dynamodb_resource, owner)
-    products = products_by_sku(dynamodb_resource, owner)
+    settings = get_settings(db, owner)
+    products = products_by_sku(db, owner)
 
     stamp = now_iso()
     purchase_id = document_id(stamp)
@@ -88,7 +88,7 @@ def receive_purchase(
             expiry_date = line.expiry_date.isoformat() if line.expiry_date else None,
             purchase_id = purchase_id
         )
-        create_lot(dynamodb_resource, owner, lot)
+        create_lot(db, owner, lot)
         lines.append(PurchaseLineOut(
             **line.model_dump(mode = 'json'), lot_id = lot.lot_id,
             total_cost = round(line.quantity * line.unit_cost, MONEY_DECIMALS)
@@ -96,7 +96,7 @@ def receive_purchase(
 
     item = PurchaseItem(
         owner = owner, purchase_id = purchase_id,
-        number = next_number(dynamodb_resource, owner,
+        number = next_number(db, owner,
                              PURCHASE_COUNTER_KEY, settings.purchase_series),
         supplier_name = note.supplier_name,
         supplier_document = note.supplier_document,
@@ -107,7 +107,7 @@ def receive_purchase(
         total_cost = round(sum(line.total_cost for line in lines), MONEY_DECIMALS),
         created_by = created_by, created_at = stamp
     )
-    write_item(dynamodb_resource, PURCHASES_TABLE, item.__dict__)
+    write_item(db, PURCHASES_TABLE, item.__dict__)
 
     message = (f'Purchase {item.number} received by {created_by} for {owner}: '
                f'{len(lines)} batch(es), cost {item.total_cost}.')
@@ -116,7 +116,7 @@ def receive_purchase(
 
 
 def get_purchase(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     purchase_id: str
 ) -> PurchaseNoteOut:
@@ -124,7 +124,7 @@ def get_purchase(
         One delivery note.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The pharmacy.
             purchase_id (str): Note to read.
 
@@ -134,17 +134,14 @@ def get_purchase(
         Raises:
             RegisterNotFoundError: No such note in this pharmacy.
     '''
-    response = dynamodb_resource.Table(PURCHASES_TABLE).get_item(
-        Key = {OWNER_KEY: owner, PURCHASE_SORT_KEY: purchase_id}
-    )
-    stored = from_dynamo(response.get('Item'))
+    stored = get_item(db, PURCHASES_TABLE, owner, purchase_id)
     if not stored:
         raise RegisterNotFoundError(detail = BillingError.PURCHASE_NOT_FOUND.value)
     return _purchase_out(stored)
 
 
 def list_purchases(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     date_from: str | None = None,
     date_to: str | None = None
@@ -153,7 +150,7 @@ def list_purchases(
         The delivery notes of a window, newest first.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The pharmacy.
             date_from (str | None): First day, ISO date.
             date_to (str | None): Last day, ISO date.
@@ -162,7 +159,7 @@ def list_purchases(
             PurchaseNotesResponse: The notes.
     '''
     stored = read_partition(
-        dynamodb_resource, PURCHASES_TABLE, owner,
+        db, PURCHASES_TABLE, owner,
         bounds = SortBounds(sort_key = PURCHASE_SORT_KEY,
                             between = date_window(date_from, date_to)),
         descending = True

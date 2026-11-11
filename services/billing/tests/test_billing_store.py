@@ -25,7 +25,10 @@ def fixture_db():
     Base.metadata.drop_all(ENGINE, tables = TABLES)
 
 
-def _lot(lot_id: str, remaining: float = 10) -> dict:
+def _lot(
+    lot_id: str,
+    remaining: float = 10
+) -> dict:
     '''A lot record as the stock service writes it.'''
     return {'owner': SHOP, 'lot_key': f'PARA500#{lot_id}', 'sku': 'PARA500',
             'lot_id': lot_id, 'unit_cost': 3.5, 'sale_price': 6.0,

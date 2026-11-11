@@ -1,47 +1,41 @@
 '''
-    Health of the service's tables: the answer for each state DynamoDB gives.
+    Health of the service's tables: the answer for each state the database
+    can be in.
 '''
-from botocore.exceptions import ClientError
-from schemas.health import TableState
+from sqlalchemy import create_engine, insert
+
+from core.db_connection import ENGINE, Base
 from main import tables_health
+from models.billing_tables import TABLES, ProductRow
+from schemas.health import TableState
 
 
-class _Client:  # pylint: disable=too-few-public-methods
-    '''A DynamoDB client that answers from a dict instead of AWS.'''
-
-    def __init__(
-        self,
-        answers: dict
-    ):
-        self.answers = answers
-
-    def describe_table( # pylint: disable=invalid-name
-        self,
-        TableName: str
-    ) -> dict:
-        '''The described table, or the error the dict holds for it.'''
-        answer = self.answers[TableName]
-        if isinstance(answer, str):
-            raise ClientError({'Error': {'Code': answer, 'Message': answer}}, 'DescribeTable')
-        return {'Table': answer}
+def test_all_tables_there_are_healthy_with_their_rows():
+    '''Every table created: healthy, each with the rows it holds.'''
+    Base.metadata.create_all(ENGINE, tables = TABLES)
+    try:
+        with ENGINE.begin() as connection:
+            connection.execute(insert(ProductRow).values(
+                owner = 'shop', sku = 'PARA500', description = 'Paracetamol', laboratory = 'Lab'))
+        health = tables_health(ENGINE, 'billing', TABLES)
+    finally:
+        Base.metadata.drop_all(ENGINE, tables = TABLES)
+    assert health.healthy is True
+    rows = {table.name: table.item_count for table in health.tables}
+    assert rows[ProductRow.__tablename__] == 1
+    assert sum(rows.values()) == 1
 
 
-def test_all_active_tables_are_healthy():
-    '''Every table ACTIVE: healthy, with DynamoDB's counts.'''
-    client = _Client({'a': {'TableStatus': 'ACTIVE', 'ItemCount': 3, 'TableSizeBytes': 90}})
-    result = tables_health(client, 'svc', ['a'])
-    assert result.healthy
-    assert (result.tables[0].item_count, result.tables[0].size_bytes) == (3, 90)
+def test_a_table_not_created_is_missing():
+    '''A schema not applied answers MISSING, not an error.'''
+    health = tables_health(ENGINE, 'billing', TABLES)
+    assert health.healthy is False
+    assert {table.status for table in health.tables} == {TableState.MISSING}
 
 
-def test_a_missing_or_unreadable_table_makes_it_unhealthy():
-    '''A table that does not exist is MISSING; any other refusal, UNREACHABLE.'''
-    client = _Client({
-        'a': {'TableStatus': 'ACTIVE'},
-        'b': 'ResourceNotFoundException',
-        'c': 'AccessDeniedException'
-    })
-    result = tables_health(client, 'svc', ['a', 'b', 'c'])
-    assert not result.healthy
-    assert [table.status for table in result.tables] == [
-        TableState.ACTIVE, TableState.MISSING, TableState.UNREACHABLE]
+def test_a_database_out_of_reach_is_unreachable():
+    '''No connection: every table UNREACHABLE, and the check still answers.'''
+    unreachable = create_engine('postgresql+psycopg2://nobody@127.0.0.1:1/none')
+    health = tables_health(unreachable, 'billing', TABLES[:1])
+    assert health.healthy is False
+    assert health.tables[0].status == TableState.UNREACHABLE

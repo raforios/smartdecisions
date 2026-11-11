@@ -20,7 +20,7 @@
 from datetime import datetime, timedelta
 from typing import Any, Final
 
-from boto3.resources.base import ServiceResource
+from sqlalchemy.orm import Session
 
 from core.exceptions import InvalidInputError, RegisterNotFoundError
 from core.logger_config import custom_logger as logger
@@ -35,7 +35,8 @@ from schemas.billing_siat import (
     SiatCodesOut
 )
 from services import billing_siat_client as siat_client
-from services.billing import from_dynamo, get_settings, now_iso, write_item
+from services.billing import get_settings, now_iso, write_item
+from services.billing_store import get_item
 from services.billing_siat_client import Emitter
 
 CODES_PREFIX = 'siat#codes#'
@@ -52,14 +53,14 @@ _CUFD_FIELDS: Final[tuple[str, ...]] = ('cufd', 'control_code', 'cufd_valid_unti
 
 
 def emitter_for(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str
 ) -> Emitter:
     '''
         Who issues, as the shop's settings say.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
 
         Returns:
@@ -70,7 +71,7 @@ def emitter_for(
             InvalidInputError: The shop has no NIT, and nothing can be asked
                 of the tax office without one.
     '''
-    settings = get_settings(dynamodb_resource, owner)
+    settings = get_settings(db, owner)
     if not settings.document:
         raise InvalidInputError(detail = BillingError.SIAT_ISSUER_INCOMPLETE.value)
     return Emitter(nit = settings.document, branch = settings.branch,
@@ -123,7 +124,7 @@ def _expired(valid_until: str | None) -> bool:
 
 
 def current_codes(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     force_cufd: bool = False
 ) -> SiatCodesOut:
@@ -132,7 +133,7 @@ def current_codes(
         that are missing or expired.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             force_cufd (bool): Ask for a new CUFD even if one is in force —
                 what the SIN asks for before registering a significant event.
@@ -144,9 +145,9 @@ def current_codes(
             ServiceUnavailableError: The SIAT is unreachable.
             InvalidInputError: The tax office refused, or the shop has no NIT.
     '''
-    emitter = emitter_for(dynamodb_resource, owner)
+    emitter = emitter_for(db, owner)
     key = _codes_key(emitter)
-    stored = _stored(dynamodb_resource, owner, key)
+    stored = _stored(db, owner, key)
     previous = _cufd_entry(stored)
 
     renewed = False
@@ -164,7 +165,7 @@ def current_codes(
 
     codes = _codes_out(emitter, stored)
     if renewed:
-        write_item(dynamodb_resource, SETTINGS_TABLE, {
+        write_item(db, SETTINGS_TABLE, {
             OWNER_KEY: owner, SETTING_SORT_KEY: key, **codes.model_dump(),
             'cufd_obtained_at': stored.get('cufd_obtained_at'),
             'cufd_history': stored.get('cufd_history', []), 'updated_at': now_iso()
@@ -175,7 +176,7 @@ def current_codes(
 
 
 def last_codes(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str
 ) -> SiatCodesOut | None:
     '''
@@ -186,14 +187,14 @@ def last_codes(
         next one; past that, there is nothing to issue with.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
 
         Returns:
             SiatCodesOut | None: The codes, or None when there are none usable.
     '''
-    emitter = emitter_for(dynamodb_resource, owner)
-    stored = _stored(dynamodb_resource, owner, _codes_key(emitter))
+    emitter = emitter_for(db, owner)
+    stored = _stored(db, owner, _codes_key(emitter))
     if not stored.get('cufd') or not stored.get('cufd_valid_until'):
         return None
     stretched = (_moment(stored['cufd_valid_until'])
@@ -202,7 +203,7 @@ def last_codes(
 
 
 def codes_at(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     moment: str
 ) -> SiatCodesOut | None:
@@ -211,7 +212,7 @@ def codes_at(
         CUFD the shop was issuing with then — the latest obtained before it.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             moment (str): ISO 8601, with its offset.
 
@@ -219,8 +220,8 @@ def codes_at(
             SiatCodesOut | None: The codes, or None when no CUFD kept covers
                 that moment.
     '''
-    emitter = emitter_for(dynamodb_resource, owner)
-    stored = _stored(dynamodb_resource, owner, _codes_key(emitter))
+    emitter = emitter_for(db, owner)
+    stored = _stored(db, owner, _codes_key(emitter))
     when = _moment(moment)
     earlier = [entry for entry in stored.get('cufd_history', []) + _cufd_entry(stored)
                if entry.get('cufd_obtained_at') and _moment(entry['cufd_obtained_at']) <= when]
@@ -258,7 +259,7 @@ def _recent(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _stored(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     key: str
 ) -> dict[str, Any]:
@@ -266,16 +267,14 @@ def _stored(
         The codes item, or an empty one.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             key (str): Its setting key.
 
         Returns:
             dict[str, Any]: The stored fields.
     '''
-    return from_dynamo(dynamodb_resource.Table(SETTINGS_TABLE).get_item(
-        Key = {OWNER_KEY: owner, SETTING_SORT_KEY: key}
-    ).get('Item')) or {}
+    return get_item(db, SETTINGS_TABLE, owner, key) or {}
 
 
 def _codes_out(
@@ -299,14 +298,14 @@ def _codes_out(
 
 
 def sync_catalogs(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str
 ) -> CatalogsSyncResponse:
     '''
         Brings every catalogue from the tax office and stores it.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
 
         Returns:
@@ -316,13 +315,13 @@ def sync_catalogs(
             ServiceUnavailableError: The SIAT is unreachable.
             InvalidInputError: The tax office refused, or the shop has no NIT.
     '''
-    emitter = emitter_for(dynamodb_resource, owner)
-    cuis = current_codes(dynamodb_resource, owner).cuis
+    emitter = emitter_for(db, owner)
+    cuis = current_codes(db, owner).cuis
     synced_at = now_iso()
     summaries: list[CatalogSummary] = []
     for catalog in SiatCatalog:
         entries = siat_client.sync_catalog(emitter, cuis, catalog)
-        write_item(dynamodb_resource, SETTINGS_TABLE, {
+        write_item(db, SETTINGS_TABLE, {
             OWNER_KEY: owner, SETTING_SORT_KEY: f'{CATALOG_PREFIX}{catalog.name}',
             **CatalogOut(catalog = catalog, synced_at = synced_at,
                          entries = entries).model_dump(mode = 'json')
@@ -335,7 +334,7 @@ def sync_catalogs(
 
 
 def get_catalog(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     catalog: SiatCatalog
 ) -> CatalogOut:
@@ -343,7 +342,7 @@ def get_catalog(
         One stored catalogue.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The shop.
             catalog (SiatCatalog): Which catalogue.
 
@@ -353,9 +352,7 @@ def get_catalog(
         Raises:
             RegisterNotFoundError: It has never been synchronised.
     '''
-    stored = from_dynamo(dynamodb_resource.Table(SETTINGS_TABLE).get_item(
-        Key = {OWNER_KEY: owner, SETTING_SORT_KEY: f'{CATALOG_PREFIX}{catalog.name}'}
-    ).get('Item'))
+    stored = get_item(db, SETTINGS_TABLE, owner, f'{CATALOG_PREFIX}{catalog.name}')
     if not stored:
         raise RegisterNotFoundError(detail = BillingError.CATALOG_NOT_SYNCED.value)
     return CatalogOut(catalog = stored['catalog'], synced_at = stored['synced_at'],

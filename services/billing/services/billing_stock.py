@@ -6,16 +6,14 @@
     its batches, and a sale walks them in expiry order (FEFO), which is PEPS
     with the clock instead of the calendar of arrival.
 
-    The draw-down is a DynamoDB transaction conditioned on what is left of each
-    batch. Two tills selling the last box at the same second is not a rare
-    case at a counter: one of them has to be told there is no stock, and it has
-    to be told before the paper prints.
+    The draw-down is one conditioned UPDATE per batch on what is left of it,
+    inside the operation's transaction. Two tills selling the last box at the
+    same second is not a rare case at a counter: one of them has to be told
+    there is no stock, and it has to be told before the paper prints.
 '''
-from decimal import Decimal
 from typing import Any
 
-from boto3.resources.base import ServiceResource
-from botocore.exceptions import ClientError
+from sqlalchemy.orm import Session
 
 from core.exceptions import InvalidInputError, RegisterNotFoundError
 from core.logger_config import custom_logger as logger
@@ -25,15 +23,15 @@ from services.billing import (
     MONEY_DECIMALS,
     SortBounds,
     expiry_order,
-    from_dynamo,
     now_iso,
     read_partition,
     write_item
 )
+from services.billing_store import add_to_lot, get_item
 
 
 def create_lot(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     lot: LotItem
 ) -> LotOut:
@@ -41,7 +39,7 @@ def create_lot(
         Stores one batch as received.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The pharmacy.
             lot (LotItem): The batch, already priced and costed.
 
@@ -51,12 +49,12 @@ def create_lot(
     item = dict(lot.__dict__)
     item[OWNER_KEY] = owner
     item[LOT_SORT_KEY] = lot.sort_key
-    write_item(dynamodb_resource, LOTS_TABLE, item)
+    write_item(db, LOTS_TABLE, item)
     return _lot_out(item)
 
 
 def lots_of(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     sku: str,
     only_available: bool = True
@@ -65,7 +63,7 @@ def lots_of(
         The batches of one SKU, in the order they will be sold.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The pharmacy.
             sku (str): Product to read.
             only_available (bool): Leave out exhausted batches.
@@ -74,7 +72,7 @@ def lots_of(
             LotsResponse: Batches and the units they add up to.
     '''
     stored = read_partition(
-        dynamodb_resource, LOTS_TABLE, owner,
+        db, LOTS_TABLE, owner,
         bounds = SortBounds(sort_key = LOT_SORT_KEY, begins_with = f'{sku}#')
     )
     rows = [row for row in stored
@@ -88,7 +86,7 @@ def lots_of(
 
 
 def reprice_lot(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     sku: str,
     lot_id: str,
@@ -101,7 +99,7 @@ def reprice_lot(
         would rewrite the margin of every sale already made from the batch.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The pharmacy.
             sku (str): Product the batch belongs to.
             lot_id (str): Batch to re-price.
@@ -113,12 +111,12 @@ def reprice_lot(
         Raises:
             RegisterNotFoundError: No such batch in this pharmacy.
     '''
-    stored = _read_lot(dynamodb_resource, owner, sku, lot_id)
+    stored = _read_lot(db, owner, sku, lot_id)
     if stored is None:
         raise RegisterNotFoundError(detail = BillingError.LOT_NOT_FOUND.value)
 
     stored['sale_price'] = patch.sale_price
-    write_item(dynamodb_resource, LOTS_TABLE, stored)
+    write_item(db, LOTS_TABLE, stored)
     message = f'Lot {lot_id} of {sku} re-priced to {patch.sale_price} for {owner}.'
     logger.info(message)
     return _lot_out(stored)
@@ -164,7 +162,7 @@ def allocate(
 
 
 def draw_down(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     consumption: dict[str, list[SaleAllocation]]
 ) -> None:
@@ -172,7 +170,7 @@ def draw_down(
         Takes the allocated units out of their batches, all or nothing.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The pharmacy.
             consumption (dict[str, list[SaleAllocation]]): Allocations per SKU.
 
@@ -180,11 +178,11 @@ def draw_down(
             InvalidInputError: A batch no longer holds the units it was
                 promised — another till got there first.
     '''
-    _apply(dynamodb_resource, owner, consumption, sign = -1)
+    _apply(db, owner, consumption, sign = -1)
 
 
 def give_back(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     consumption: dict[str, list[SaleAllocation]]
 ) -> None:
@@ -192,94 +190,46 @@ def give_back(
         Returns the units of a cancelled note to the batches they left.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The pharmacy.
             consumption (dict[str, list[SaleAllocation]]): Allocations per SKU.
     '''
-    _apply(dynamodb_resource, owner, consumption, sign = 1)
+    _apply(db, owner, consumption, sign = 1)
 
 
 def _apply(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     consumption: dict[str, list[SaleAllocation]],
     sign: int
 ) -> None:
     '''
-        Moves units in or out of the batches in a single transaction.
+        Moves units in or out of the batches, all inside the caller's
+        transaction: if one batch no longer holds its units, the error rolls
+        the operation back and none of the others moved either.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The pharmacy.
             consumption (dict[str, list[SaleAllocation]]): Allocations per SKU.
             sign (int): -1 to sell, +1 to return.
 
         Raises:
-            InvalidInputError: A conditional update failed because the batch no
-                longer holds those units.
+            InvalidInputError: A batch is gone or no longer holds those units.
     '''
-    operations: list[dict[str, Any]] = []
     for sku, allocations in consumption.items():
         for allocation in allocations:
-            operations.append(_update_operation(owner, sku, allocation, sign))
-
-    if not operations:
-        return
-
-    try:
-        dynamodb_resource.meta.client.transact_write_items(TransactItems = operations)
-    except ClientError as error:
-        if error.response['Error']['Code'] != 'TransactionCanceledException':
-            raise
-        error_msg = (f'Stock transaction rejected for {owner}: '
-                     f'{error.response["Error"].get("Message")}')
-        logger.warning(error_msg)
-        raise InvalidInputError(
-            detail = BillingError.INSUFFICIENT_STOCK.value
-        ) from error
-
-
-def _update_operation(
-    owner: str,
-    sku: str,
-    allocation: SaleAllocation,
-    sign: int
-) -> dict[str, Any]:
-    '''
-        The conditional update of one batch.
-
-        DynamoDB cannot do arithmetic inside a condition, so the condition
-        reads the stored remainder directly: a sale only goes through while the
-        batch still holds the units it was promised.
-
-        Args:
-            owner (str): The pharmacy.
-            sku (str): Product the batch belongs to.
-            allocation (SaleAllocation): Units taken from that batch.
-            sign (int): -1 to sell, +1 to return.
-
-        Returns:
-            dict[str, Any]: One entry of a transact_write_items call.
-    '''
-    units = Decimal(str(allocation.quantity))
-    expression = ('SET quantity_remaining = quantity_remaining - :units'
-                  if sign < 0 else
-                  'SET quantity_remaining = quantity_remaining + :units')
-    condition = ('attribute_exists(lot_key) AND quantity_remaining >= :units'
-                 if sign < 0 else 'attribute_exists(lot_key)')
-    return {
-        'Update': {
-            'TableName': LOTS_TABLE,
-            'Key': {OWNER_KEY: owner, LOT_SORT_KEY: lot_key(sku, allocation.lot_id)},
-            'UpdateExpression': expression,
-            'ConditionExpression': condition,
-            'ExpressionAttributeValues': {':units': units}
-        }
-    }
+            if add_to_lot(db, owner, lot_key(sku, allocation.lot_id),
+                          sign * allocation.quantity):
+                continue
+            error_msg = (f'Stock movement rejected for {owner}: lot '
+                         f'{allocation.lot_id} of {sku} cannot move {allocation.quantity}.')
+            logger.warning(error_msg)
+            raise InvalidInputError(detail = BillingError.INSUFFICIENT_STOCK.value)
 
 
 def _read_lot(
-    dynamodb_resource: ServiceResource,
+    db: Session,
     owner: str,
     sku: str,
     lot_id: str
@@ -288,7 +238,7 @@ def _read_lot(
         One stored batch, or None.
 
         Args:
-            dynamodb_resource (ServiceResource): The boto3 DynamoDB resource.
+            db (Session): The database session.
             owner (str): The pharmacy.
             sku (str): Product the batch belongs to.
             lot_id (str): Batch to read.
@@ -296,10 +246,7 @@ def _read_lot(
         Returns:
             dict[str, Any] | None: The item as stored.
     '''
-    response = dynamodb_resource.Table(LOTS_TABLE).get_item(
-        Key = {OWNER_KEY: owner, LOT_SORT_KEY: lot_key(sku, lot_id)}
-    )
-    return from_dynamo(response.get('Item'))
+    return get_item(db, LOTS_TABLE, owner, lot_key(sku, lot_id))
 
 
 def _lot_out(stored: dict[str, Any]) -> LotOut:

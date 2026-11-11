@@ -120,3 +120,41 @@ def get_db_session(engine: Engine) -> Callable[[], Generator[Session, None, None
 
 ENGINE: Engine = get_database_engine(ENV_VARS['DB_DIALECT'])
 GET_DB_DEPENDENCY: Callable = get_db_session(ENGINE)  # pylint: disable=invalid-name
+
+
+def get_db_transaction(engine: Engine) -> Callable[[], Generator[Session, None, None]]:
+    '''
+        Returns a generator function that provides a session holding one
+        transaction: committed when the operation ends well, rolled back when
+        it raises. Neither the controllers nor the services commit.
+
+        Routes declare it with `scope = 'function'`, so the commit happens
+        before the response is sent: a commit that fails answers with an
+        error, never with a 200 over data that was not saved.
+
+        Args:
+            engine (Engine): The database engine to use.
+
+        Returns:
+            Callable: A generator function to obtain a transactional session.
+    '''
+    session_factory = sessionmaker(autocommit = False, autoflush = False, bind = engine)
+
+    def _get_db() -> Generator[Session, None, None]:
+        '''
+            Opens a session for one operation, commits or rolls it back, and
+            always closes it.
+        '''
+        db: Session = session_factory()
+        try:
+            yield db
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+    return _get_db
+
+
+GET_DB_TRANSACTION: Callable = get_db_transaction(ENGINE)  # pylint: disable=invalid-name
