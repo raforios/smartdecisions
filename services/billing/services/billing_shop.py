@@ -394,6 +394,7 @@ def _shop_out(shop: Shop) -> ShopOut:
         id = shop.id, created_at = shop.created_at, updated_at = shop.updated_at,
         next_sale_number = shop.last_sale_number + 1,
         next_purchase_number = shop.last_purchase_number + 1,
+        next_order_number = shop.last_order_number + 1,
         next_expense_number = shop.last_expense_number + 1
     )
 
@@ -482,6 +483,26 @@ def take_purchase_number(
     shop.last_purchase_number += 1
     db.flush()
     return shop.last_purchase_number
+
+
+def take_order_number(
+    db: Session,
+    owner: str
+) -> int:
+    '''
+        The next number of the shop's purchase orders, locked as a sale's.
+
+        Args:
+            db (Session): The database session.
+            owner (str): The `client` of the token.
+
+        Returns:
+            int: The number taken, 1 the first time.
+    '''
+    shop = shop_of(db, owner, lock = True)
+    shop.last_order_number += 1
+    db.flush()
+    return shop.last_order_number
 
 
 def take_invoice_number(

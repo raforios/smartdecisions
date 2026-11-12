@@ -368,6 +368,9 @@ class PurchaseNoteIn(BaseModel):
         Units coming in from a laboratory, importer or distributor.
     '''
     supplier_id: int = Field(..., description = 'A supplier already registered, with its NIT.')
+    purchase_order_id: str | None = Field(
+        None, max_length = 20, description = 'The confirmed order it is received against, if any.'
+    )
     invoice_number: str | None = Field(None, max_length = 40)
     invoice_date: date | None = None
     notes: str | None = Field(None, max_length = 500)
@@ -388,6 +391,7 @@ class PurchaseNoteOut(BaseModel):
     '''
     purchase_id: str
     number: str
+    purchase_order_id: str | None = None
     supplier_id: int
     supplier_name: str
     supplier_document: str

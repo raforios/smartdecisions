@@ -25,6 +25,7 @@ from schemas.billing import (
     PurchaseNotesResponse
 )
 from services.billing_catalog import supplier_of
+from services.billing_purchase_orders import order_lines_for
 from services.billing_purchase_records import find_purchase, purchase_record, shop_purchases
 from services.billing_shop import shop_of, take_purchase_number, working_point
 from services.billing_stock import create_lot
@@ -49,26 +50,31 @@ def receive_purchase(
             PurchaseNoteOut: The recorded note with the batches it created.
 
         Raises:
-            RegisterNotFoundError: The supplier is not registered, or a SKU is
-                not in the catalogue.
+            RegisterNotFoundError: The supplier is not registered, a SKU is
+                not in the catalogue, or no such order.
+            InvalidInputError: Against an order not confirmed, of another
+                supplier, that does not ask for a product or less than arrives.
     '''
     shop = shop_of(db, owner)
     supplier = supplier_of(db, shop, note.supplier_id)
+    order_lines = (order_lines_for(db, owner, (note.purchase_order_id, supplier.id), note.lines)
+                   if note.purchase_order_id else [None] * len(note.lines))
     branch, _point = working_point(shop)
     purchase = Purchase(
         shop_id = shop.id, branch_id = branch.id, supplier_id = supplier.id,
+        purchase_order_id = int(note.purchase_order_id) if note.purchase_order_id else None,
         series = shop.purchase_series, number = take_purchase_number(db, owner),
         supplier_invoice_number = note.invoice_number,
         supplier_invoice_date = note.invoice_date, notes = note.notes, created_by = created_by
     )
     db.add(purchase)
     db.flush()
-    for line in note.lines:
+    for line, order_line in zip(note.lines, order_lines, strict = True):
         create_lot(db, owner, LotItem(
             sku = line.sku, unit_cost = line.unit_cost, sale_price = line.sale_price,
             quantity_received = line.quantity, lot_code = line.lot_code,
             expiry_date = line.expiry_date.isoformat() if line.expiry_date else None,
-            purchase_id = str(purchase.id)
+            purchase_id = str(purchase.id), purchase_order_line_id = order_line
         ), created_by)
     db.refresh(purchase)
     stored = purchase_record(db, purchase)

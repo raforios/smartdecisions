@@ -218,7 +218,8 @@ def create_lot(
     stored = Lot(product = product, lot_code = lot.lot_code,
                  expiry_date = date.fromisoformat(lot.expiry_date) if lot.expiry_date else None,
                  unit_cost = lot.unit_cost, sale_price = lot.sale_price,
-                 purchase_id = int(lot.purchase_id) if lot.purchase_id else None)
+                 purchase_id = int(lot.purchase_id) if lot.purchase_id else None,
+                 purchase_order_line_id = lot.purchase_order_line_id)
     db.add(stored)
     db.flush()
     arrival = MovementType.PURCHASE if lot.purchase_id else MovementType.INITIAL

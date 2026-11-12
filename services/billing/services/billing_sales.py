@@ -50,6 +50,7 @@ from services.billing_customers import remember_customer
 from services.billing_sale_checks import masked_card, reject_repeated_lines, require_buyer
 from services.billing_mail import Cancellation, send_cancellation, send_invoice
 from services.billing_payments import primary_method, resolve_payments
+from services.billing_purchase_orders import suggest_orders
 from services.billing_receivables import check_credit_plan, require_no_collections
 from services.billing_invoicing import (
     InvoiceDraft,
@@ -162,6 +163,7 @@ def issue_sale(
             if settings.invoicing_enabled else None)
     _keep_movements(priced.lines, draw_down(db, owner, priced.consumption,
                                             StockMove(MovementType.SALE, created_by)))
+    suggest_orders(db, owner, [line.sku for line in priced.lines])
 
     stamp = now_iso()
     item = SaleItem(

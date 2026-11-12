@@ -189,6 +189,7 @@ class PurchaseOrderLine(Base):  # pylint: disable=too-few-public-methods
     created_at = created_stamp()
 
     purchase_order = relationship('PurchaseOrder', back_populates = 'lines')
+    product = relationship('Product')
     lots = relationship('Lot', back_populates = 'purchase_order_line')
 
 

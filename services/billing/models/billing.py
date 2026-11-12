@@ -42,6 +42,7 @@ class Shop(Base):  # pylint: disable=too-few-public-methods
     last_sale_number = Column(Integer, nullable = False, default = 0)
     purchase_series = Column(String(10), nullable = False)
     last_purchase_number = Column(Integer, nullable = False, default = 0)
+    order_series = Column(String(10), nullable = False)
     last_order_number = Column(Integer, nullable = False, default = 0)
     expense_series = Column(String(10), nullable = False)
     last_expense_number = Column(Integer, nullable = False, default = 0)

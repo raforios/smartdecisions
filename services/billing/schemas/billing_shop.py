@@ -29,6 +29,8 @@ class ShopIn(BaseModel):
     trade_name: str = Field(..., min_length = 1, max_length = 200)
     sale_series: str = Field('A', min_length = 1, max_length = 8)
     purchase_series: str = Field('C', min_length = 1, max_length = 8)
+    order_series: str = Field('OC', min_length = 1, max_length = 8,
+                              description = 'Series of the purchase orders.')
     expense_series: str = Field('E', min_length = 1, max_length = 8,
                                 description = 'Series of the expense vouchers.')
     discounts_enabled: bool = False
@@ -47,6 +49,7 @@ class ShopOut(ShopIn):
     id: int
     next_sale_number: int
     next_purchase_number: int
+    next_order_number: int
     next_expense_number: int
     created_at: datetime
     updated_at: datetime | None = None

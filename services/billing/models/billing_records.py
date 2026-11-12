@@ -53,6 +53,7 @@ class LotItem:
     lot_code: str | None = None
     expiry_date: str | None = None
     purchase_id: str | None = None
+    purchase_order_line_id: int | None = None
 
 
 

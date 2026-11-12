@@ -58,7 +58,8 @@ def _reaches_root(
 def _shop(db: Session) -> Shop:
     '''A shop with one branch and its point of sale.'''
     shop = Shop(owner = 'shop@farmacia.bo', trade_name = 'The Pharma',
-                sale_series = 'A', purchase_series = 'C', expense_series = 'E')
+                sale_series = 'A', purchase_series = 'C', order_series = 'OC',
+                expense_series = 'E')
     branch = Branch(shop = shop, sin_code = 0, name = 'Casa matriz')
     branch.points_of_sale.append(PointOfSale(sin_code = 0))
     db.add(shop)
