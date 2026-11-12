@@ -177,6 +177,10 @@ El orden de trabajo vive en el plan único,
   3. Un egreso lleva su **comprobante**; si no, cualquiera podría sacar
      dinero y anularlo luego. Una compra hecha no se anula, ni el egreso que
      la pagó.
+  4. Un egreso se anula sólo si el gasto no llegó a hacerse (el suministro
+     de emergencia que no se encontró, el servicio que al final no se
+     pagó). Con el pago hecho y la factura o el comprobante del gasto, no
+     se anula (Rafael, 12-nov-2026).
 
 - **Lo mínimo del modelo** (Rafael, 10-nov-2026): el comercio con sus datos
   propios y parametrizables; facturas con sus datos parametrizables;
