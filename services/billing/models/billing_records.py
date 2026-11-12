@@ -98,6 +98,8 @@ class SaleItem:
     # The Notas de Crédito-Débito that returned part of it, each with its XML
     # (`billing_returns.py`).
     credit_notes: list[dict[str, Any]] = field(default_factory = list)
+    # The instalments of the part on credit, as the sale came with them.
+    installments: list[dict[str, Any]] | None = None
 
 
 @dataclass

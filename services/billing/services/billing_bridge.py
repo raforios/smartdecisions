@@ -75,8 +75,9 @@ PAYMENT_CODES: dict[PaymentMethod, str] = {
     PaymentMethod.BANK_TRANSFER: 'BANK_TRANSFER',
     PaymentMethod.MOBILE_WALLET: 'MOBILE_WALLET',
 }
-# A counter sale is paid at once.
+# A sale is paid at once, or partly on credit (an account receivable).
 CASH_TERMS = 'CASH'
+CREDIT_TERMS = 'CREDIT'
 
 
 def sale_rows(sale: SaleNoteOut) -> list[dict[str, Any]]:
@@ -103,9 +104,28 @@ def sale_rows(sale: SaleNoteOut) -> list[dict[str, Any]]:
         'unit_price': round(line.subtotal / line.quantity, MONEY_DECIMALS),
         'unit_cost': round(line.cost / line.quantity, MONEY_DECIMALS),
         'total_amount': line.total,
-        'payment_terms': CASH_TERMS,
-        'payment_method': PAYMENT_CODES[sale.payment_method]
+        'payment_terms': CREDIT_TERMS if sale.receivable_id else CASH_TERMS,
+        'payment_method': _paid_method(sale)
     } for line in sale.lines]
+
+
+def _paid_method(sale: SaleNoteOut) -> str | None:
+    '''
+        The means that paid the most of what was paid at once; None when the
+        whole sale is on credit, which SmartDecisions reads from the terms.
+
+        Args:
+            sale (SaleNoteOut): The sale issued.
+
+        Returns:
+            str | None: SmartDecisions' code of the method.
+    '''
+    if sale.payment_method is not PaymentMethod.CREDIT:
+        return PAYMENT_CODES[sale.payment_method]
+    paid = [payment for payment in sale.payments if payment.method is not PaymentMethod.CREDIT]
+    if not paid:
+        return None
+    return PAYMENT_CODES[max(paid, key = lambda payment: payment.amount).method]
 
 
 def product_record(product: ProductOut) -> dict[str, Any]:

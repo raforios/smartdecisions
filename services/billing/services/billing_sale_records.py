@@ -42,6 +42,7 @@ from schemas.billing import Buyer, PaymentMethod, SaleStatus
 from schemas.billing_cash import ExpenseType, MovementStatus
 from schemas.billing_manual import ManualContingencyStatus
 from schemas.billing_siat import InvoiceState, SiatMessageKind
+from services.billing_receivable_records import follow_sale
 from services.billing_shop import shop_of, working_point
 from services.billing_siat import sin_qr_url
 
@@ -141,6 +142,8 @@ def save_sale(
     for note in record.get('credit_notes', []):
         _save_note(db, sale, note)
     db.flush()
+    follow_sale(db, sale, record.get('installments'))
+    record['receivable_id'] = str(sale.receivable.id) if sale.receivable else None
     return record
 
 
@@ -176,6 +179,7 @@ def sale_record(
         'cancelled_at': stored_time(sale.cancelled_at), 'cancelled_by': sale.cancelled_by,
         'cash_session_id': str(sale.cash_session_id) if sale.cash_session_id else None,
         'invoice': None, 'invoice_xml': None,
+        'receivable_id': str(sale.receivable.id) if sale.receivable else None,
         'credit_notes': [_note_record(db, sale, note)
                          for note in sorted(sale.credit_notes, key = lambda one: one.id)]
     }

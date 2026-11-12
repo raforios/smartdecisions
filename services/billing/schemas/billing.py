@@ -130,7 +130,9 @@ class PaymentMethod(str, Enum):
         (CLAUDE.md §1).
 
         Debit and credit are told apart for the shop's own reports; for the
-        SIN both are a card. A QR payment is told apart the same way: bank to
+        SIN both are a card. CREDIT is the part of a sale left to pay later:
+        nothing enters the till, and the sale opens an account receivable in
+        instalments (`billing_receivables.py`). A QR payment is told apart the same way: bank to
         bank is a transfer, from an app to the shop's account (or back) is a
         mobile wallet.
     '''
@@ -139,6 +141,7 @@ class PaymentMethod(str, Enum):
     MOBILE_WALLET = 'MOBILE_WALLET'
     DEBIT_CARD = 'DEBIT_CARD'
     CREDIT_CARD = 'CREDIT_CARD'
+    CREDIT = 'CREDIT'
 
 
 CARD_METHODS: Final[frozenset] = frozenset({PaymentMethod.DEBIT_CARD, PaymentMethod.CREDIT_CARD})
@@ -161,13 +164,16 @@ SIN_PAYMENT_CASH: int = 1
 SIN_PAYMENT_CARD: int = 2
 SIN_PAYMENT_TRANSFER: int = 7
 SIN_PAYMENT_WALLET: int = 32
+# «PAGO POSTERIOR» in the SIN's catalogue: the part of a sale on credit.
+SIN_PAYMENT_LATER: int = 6
 
 SIN_PAYMENT_CODES: dict = {
     PaymentMethod.CASH: SIN_PAYMENT_CASH,
     PaymentMethod.DEBIT_CARD: SIN_PAYMENT_CARD,
     PaymentMethod.CREDIT_CARD: SIN_PAYMENT_CARD,
     PaymentMethod.BANK_TRANSFER: SIN_PAYMENT_TRANSFER,
-    PaymentMethod.MOBILE_WALLET: SIN_PAYMENT_WALLET
+    PaymentMethod.MOBILE_WALLET: SIN_PAYMENT_WALLET,
+    PaymentMethod.CREDIT: SIN_PAYMENT_LATER
 }
 
 
@@ -467,6 +473,14 @@ class SaleLineOut(BaseModel):
     cost: float
 
 
+class InstallmentIn(BaseModel):
+    '''
+        One instalment of a sale on credit: when it falls due and how much.
+    '''
+    due_date: date
+    amount: float = Field(..., gt = 0)
+
+
 class SaleNoteIn(BaseModel):
     '''
         A sale over the counter.
@@ -485,6 +499,8 @@ class SaleNoteIn(BaseModel):
                       'norm requires the middle digits zeroed, and the full '
                       'number is not ours to keep.'
     )
+    # Only with a CREDIT payment, and then required: they add up to it.
+    installments: list[InstallmentIn] | None = Field(None, min_length = 1)
 
 
 class SaleNoteOut(BaseModel):
@@ -507,6 +523,9 @@ class SaleNoteOut(BaseModel):
     total: float
     cost: float
     margin: float = Field(..., description = 'total - cost, in currency.')
+    receivable_id: str | None = Field(
+        None, description = 'The account receivable, when part of the sale is on credit.'
+    )
     created_by: str
     created_at: str
     cancelled_at: str | None = None

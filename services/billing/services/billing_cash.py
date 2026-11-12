@@ -31,6 +31,7 @@ from models.billing_records import (
     movement_key
 )
 from schemas.billing import BillingError, PaymentMethod, SaleStatus
+from schemas.billing_reports import MethodTotal
 from schemas.billing_returns import ReturnError
 from schemas.billing_cash import (
     CashAlert,
@@ -63,6 +64,7 @@ from services.billing_cash_sessions import (
     sessions_between
 )
 from services.billing_payments import method_totals
+from services.billing_receivable_records import session_collections
 
 
 
@@ -303,7 +305,8 @@ def _summary(
                              total = _money(sum(amounts)))
                 for kind, amounts in by_type.items()]
 
-    cash_in = sum(row.total for row in income
+    collections = _collection_totals(session_collections(db, stored['session_id']))
+    cash_in = sum(row.total for row in income + collections
                   if row.payment_method is PaymentMethod.CASH)
     expenses_total = _money(sum(row['amount'] for row in active))
     # Neither stored: what the till should hold comes from what points to it.
@@ -318,13 +321,36 @@ def _summary(
         difference = _money(counted - expected) if counted is not None else None,
         expired = _is_expired(stored),
         income = income,
-        income_total = _money(sum(row.total for row in income)),
+        # The part sold on credit brought nothing in: it is collected later.
+        income_total = _money(sum(row.total for row in income
+                                  if row.payment_method is not PaymentMethod.CREDIT)),
+        collections = collections,
+        collections_total = _money(sum(row.total for row in collections)),
         expenses = expenses,
         expenses_total = expenses_total,
         expected_cash = expected,
         # The stored row also carries its keys; the model ignores them.
         movements = [ExpenseOut.model_validate(row) for row in movements]
     )
+
+
+def _collection_totals(parts: list[tuple[PaymentMethod, float]]) -> list[MethodTotal]:
+    '''
+        What each method brought in through the instalments collected.
+
+        Args:
+            parts (list[tuple[PaymentMethod, float]]): (method, amount) of
+                each active collection of the till.
+
+        Returns:
+            list[MethodTotal]: One row per method used, in the enum's order.
+    '''
+    totals: dict[PaymentMethod, list[float]] = {}
+    for method, amount in parts:
+        totals.setdefault(method, []).append(amount)
+    return [MethodTotal(payment_method = method, count = len(totals[method]),
+                        total = _money(sum(totals[method])))
+            for method in PaymentMethod if method in totals]
 
 
 # --- opening and selling -----------------------------------------------------

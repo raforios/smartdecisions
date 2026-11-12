@@ -73,7 +73,8 @@ PAYMENT_CATALOGUE = [CatalogEntry(code = code, description = description) for co
     ('10', 'EFECTIVO-TARJETA'), ('13', 'EFECTIVO – TRANSFERENCIA BANCARIA'),
     ('18', 'TARJETA - TRANSFERENCIA BANCARIA'), ('27', 'GIFT-CARD'),
     ('29', 'EFECTIVO - TARJETA - VALE'), ('32', 'BILLETERA MOVIL'), ('35', 'EFECTIVO – GIFT CARD'),
-    ('37', 'EFECTIVO - BILLETERA MOVIL'), ('42', 'TARJETA - BILLETERA MOVIL')
+    ('37', 'EFECTIVO - BILLETERA MOVIL'), ('42', 'TARJETA - BILLETERA MOVIL'),
+    ('6', 'PAGO POSTERIOR'), ('34', 'EFECTIVO – PAGO POSTERIOR')
 )]
 BUYER = Buyer(name = 'Ana Quispe', document = '4567890', document_type = 1)
 

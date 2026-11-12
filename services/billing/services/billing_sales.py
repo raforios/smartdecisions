@@ -50,6 +50,7 @@ from services.billing_customers import remember_customer
 from services.billing_sale_checks import masked_card, reject_repeated_lines, require_buyer
 from services.billing_mail import Cancellation, send_cancellation, send_invoice
 from services.billing_payments import primary_method, resolve_payments
+from services.billing_receivables import check_credit_plan, require_no_collections
 from services.billing_invoicing import (
     InvoiceDraft,
     InvoicePlan,
@@ -152,6 +153,7 @@ def issue_sale(
         priced = _at_paper_prices(priced, paper.prices)
     money = _totals(priced.lines)
     payments = resolve_payments(note, money['total'])
+    check_credit_plan(note, payments)
     # Also before any stock moves: a sale that cannot be invoiced is refused
     # with the shelf untouched.
     plan = (prepare_invoice(db, owner, settings,
@@ -174,6 +176,8 @@ def issue_sale(
         buyer = note.buyer.model_dump(mode = 'json'), notes = note.notes,
         card_number = masked_card(note, [payment.method for payment in payments]),
         cash_session_id = session_id,
+        installments = ([part.model_dump(mode = 'json') for part in note.installments]
+                        if note.installments else None),
         **money
     )
     if plan is not None:
@@ -346,6 +350,7 @@ def cancel_sale(
     # are cancelled first.
     if accepted_notes(stored):
         raise InvalidInputError(detail = ReturnError.SALE_HAS_RETURNS.value)
+    require_no_collections(db, sale_id)
     if (stored.get('invoice') or {}).get('reverted_at'):
         raise InvalidInputError(detail = ReversalError.CANCELLATION_REVERTED.value)
     if stored.get('invoice'):

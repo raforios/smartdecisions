@@ -51,7 +51,8 @@ def _note(
 @pytest.mark.parametrize(('methods', 'code'), [
     ([CASH], 1), ([CARD], 2), ([CASH, CARD], 10), ([CARD, CASH], 10),
     ([TRANSFER], 7), ([CASH, TRANSFER], 13), ([CARD, TRANSFER], 18),
-    ([WALLET], 32), ([CASH, WALLET], 37), ([WALLET, CARD], 42)
+    ([WALLET], 32), ([CASH, WALLET], 37), ([WALLET, CARD], 42),
+    ([PaymentMethod.CREDIT], 6), ([CASH, PaymentMethod.CREDIT], 34)
 ])
 def test_the_sin_code_of_a_payment_comes_from_its_catalogue(
     methods,

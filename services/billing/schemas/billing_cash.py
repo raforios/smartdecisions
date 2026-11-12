@@ -124,11 +124,15 @@ class CashSessionOut(BaseModel):
     opened_at: str
     opening_cash: float
     income: list[MethodTotal]
-    income_total: float
+    income_total: float = Field(..., description = 'What the sales brought in; credit excluded.')
+    collections: list[MethodTotal] = Field(
+        default_factory = list, description = 'Instalments of sales on credit collected here.'
+    )
+    collections_total: float = 0.0
     expenses: list[ExpenseTotal]
     expenses_total: float
     expected_cash: float = Field(
-        ..., description = 'Opening cash plus cash sales minus active expenses.'
+        ..., description = 'Opening cash plus cash sales and collections minus active expenses.'
     )
     movements: list[ExpenseOut]
     closed_at: str | None = None

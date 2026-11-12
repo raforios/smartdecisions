@@ -40,6 +40,7 @@ from schemas.billing import (
     SaleStatus
 )
 from schemas.billing_cash import ExpenseIn, ExpenseType
+from schemas.billing_receivables import ReceivableError
 from schemas.billing_returns import (
     INVOICE_TYPE_ADJUSTMENT,
     SECTOR_DOCUMENT_CREDIT_DEBIT,
@@ -358,6 +359,8 @@ def _check_returnable(stored: dict[str, Any] | None) -> SaleInvoice:
         raise InvalidInputError(detail = ReturnError.SALE_CANCELLED.value)
     if not stored.get('invoice'):
         raise InvalidInputError(detail = BillingError.SALE_NOT_INVOICED.value)
+    if any(part['method'] == PaymentMethod.CREDIT.value for part in stored_payments(stored)):
+        raise InvalidInputError(detail = ReceivableError.RETURN_ON_CREDIT_SALE.value)
     invoice = SaleInvoice(**stored['invoice'])
     if invoice.state != InvoiceState.ACCEPTED:
         raise InvalidInputError(detail = ReturnError.INVOICE_NOT_ACCEPTED.value)

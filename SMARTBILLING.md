@@ -80,10 +80,11 @@ venta o de la devolución abierta; aviso al comprador por correo.
   `ProductionAccessEnabled`, 50.000 correos al día, 14 por segundo): el
   correo ya le llega a un comprador real.
 - **Modelo relacional en PostgreSQL** (pasos en `docs/billing/modelo_datos_tecnico.md`
-  §0): hechos 1 a 4c —tienda y configuración, catálogo y proveedores, stock y
-  kárdex, cajas y clientes, SIAT (contadores, CUIS/CUFD, catálogos,
-  contingencias, CAFC) y ventas con factura, notas de crédito, contingencias
-  manuales y paquetes—. Sigue 4d (venta a crédito). Sin desplegar; al
+  §0; avance en `docs/smartdecisions/plan.md` 12.1): hechos 1 a 4 —tienda y
+  configuración, catálogo y proveedores, stock y kárdex, cajas y clientes,
+  SIAT, ventas con factura, notas de crédito, contingencias manuales y
+  paquetes, y venta a crédito con cuotas y cobros—. Sigue el 5 (separar
+  venta y factura). Sin desplegar; al
   desplegarlo se comprueba en vivo que lo ya probado con el SIN sigue igual
   sobre las tablas nuevas.
 
