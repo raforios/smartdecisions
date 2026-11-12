@@ -560,26 +560,10 @@ por eso se llaman `terraform-…`. Un túnel sin tráfico se cierra solo a los
    responder «*Waiting for connections...*». El puerto 15432 de la
    computadora queda unido al 5432 de la base.
 
-3. **Crear las tablas.** Al desplegar, el servicio las crea solo en su primer
-   arranque. Para tenerlas antes (y cargar los parámetros sin esperar el
-   despliegue), en otra terminal, desde la raíz del repo, con el `.env` del
-   servicio en su carpeta (no pide nada: toma la contraseña del `.env`):
-
-   ```bash
-   cd services/billing
-   DB_HOST=127.0.0.1 DB_PORT=15432 ../../../.venv/bin/python -c "
-   from core.db_connection import ENGINE, Base
-   from models.billing import MODEL_TABLES
-   from models.billing_tables import TABLES, LegacyBase
-   Base.metadata.create_all(ENGINE, tables = MODEL_TABLES)
-   LegacyBase.metadata.create_all(ENGINE, tables = TABLES)
-   print('Tablas creadas.')"
-   cd ../..
-   ```
-
-   Es el mismo `create_all` del `lifespan` de `main.py`: sólo crea lo que
-   falta. Las tablas `billing_legacy_*` son las que usan los servicios que
-   todavía no pasaron al modelo relacional; se van al terminar la migración.
+3. **Las tablas ya están.** Las crea el servicio en su primer arranque
+   después de desplegarse (`create_all` en el `lifespan` de `main.py`), como
+   LOCALIZATION y TRADE; no se crean a mano. Por eso los parámetros se
+   cargan después del primer despliegue.
 
 4. **Cargar los parámetros**, con el usuario del servicio (`psql` pide su
    contraseña, la del `.env` del servicio):
