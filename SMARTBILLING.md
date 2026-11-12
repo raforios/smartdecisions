@@ -83,8 +83,9 @@ venta o de la devolución abierta; aviso al comprador por correo.
   §0; avance en `docs/smartdecisions/plan.md` 12.1): hechos 1 a 4 —tienda y
   configuración, catálogo y proveedores, stock y kárdex, cajas y clientes,
   SIAT, ventas con factura, notas de crédito, contingencias manuales y
-  paquetes, y venta a crédito con cuotas y cobros—. Sigue el 5 (separar
-  venta y factura). Sin desplegar; al
+  paquetes, venta a crédito con cuotas y cobros— y el 5 (la venta se guarda
+  antes de facturar; una factura rechazada se emite de nuevo). Sigue el 6
+  (compras). Sin desplegar; al
   desplegarlo se comprueba en vivo que lo ya probado con el SIN sigue igual
   sobre las tablas nuevas.
 

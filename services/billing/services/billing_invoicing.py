@@ -190,7 +190,8 @@ def issue_invoice(
     db: Session,
     owner: str,
     plan: InvoicePlan,
-    sale: SaleNoteOut
+    sale: SaleNoteOut,
+    number: int | None = None
 ) -> IssuedInvoice:
     '''
         Numbers the invoice of a sale, builds it and hands it to the SIN — or
@@ -201,15 +202,17 @@ def issue_invoice(
             owner (str): The shop.
             plan (InvoicePlan): What `prepare_invoice` gathered.
             sale (SaleNoteOut): The note, as it is about to be stored.
+            number (int | None): The number of a refused invoice issued again:
+                the SIN never registered it, so it is not skipped.
 
         Returns:
-            IssuedInvoice: The invoice, accepted or issued offline, and its XML.
-
-        Raises:
-            InvalidInputError: SIAT_REFUSED, with the SIN's messages in the log.
+            IssuedInvoice: The invoice — accepted, issued offline, or REJECTED
+                with the SIN's messages: the sale is registered before its
+                invoice, and a refusal does not undo it (Rafael, 10-nov-2026).
     '''
     emitter = plan.emitter
-    number = take_invoice_number(db, owner, emitter.branch, emitter.point_of_sale or 0)
+    number = number or take_invoice_number(db, owner, emitter.branch,
+                                                emitter.point_of_sale or 0)
     if not plan.offline:
         document = _build(plan, sale, number, EMISSION_ONLINE)
         try:
@@ -228,8 +231,11 @@ def issue_invoice(
             if not receipt.accepted:
                 error_msg = (f'SIAT refused invoice {number} of sale {sale.number} for '
                              f'{owner}: {receipt.messages or "no messages"}')
-                logger.error(error_msg)
-                raise InvalidInputError(detail = BillingError.SIAT_REFUSED.value)
+                logger.warning(error_msg)
+                return IssuedInvoice(invoice = _sale_invoice(plan, number, document, {
+                    'state': InvoiceState.REJECTED, 'siat_state': receipt.state,
+                    'emission_type': EMISSION_ONLINE, 'rejections': list(receipt.messages)
+                }), xml = document.xml)
             message = f'Invoice {number} of sale {sale.number} accepted for {owner}.'
             logger.info(message)
             return IssuedInvoice(invoice = _sale_invoice(plan, number, document, {

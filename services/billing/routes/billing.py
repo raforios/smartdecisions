@@ -24,6 +24,7 @@ from controllers.billing import (
     get_product_controller,
     get_purchase_controller,
     get_sale_controller,
+    invoice_again_controller,
     issue_sale_controller,
     list_products_controller,
     list_purchases_controller,
@@ -37,6 +38,7 @@ from controllers.billing import (
 )
 from schemas.billing import (
     DateWindow,
+    InvoiceAgainIn,
     LotEdit,
     LotPricePatch,
     LotQuery,
@@ -375,6 +377,40 @@ async def sale_qr_endpoint(
     ''' Endpoint for the QR the invoice of a sale prints. '''
     return await sale_qr_controller(
         db = db, owner = owner, sale_id = sale_id,
+        request = request, current_user = current_user
+    )
+
+
+def invoice_again_target(
+    sale_id: str = Path(..., min_length = 1, max_length = 120),
+    again: InvoiceAgainIn = Body(default_factory = InvoiceAgainIn)
+) -> tuple[str, InvoiceAgainIn]:
+    '''
+        Which sale's refused invoice is issued again, and with what buyer.
+
+        Args:
+            sale_id (str): The sale.
+            again (InvoiceAgainIn): The corrected buyer, if any.
+
+        Returns:
+            tuple[str, InvoiceAgainIn]: What the controller receives.
+    '''
+    return sale_id, again
+
+
+@router.post('/sales/{sale_id}/invoice', response_model = SaleNoteOut)
+async def invoice_again_endpoint(
+    request: Request,
+    target: tuple[str, InvoiceAgainIn] = Depends(invoice_again_target),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(get_current_owner),
+    current_user: str = Depends(get_current_user)
+) -> SaleNoteOut:
+    ''' Endpoint to issue again the invoice the SIN refused. '''
+    message = f'Shop {owner}: {current_user} issues again the invoice of sale {target[0]}.'
+    logger.info(message)
+    return await invoice_again_controller(
+        db = db, owner = owner, target = target,
         request = request, current_user = current_user
     )
 

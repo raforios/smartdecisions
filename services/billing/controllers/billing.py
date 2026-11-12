@@ -17,6 +17,7 @@ from fastapi import Request
 from core.utils import audit_event, handle_service_errors
 from schemas.billing import (
     DateWindow,
+    InvoiceAgainIn,
     LotEdit,
     LotPricePatch,
     LotQuery,
@@ -36,6 +37,7 @@ from schemas.billing_reports import BillingDashboard
 from schemas.billing_siat import InvoiceQrOut, SaleCancellation
 from services import (
     billing,
+    billing_invoice_again,
     billing_purchases,
     billing_reports,
     billing_sales,
@@ -282,6 +284,22 @@ async def resend_invoice_controller(
         Mails the invoice of a sale to its buyer again.
     '''
     return billing_sales.resend_invoice(db, owner, sale_id)
+
+
+@handle_service_errors(SERVICE)
+@audit_event(SERVICE, 'SaleNote', 'INVOICE_AGAIN', id_field = 'sale_id')
+async def invoice_again_controller(
+    db: Session,
+    owner: str,
+    target: tuple[str, InvoiceAgainIn],
+    request: Request, # pylint: disable=unused-argument
+    current_user: str # pylint: disable=unused-argument
+) -> SaleNoteOut:
+    '''
+        Issues again the invoice the SIN refused.
+    '''
+    sale_id, again = target
+    return billing_invoice_again.invoice_again(db, owner, sale_id, again)
 
 
 @handle_service_errors(SERVICE)

@@ -135,6 +135,8 @@ def save_sale(
         sale = _new_sale(db, shop, record)
         record['sale_id'] = str(sale.id)
     sale.status = SaleStatus(record['status'])
+    # A buyer corrected to issue a refused invoice again is the sale's customer.
+    sale.customer_id = _customer_id(db, shop, record) or sale.customer_id
     sale.cancelled_at = _moment(record.get('cancelled_at'))
     sale.cancelled_by = record.get('cancelled_by')
     if record.get('invoice'):
@@ -298,10 +300,11 @@ def _save_invoice(
     invoice.package_id = _package_id(db, sale.point_of_sale_id, data.get('package_reception_code'))
     invoice.manual_contingency_id = _manual_id(db, shop, data.get('cafc'),
                                                invoice.manual_contingency_id)
-    observed = [message.message for message in invoice.messages
-                if message.kind == SiatMessageKind.OBSERVATION]
-    invoice.messages.extend(InvoiceMessage(kind = SiatMessageKind.OBSERVATION, message = text)
-                            for text in data.get('observations', []) if text not in observed)
+    for kind, key in ((SiatMessageKind.OBSERVATION, 'observations'),
+                      (SiatMessageKind.REJECTION, 'rejections')):
+        known = [message.message for message in invoice.messages if message.kind == kind]
+        invoice.messages.extend(InvoiceMessage(kind = kind, message = text)
+                                for text in data.get(key, []) if text not in known)
 
 
 def _save_note(
@@ -471,6 +474,9 @@ def _invoice_record(
         package_reception_code = invoice.package.reception_code if invoice.package_id else None,
         observations = [message.message for message in invoice.messages
                         if message.kind == SiatMessageKind.OBSERVATION],
+        rejections = [message.message for message in invoice.messages
+                      if message.kind == SiatMessageKind.REJECTION
+                      and invoice.state is InvoiceState.REJECTED],
         emailed_at = stored_time(invoice.emailed_at),
         cafc = invoice.manual_contingency.cafc.code if invoice.manual_contingency_id else None,
         reverted_at = stored_time(invoice.reverted_at)

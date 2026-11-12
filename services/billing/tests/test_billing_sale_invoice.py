@@ -262,26 +262,30 @@ def test_an_invoice_needs_the_buyers_document_type(
     assert not sent
 
 
-def test_a_refused_invoice_gives_the_units_back_and_issues_nothing(
+def test_a_refused_invoice_leaves_the_sale_standing(
     db,
     monkeypatch
 ):
     '''
-        A sale whose invoice the SIN refuses is not a sale: no note, and the
-        shelf as it was.
+        The sale is registered before its invoice (Rafael, 10-nov-2026): the
+        SIN's refusal leaves it with its units sold and its invoice REJECTED,
+        with the SIN's messages; nothing is mailed.
     '''
     _invoicing_shop(db)
     monkeypatch.setattr(billing_invoicing, 'current_codes', lambda *_: CODES)
     monkeypatch.setattr(siat_client, 'send_invoice', lambda *_: SiatReceipt(
         accepted = False, state = '902', messages = ['1037: NIT invalido']
     ))
+    mailed = []
+    monkeypatch.setattr(billing_sales, 'mail_invoice', lambda *args: mailed.append(args))
 
-    with pytest.raises(InvalidInputError) as refused:
-        _sell(db)
+    sale = _sell(db)
 
-    assert refused.value.detail == BillingError.SIAT_REFUSED.value
-    assert _stock(db) == 10
-    assert billing_sales.list_sales(db, OWNER).total == 0
+    assert (sale.invoice.state, sale.invoice.rejections) == \
+        (InvoiceState.REJECTED, ['1037: NIT invalido'])
+    assert _stock(db) == 8
+    assert billing_sales.list_sales(db, OWNER).total == 1
+    assert not mailed
 
 
 def test_no_legend_for_the_activity_is_refused(

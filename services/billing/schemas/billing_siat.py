@@ -176,6 +176,9 @@ class SaleInvoice(BaseModel):
     package_reception_code: str | None = None
     observations: list[str] = Field(default_factory = list,
                                     description = 'What the SIN observed, verbatim.')
+    rejections: list[str] = Field(default_factory = list,
+                                  description = 'Why the SIN refused it, verbatim: the sale '
+                                                'stands and the invoice can be issued again.')
     emailed_at: str | None = Field(None, description = 'When SES took the mail to the buyer; '
                                                        'None when it was never sent.')
     cafc: str | None = Field(None, description = 'Only on a transcribed paper contingency invoice.')

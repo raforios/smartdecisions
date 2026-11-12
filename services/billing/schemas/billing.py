@@ -97,6 +97,7 @@ class BillingError(str, Enum):
     LEGEND_NOT_FOUND = 'LEGEND_NOT_FOUND'
     CANCELLATION_REASON_REQUIRED = 'CANCELLATION_REASON_REQUIRED'
     SALE_NOT_INVOICED = 'SALE_NOT_INVOICED'
+    INVOICE_NOT_REJECTED = 'INVOICE_NOT_REJECTED'
     CUSTOMER_NOT_FOUND = 'CUSTOMER_NOT_FOUND'
     INVOICE_NOT_YET_AT_SIN = 'INVOICE_NOT_YET_AT_SIN'
     CANCELLATION_DEADLINE_PASSED = 'CANCELLATION_DEADLINE_PASSED'
@@ -501,6 +502,14 @@ class SaleNoteIn(BaseModel):
     )
     # Only with a CREDIT payment, and then required: they add up to it.
     installments: list[InstallmentIn] | None = Field(None, min_length = 1)
+
+
+class InvoiceAgainIn(BaseModel):
+    '''
+        A refused invoice issued again; the buyer, when it is what the SIN
+        refused, comes corrected.
+    '''
+    buyer: Buyer | None = None
 
 
 class SaleNoteOut(BaseModel):

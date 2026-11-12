@@ -180,15 +180,16 @@ def issue_sale(
                         if note.installments else None),
         **money
     )
-    if plan is not None:
-        _attach_invoice(db, plan, item, priced.consumption,
-                        paper.issue if paper else None)
+    # The sale is registered before its invoice (Rafael, 10-nov-2026): a
+    # refusal of the SIN leaves it standing, with its invoice REJECTED.
     write_item(db, SALES_TABLE, item.__dict__)
     if plan is not None:
+        _attach_invoice(db, plan, item, paper.issue if paper else None)
+        write_item(db, SALES_TABLE, item.__dict__)
         remember_customer(db, owner, note.buyer, created_by)
-        # The buyer of a paper invoice already holds it.
-        if paper is None:
-            _mail_invoice(db, item.__dict__, settings)
+        # The buyer of a paper invoice already holds it; a refused one is not sent.
+        if paper is None and item.invoice['state'] != InvoiceState.REJECTED.value:
+            mail_invoice(db, item.__dict__, settings)
 
     message = (f'Sale {item.number} issued by {created_by} for {owner}: '
                f'{len(priced.lines)} line(s), total {money["total"]}.')
@@ -400,12 +401,12 @@ def resend_invoice(
     stored = read_invoiced_sale(db, owner, sale_id)
     if not buyer_email(stored):
         raise InvalidInputError(detail = BillingError.BUYER_WITHOUT_EMAIL.value)
-    if not _mail_invoice(db, stored, get_settings(db, owner)):
+    if not mail_invoice(db, stored, get_settings(db, owner)):
         raise ServiceUnavailableError(detail = BillingError.MAIL_NOT_SENT.value)
     return sale_out(stored)
 
 
-def _mail_invoice(
+def mail_invoice(
     db: Session,
     stored: dict[str, Any],
     settings: SettingsResponse
@@ -459,32 +460,19 @@ def _attach_invoice(
     db: Session,
     plan: InvoicePlan,
     item: SaleItem,
-    consumption: dict[str, list[SaleAllocation]],
     manual: ManualIssue | None = None
 ) -> None:
     '''
-        Issues the invoice of a sale about to be stored, and keeps it with it.
+        Issues the invoice of a registered sale, and keeps it with it.
 
         Args:
             db (Session): The database session.
             plan (InvoicePlan): What `prepare_invoice` gathered.
-            item (SaleItem): The sale, still unwritten.
-            consumption (dict[str, list[SaleAllocation]]): The units it took,
-                to give back if the SIN refuses the invoice.
+            item (SaleItem): The sale, already stored.
             manual (ManualIssue | None): A paper invoice being transcribed.
-
-        Raises:
-            InvalidInputError: The SIN refused the invoice.
     '''
-    try:
-        issued = (issue_manual_invoice(plan, sale_out(item.__dict__), manual) if manual
-                  else issue_invoice(db, item.owner, plan,
-                                     sale_out(item.__dict__)))
-    except (InvalidInputError, ServiceUnavailableError):
-        # Refused, the sale is not issued: its units go back.
-        give_back(db, item.owner, consumption,
-                  StockMove(MovementType.SALE_REVERSAL, item.created_by))
-        raise
+    issued = (issue_manual_invoice(plan, sale_out(item.__dict__), manual) if manual
+              else issue_invoice(db, item.owner, plan, sale_out(item.__dict__)))
     item.invoice = issued.invoice.model_dump(mode = 'json')
     item.invoice_xml = issued.xml
 
