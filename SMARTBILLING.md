@@ -95,7 +95,14 @@ venta o de la devolución abierta; aviso al comprador por correo.
    Con el CAFC, probar la transcripción y el envío en el piloto.
 3. **Pruebas de certificación fase I** del SIN (`docs/siat/SIAT.md`, sección
    de la fase I).
-4. **Ideas aprobadas, sin fecha:** factura por WhatsApp, Libro de Ventas del
+4. **Idea sin fecha: política de devoluciones por comercio** (Rafael,
+   11-nov-2026: «creo que sí es bueno tener una política pero le das
+   demasiada importancia a un caso de uso que es poco frecuente»). Muchos
+   comercios no aceptan devoluciones ni cambios; otros sólo cambian productos
+   por valores parecidos, sin salida de efectivo; en una venta a crédito, por
+   lo general no se devuelve dinero salvo que haya pagado a cuenta y devuelva
+   todo; un comestible no se devuelve. No se programa sin pedido.
+5. **Ideas aprobadas, sin fecha:** factura por WhatsApp, Libro de Ventas del
    SIN para el contador, aviso de CUFD y certificado por vencer.
 6. **Proveedores y pedidos** (Rafael, 04-oct, nunca programado): «puede
    recibir por partes y quedar pendientes»; recibir sin pedido previo: «sí»;
