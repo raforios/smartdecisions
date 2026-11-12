@@ -63,24 +63,6 @@ def _quantity() -> Numeric:
     return Numeric(14, 3, asdecimal = False)
 
 
-class PurchaseRow(LegacyBase):  # pylint: disable=too-few-public-methods
-    '''A purchase note: what a supplier delivered and the lots it created.'''
-    __tablename__ = 'billing_legacy_purchases'
-    __table_args__ = (Index('ix_purchases_owner_created', 'owner', 'created_at'),)
-    owner: Mapped[str] = mapped_column(String(OWNER_LENGTH), primary_key = True)
-    purchase_id: Mapped[str] = mapped_column(String(60), primary_key = True)
-    number: Mapped[str] = mapped_column(String(40))
-    supplier_name: Mapped[str] = mapped_column(String(200))
-    lines: Mapped[list[dict[str, Any]]] = mapped_column(_document())
-    total_cost: Mapped[float] = mapped_column(_money())
-    created_by: Mapped[str] = mapped_column(String(OWNER_LENGTH))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone = True))
-    supplier_document: Mapped[str | None] = mapped_column(String(40))
-    invoice_number: Mapped[str | None] = mapped_column(String(40))
-    invoice_date: Mapped[date | None] = mapped_column(Date)
-    notes: Mapped[str | None] = mapped_column(Text)
-
-
 class SettingRow(LegacyBase):  # pylint: disable=too-few-public-methods
     '''
         One per-shop setting: the shop's configuration, a document counter,
@@ -113,5 +95,5 @@ class CashMovementRow(LegacyBase):  # pylint: disable=too-few-public-methods
 # BILLING's tables, created by SQLAlchemy when the service starts. The
 # metadata is shared with anything else built on Base, so the list is explicit.
 TABLES = [row.__table__ for row in (
-    PurchaseRow, SettingRow, CashMovementRow
+    SettingRow, CashMovementRow
 )]

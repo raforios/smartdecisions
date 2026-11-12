@@ -367,10 +367,8 @@ class PurchaseNoteIn(BaseModel):
     '''
         Units coming in from a laboratory, importer or distributor.
     '''
-    supplier_name: str = Field(..., min_length = 1, max_length = 200)
-    supplier_document: str | None = Field(None, max_length = 40,
-                                             description = 'NIT of the supplier.')
-    invoice_number: str | None = Field(None, max_length = 60)
+    supplier_id: int = Field(..., description = 'A supplier already registered, with its NIT.')
+    invoice_number: str | None = Field(None, max_length = 40)
     invoice_date: date | None = None
     notes: str | None = Field(None, max_length = 500)
     lines: list[PurchaseLineIn] = Field(..., min_length = 1)
@@ -390,8 +388,9 @@ class PurchaseNoteOut(BaseModel):
     '''
     purchase_id: str
     number: str
+    supplier_id: int
     supplier_name: str
-    supplier_document: str | None = None
+    supplier_document: str
     invoice_number: str | None = None
     invoice_date: date | None = None
     notes: str | None = None

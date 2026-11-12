@@ -17,19 +17,16 @@ from typing import Any
 from models.billing_sales import Sale
 from models.billing_tables import (
     CashMovementRow,
-    PurchaseRow,
     SettingRow
 )
 
 # The names the services pass to `billing_store`, taken from the models.
 SALES_TABLE = Sale.__tablename__
-PURCHASES_TABLE = PurchaseRow.__tablename__
 SETTINGS_TABLE = SettingRow.__tablename__
 CASH_MOVEMENTS_TABLE = CashMovementRow.__tablename__
 
 OWNER_KEY = 'owner'
 SALE_SORT_KEY = 'sale_id'
-PURCHASE_SORT_KEY = 'purchase_id'
 SETTING_SORT_KEY = 'setting_key'
 CASH_MOVEMENT_SORT_KEY = 'movement_key'
 CUSTOMER_SORT_KEY = 'document'
@@ -100,25 +97,6 @@ class SaleItem:
     credit_notes: list[dict[str, Any]] = field(default_factory = list)
     # The instalments of the part on credit, as the sale came with them.
     installments: list[dict[str, Any]] | None = None
-
-
-@dataclass
-class PurchaseItem:
-    '''
-        A nota de compra: what a supplier delivered, and the lots it created.
-    '''
-    owner: str
-    purchase_id: str
-    number: str
-    supplier_name: str
-    lines: list[dict[str, Any]]
-    total_cost: float
-    created_by: str
-    created_at: str
-    supplier_document: str | None = None
-    invoice_number: str | None = None
-    invoice_date: str | None = None
-    notes: str | None = None
 
 
 def movement_key(

@@ -214,6 +214,7 @@ class Purchase(Base):  # pylint: disable=too-few-public-methods
     created_by = user()
     created_at = created_stamp()
 
+    supplier = relationship('Supplier')
     purchase_order = relationship('PurchaseOrder', back_populates = 'purchases')
     lots = relationship('Lot', back_populates = 'purchase')
     payable = relationship('Payable', back_populates = 'purchase', uselist = False)

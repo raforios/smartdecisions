@@ -37,7 +37,6 @@ from core.environment import load_and_validate_env_vars
 from core.exceptions import RegisterNotFoundError
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt, load_parameters
-from models.billing_records import PURCHASES_TABLE
 from schemas.billing import PaymentMethod, ProductOut, PurchaseNoteOut, SaleNoteOut, SaleStatus
 from schemas.billing_returns import CreditNoteOut
 from schemas.billing_siat import InvoiceState, SiatCatalog
@@ -46,12 +45,12 @@ from services.billing import (
     expiry_order,
     get_settings,
     new_id,
-    products_by_sku,
-    read_partition
+    products_by_sku
 )
 from services.billing_returns import net_of_returns
 from services.billing_sales import read_sale, sale_out
 from services.billing_siat_codes import get_catalog
+from services.billing_purchase_records import shop_purchases
 from services.billing_stock import shop_lots
 from services.billing_store import after_commit
 
@@ -489,7 +488,7 @@ def stock_rows(
             list[dict[str, Any]]: Rows in SmartDecisions' stock contract.
     '''
     stored = shop_lots(db, owner)
-    shares = lot_shares(stored, read_partition(db, PURCHASES_TABLE, owner))
+    shares = lot_shares(stored, shop_purchases(db, owner))
     lots: dict[str, list[dict[str, Any]]] = {}
     for lot in stored:
         if float(lot['quantity_remaining']) > 0:

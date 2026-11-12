@@ -2,13 +2,11 @@
     Health of the service's tables: the answer for each state the database
     can be in.
 '''
-from datetime import datetime
-
 from sqlalchemy import create_engine, insert
 
 from core.db_connection import ENGINE, Base
 from main import tables_health
-from models.billing_tables import TABLES, PurchaseRow
+from models.billing_tables import TABLES, SettingRow
 from schemas.health import TableState
 
 
@@ -17,16 +15,14 @@ def test_all_tables_there_are_healthy_with_their_rows():
     Base.metadata.create_all(ENGINE, tables = TABLES)
     try:
         with ENGINE.begin() as connection:
-            connection.execute(insert(PurchaseRow).values(
-                owner = 'shop', purchase_id = 'P1', number = 'C-1', supplier_name = 'Lab',
-                lines = [], total_cost = 0, created_by = 'x',
-                created_at = datetime(2026, 11, 11, 10)))
+            connection.execute(insert(SettingRow).values(
+                owner = 'shop', setting_key = 'config', value = {}))
         health = tables_health(ENGINE, 'billing', TABLES)
     finally:
         Base.metadata.drop_all(ENGINE, tables = TABLES)
     assert health.healthy is True
     rows = {table.name: table.item_count for table in health.tables}
-    assert rows[PurchaseRow.__tablename__] == 1
+    assert rows[SettingRow.__tablename__] == 1
     assert sum(rows.values()) == 1
 
 

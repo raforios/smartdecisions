@@ -31,13 +31,11 @@ from sqlalchemy.orm import Session
 from core.logger_config import custom_logger as logger
 from models.billing_records import (
     CASH_MOVEMENTS_TABLE,
-    PURCHASES_TABLE,
     SALES_TABLE,
     SETTINGS_TABLE
 )
 from models.billing_tables import (
     CashMovementRow,
-    PurchaseRow,
     SettingRow
 )
 
@@ -69,7 +67,6 @@ class TableShape:
 
 
 SHAPES: dict[str, TableShape] = {
-    PURCHASES_TABLE: TableShape(PurchaseRow, 'purchase_id'),
     SETTINGS_TABLE: TableShape(SettingRow, 'setting_key', document = True),
     CASH_MOVEMENTS_TABLE: TableShape(CashMovementRow, 'movement_key',
                                      ('session_id', 'movement_id'))

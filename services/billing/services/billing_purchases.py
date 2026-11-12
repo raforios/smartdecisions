@@ -1,27 +1,22 @@
 '''
-    Pharmacy billing: the nota de compra.
+    Pharmacy billing: the nota de compra (nota de ingreso).
 
-    What a laboratory, importer or distributor delivered. Each line becomes one
-    batch, with the cost it came in at and the price it will sell at — both set
-    by that purchase, because the next delivery of the same product may carry
-    different numbers.
+    What a registered supplier delivered (Rafael, 11-nov-2026: no supplier
+    is bought from before it is registered with its NIT). Each line becomes
+    one batch, with the cost it came in at and the price it will sell at —
+    both set by that purchase, because the next delivery of the same product
+    may carry different numbers. The purchase's lines are its lots and its
+    total comes from them (`billing_purchase_records.py`).
 
     Receiving is the mirror of selling and much simpler: nothing can fail for
     lack of stock, so the note and its batches are written straight through.
 '''
-from typing import Any
-
 from sqlalchemy.orm import Session
 
 from core.exceptions import RegisterNotFoundError
 from core.logger_config import custom_logger as logger
-from models.billing_records import (
-    LotItem,
-    OWNER_KEY,
-    PURCHASES_TABLE,
-    PURCHASE_SORT_KEY,
-    PurchaseItem
-)
+from models.billing_inventory import Purchase
+from models.billing_records import LotItem
 from schemas.billing import (
     BillingError,
     PurchaseLineOut,
@@ -29,21 +24,10 @@ from schemas.billing import (
     PurchaseNoteOut,
     PurchaseNotesResponse
 )
-from services.billing import (
-    MONEY_DECIMALS,
-    SortBounds,
-    date_window,
-    document_id,
-    get_settings,
-    purchase_number,
-    now_iso,
-    products_by_sku,
-    read_partition,
-    write_item
-)
-from services.billing_store import get_item
+from services.billing_catalog import supplier_of
+from services.billing_purchase_records import find_purchase, purchase_record, shop_purchases
+from services.billing_shop import shop_of, take_purchase_number, working_point
 from services.billing_stock import create_lot
-
 
 
 def receive_purchase(
@@ -65,49 +49,34 @@ def receive_purchase(
             PurchaseNoteOut: The recorded note with the batches it created.
 
         Raises:
-            RegisterNotFoundError: A SKU is not in the catalogue.
+            RegisterNotFoundError: The supplier is not registered, or a SKU is
+                not in the catalogue.
     '''
-    settings = get_settings(db, owner)
-    products = products_by_sku(db, owner)
-
-    stamp = now_iso()
-    purchase_id = document_id(stamp)
-
-    lines: list[PurchaseLineOut] = []
+    shop = shop_of(db, owner)
+    supplier = supplier_of(db, shop, note.supplier_id)
+    branch, _point = working_point(shop)
+    purchase = Purchase(
+        shop_id = shop.id, branch_id = branch.id, supplier_id = supplier.id,
+        series = shop.purchase_series, number = take_purchase_number(db, owner),
+        supplier_invoice_number = note.invoice_number,
+        supplier_invoice_date = note.invoice_date, notes = note.notes, created_by = created_by
+    )
+    db.add(purchase)
+    db.flush()
     for line in note.lines:
-        if line.sku not in products:
-            raise RegisterNotFoundError(detail = BillingError.PRODUCT_NOT_FOUND.value)
-
-        lot = LotItem(
+        create_lot(db, owner, LotItem(
             sku = line.sku, unit_cost = line.unit_cost, sale_price = line.sale_price,
             quantity_received = line.quantity, lot_code = line.lot_code,
             expiry_date = line.expiry_date.isoformat() if line.expiry_date else None,
-            purchase_id = purchase_id
-        )
-        created = create_lot(db, owner, lot, created_by)
-        lines.append(PurchaseLineOut(
-            **line.model_dump(mode = 'json'), lot_id = created.lot_id,
-            total_cost = round(line.quantity * line.unit_cost, MONEY_DECIMALS)
-        ))
+            purchase_id = str(purchase.id)
+        ), created_by)
+    db.refresh(purchase)
+    stored = purchase_record(db, purchase)
 
-    item = PurchaseItem(
-        owner = owner, purchase_id = purchase_id,
-        number = purchase_number(db, owner, settings.purchase_series),
-        supplier_name = note.supplier_name,
-        supplier_document = note.supplier_document,
-        invoice_number = note.invoice_number,
-        invoice_date = note.invoice_date.isoformat() if note.invoice_date else None,
-        notes = note.notes,
-        lines = [line.model_dump(mode = 'json') for line in lines],
-        total_cost = round(sum(line.total_cost for line in lines), MONEY_DECIMALS),
-        created_by = created_by, created_at = stamp
-    )
-    write_item(db, PURCHASES_TABLE, item.__dict__)
-
-    message = (f'Purchase {item.number} received by {created_by} for {owner}: '
-               f'{len(lines)} batch(es), cost {item.total_cost}.')
+    message = (f'Purchase {stored["number"]} received by {created_by} for {owner}: '
+               f'{len(stored["lines"])} batch(es), cost {stored["total_cost"]}.')
     logger.info(message)
-    return _purchase_out(item.__dict__)
+    return purchase_out(stored)
 
 
 def get_purchase(
@@ -129,10 +98,10 @@ def get_purchase(
         Raises:
             RegisterNotFoundError: No such note in this pharmacy.
     '''
-    stored = get_item(db, PURCHASES_TABLE, owner, purchase_id)
+    stored = find_purchase(db, owner, purchase_id)
     if not stored:
         raise RegisterNotFoundError(detail = BillingError.PURCHASE_NOT_FOUND.value)
-    return _purchase_out(stored)
+    return purchase_out(stored)
 
 
 def list_purchases(
@@ -153,26 +122,20 @@ def list_purchases(
         Returns:
             PurchaseNotesResponse: The notes.
     '''
-    stored = read_partition(
-        db, PURCHASES_TABLE, owner,
-        bounds = SortBounds(sort_key = PURCHASE_SORT_KEY,
-                            between = date_window(date_from, date_to)),
-        descending = True
-    )
-    items = [_purchase_out(row) for row in stored]
+    items = [purchase_out(row) for row in
+             shop_purchases(db, owner, (date_from, date_to), newest_first = True)]
     return PurchaseNotesResponse(items = items, total = len(items))
 
 
-def _purchase_out(stored: dict[str, Any]) -> PurchaseNoteOut:
+def purchase_out(stored: dict) -> PurchaseNoteOut:
     '''
-        A stored note as the API returns it.
+        A purchase record as the API returns it.
 
         Args:
-            stored (dict[str, Any]): The purchase item.
+            stored (dict): The purchase record.
 
         Returns:
             PurchaseNoteOut: The note.
     '''
-    fields = {key: value for key, value in stored.items() if key != OWNER_KEY}
-    fields['lines'] = [PurchaseLineOut(**line) for line in fields['lines']]
-    return PurchaseNoteOut(**fields)
+    return PurchaseNoteOut(**{**stored, 'lines': [PurchaseLineOut(**line)
+                                                  for line in stored['lines']]})

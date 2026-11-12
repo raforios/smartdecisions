@@ -313,7 +313,7 @@ def update_supplier(
             RegisterAlreadyExistsError: Another supplier has that NIT.
     '''
     shop = shop_of(db, owner)
-    supplier = _supplier_of(db, shop, edit.supplier_id)
+    supplier = supplier_of(db, shop, edit.supplier_id)
     changes = edit.model_dump(exclude_unset = True, exclude = {'supplier_id'})
     if 'supplier_type_id' in changes:
         _supplier_type_of(db, shop, changes['supplier_type_id'])
@@ -452,7 +452,7 @@ def add_product_supplier(
     '''
     shop = shop_of(db, owner)
     product = _product_of(db, shop, data.sku)
-    supplier = _supplier_of(db, shop, data.supplier_id)
+    supplier = supplier_of(db, shop, data.supplier_id)
     if any(link.supplier_id == supplier.id for link in product.suppliers):
         raise RegisterAlreadyExistsError(
             detail = CatalogError.PRODUCT_SUPPLIER_ALREADY_EXISTS.value)
@@ -508,7 +508,7 @@ def _supplier_type_of(
     return kind
 
 
-def _supplier_of(
+def supplier_of(
     db: Session,
     shop: Shop,
     supplier_id: int

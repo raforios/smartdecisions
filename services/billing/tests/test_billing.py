@@ -121,22 +121,20 @@ def _register(
 
 def _receive(
     db,
-    lines,
-    supplier = 'Droguería Demo'
+    lines
 ):
     '''
-        Records a delivery of the given lines.
+        Records a delivery of the given lines from the demo laboratory.
 
         Args:
             db (Session): The database session.
             lines (list): PurchaseLineIn entries.
-            supplier (str): Who delivered.
 
         Returns:
             PurchaseNoteOut: The recorded note.
     '''
     return billing_purchases.receive_purchase(
-        db, OWNER, PurchaseNoteIn(supplier_name = supplier, lines = lines), CASHIER
+        db, OWNER, PurchaseNoteIn(supplier_id = _laboratory(db), lines = lines), CASHIER
     )
 
 

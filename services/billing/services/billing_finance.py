@@ -31,12 +31,7 @@ from fastapi import Request
 
 from core.environment import load_and_validate_env_vars
 from core.utils import get_current_time_gmt, load_parameters
-from models.billing_records import (
-    PURCHASES_TABLE,
-    PURCHASE_SORT_KEY,
-    SALES_TABLE,
-    SALE_SORT_KEY
-)
+from models.billing_records import SALES_TABLE, SALE_SORT_KEY
 from schemas.billing import ProductUnit, SaleStatus
 from services.billing import (
     MONEY_DECIMALS,
@@ -46,6 +41,7 @@ from services.billing import (
     products_by_sku,
     read_partition
 )
+from services.billing_purchase_records import shop_purchases
 from services.billing_stock import shop_lots
 from services.billing_bridge import lot_shares, merchandise_share, share_if_wanted
 
@@ -66,8 +62,9 @@ ACCOUNTS = load_parameters({
     'BILLING_FINANCE_INVENTORY': str
 })
 # The accounts whose amounts carry the invoice's taxes: FINANCE asks it of them.
-# When a sale happened: its id no longer carries the moment.
+# When a sale or a purchase happened: their ids no longer carry the moment.
 SALE_MOMENT = 'created_at'
+PURCHASE_MOMENT = 'created_at'
 
 _INVOICED = frozenset({ACCOUNTS['BILLING_FINANCE_SALES_INVOICED'],
                        ACCOUNTS['BILLING_FINANCE_SERVICES_INVOICED'],
@@ -225,7 +222,7 @@ def _closing_inventory(
     after = _month_after(month)
     factor = later['lot_factor']
     bought = sum(float(purchase['total_cost']) * merchandise_share(purchase)
-                 for purchase in later['purchases'] if purchase[PURCHASE_SORT_KEY] >= after)
+                 for purchase in later['purchases'] if purchase[PURCHASE_MOMENT][:7] >= after)
     sales = _standing_sales(later['sales'])
     sold = sum(_cost_of(sale['lines'], factor) for sale in sales
                if sale[SALE_MOMENT][:7] >= after)
@@ -260,7 +257,7 @@ def _month_amounts(
     amounts[ACCOUNTS['BILLING_FINANCE_RETURNS']] = sum(
         float(note['amount_returned']) for note in _notes_in(data['sales'], month))
     for purchase in data['purchases']:
-        if purchase[PURCHASE_SORT_KEY].startswith(month):
+        if purchase[PURCHASE_MOMENT].startswith(month):
             code = ('BILLING_FINANCE_PURCHASES_INVOICED' if purchase.get('invoice_number')
                     else 'BILLING_FINANCE_PURCHASES_UNINVOICED')
             amounts[ACCOUNTS[code]] += float(purchase['total_cost'])
@@ -295,7 +292,7 @@ def finance_rows(
         reach = _month_before(reach)
     # Every purchase, not only the recent ones: a lot on the shelf may come
     # from any of them, and its invoice decides what it is worth.
-    purchases = read_partition(db, PURCHASES_TABLE, owner)
+    purchases = shop_purchases(db, owner)
     lots = shop_lots(db, owner)
     data = {'sales': _documents(db, owner, (SALES_TABLE, SALE_SORT_KEY), reach),
             'purchases': purchases, 'lot_factor': lot_shares(lots, purchases)}
