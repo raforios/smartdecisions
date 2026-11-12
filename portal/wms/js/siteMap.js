@@ -48,7 +48,8 @@ const toLatLngs = (points) => points.map((point) => [point.lat, point.lng]);
  * @param {{lat: number, lng: number}[]} [options.boundary] - A closed outline to edit, or none.
  * @param {object[]} [options.shapes] - Fixed shapes: {id, points, label, kind: site|warehouse|selected}.
  * @param {boolean} [options.readOnly] - Only shows; nothing is marked.
- * @param {Function} [options.onPin] - Called with the pin's new {lat, lng} after it is dragged.
+ * @param {Function} [options.onPin] - Called with the pin's new {lat, lng} after it is placed or dragged;
+ *     given, a map without a pin opens where the browser is.
  * @param {Function} [options.onOutline] - Called with {points, expected, closed} on every change.
  * @param {Function} [options.onShape] - Called with a shape's id when it is clicked.
  */
@@ -78,7 +79,8 @@ export function mountSiteMap(host, options) {
             pinMarker.setLatLng([lat, lng]);
             return;
         }
-        pinMarker = L.marker([lat, lng], { draggable: Boolean(onPin), title: 'Ubicación de la instalación' }).addTo(map);
+        pinMarker = L.marker([lat, lng], { draggable: Boolean(onPin) && !readOnly,
+                                           title: 'Ubicación de la instalación' }).addTo(map);
         pinMarker.on('dragend', () => {
             const { lat: newLat, lng: newLng } = pinMarker.getLatLng();
             onPin({ lat: newLat, lng: newLng });
@@ -147,12 +149,34 @@ export function mountSiteMap(host, options) {
     }
 
     map.on('click', (event) => {
-        if (!drawing()) return;
+        if (!drawing()) {
+            // With nothing being marked, a click puts the facility's pin there.
+            if (onPin && !readOnly) {
+                placePin(event.latlng.lat, event.latlng.lng);
+                onPin({ lat: event.latlng.lat, lng: event.latlng.lng });
+            }
+            return;
+        }
         points.push(snap(event.latlng));
         closed = points.length === expected;
         redraw();
         report();
     });
+
+    /**
+     * Nobody knows their site's coordinates by heart: a new facility opens
+     * where the browser is (it asks the user once) and the pin starts there.
+     * Refused or unknown, the map stays on the country.
+     */
+    function startWhereTheBrowserIs() {
+        if (!navigator.geolocation) return;
+        navigator.geolocation.getCurrentPosition(({ coords }) => {
+            if (pinMarker) return;
+            placePin(coords.latitude, coords.longitude);
+            map.setView([coords.latitude, coords.longitude], SITE_ZOOM);
+            onPin({ lat: coords.latitude, lng: coords.longitude });
+        }, () => {}, { enableHighAccuracy: true, timeout: 10000 });
+    }
 
     function fit(outline) {
         if (outline && outline.length) map.fitBounds(L.latLngBounds(toLatLngs(outline)), { padding: [30, 30] });
@@ -163,6 +187,7 @@ export function mountSiteMap(host, options) {
         map.setView([pin.lat, pin.lng], SITE_ZOOM);
     } else {
         map.setView(COUNTRY_VIEW.centre, COUNTRY_VIEW.zoom);
+        if (onPin) startWhereTheBrowserIs();
     }
     const site = shapes.find((shape) => shape.kind === 'site');
     fit(closed ? points : site?.points);

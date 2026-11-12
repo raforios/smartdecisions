@@ -52,6 +52,8 @@ function formMarkup(facility) {
         <form class="card" id="facilityForm" novalidate>
             <h3>${facility ? 'Corregir la instalación' : 'Nueva instalación'}</h3>
             <p class="panel-label">1 · Datos y ubicación</p>
+            <p class="muted small">El mapa abre donde estás. Haz clic en el mapa o arrastra el pin hasta la
+               instalación: la latitud y la longitud se llenan solas. También puedes escribirlas.</p>
             <div class="field-row">${FIELDS.map(([key, label, type]) => `
                 <label class="field"><span>${label}</span>
                     <input type="${type === 'coordinate' ? 'text' : type}" name="${key}" value="${value(key)}"
