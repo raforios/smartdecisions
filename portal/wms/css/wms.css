@@ -128,9 +128,55 @@
 .save-count { font-weight: 700; color: var(--warning); margin-right: auto; }
 .save-bar input { width: 18rem; max-width: 100%; }
 
+/* --------------------------------------------------------------- Site -- */
+
+/* The facility's map and what is measured from its outline. */
+.site-status { margin: 0.6rem 0; font-weight: 600; color: var(--text-strong); }
+.site-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 280px;
+    gap: var(--gap-block);
+    align-items: start;
+    margin-bottom: 1rem;
+}
+.site-map { height: 480px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.site-measures { display: grid; gap: 0.6rem; }
+.site-problem { margin: 0; font-weight: 600; color: var(--danger); }
+.site-figures { margin: 0; display: grid; gap: 0.5rem; }
+.site-figures div { display: grid; gap: 0.1rem; }
+.site-figures dt { font-size: var(--fs-label); color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
+.site-figures dd { margin: 0; font-weight: 700; color: var(--text-strong); }
+.site-sides { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.25rem; max-height: 14rem; overflow: auto;
+              font-size: var(--fs-table); }
+.site-sides li { display: flex; justify-content: space-between; gap: 0.5rem; }
+
+/* A vertex on the map: its number in a round mark. */
+.site-vertex span {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    border: 2px solid #ffffff;
+    background: var(--plan-selected);
+    color: #ffffff;
+    font: 700 12px var(--font);
+    box-shadow: 0 1px 4px rgba(13, 26, 49, 0.5);
+}
+.leaflet-tooltip.site-side {
+    padding: 1px 5px;
+    border: none;
+    background: rgba(13, 26, 49, 0.75);
+    color: #ffffff;
+    font: 600 11px var(--font);
+    box-shadow: none;
+}
+
 /* ------------------------------------------------------------- Narrow -- */
 
 @media (max-width: 1100px) {
     .plan-layout { grid-template-columns: 1fr; }
     .plan-panel { position: static; }
+    .site-layout { grid-template-columns: 1fr; }
+    .site-map { height: 380px; }
 }

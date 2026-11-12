@@ -21,6 +21,13 @@ export function metres(value) {
     return `${Number(value).toLocaleString('es-BO', { maximumFractionDigits: 2 })} m`;
 }
 
+/** A surface the way a plan reads it: «11.250 m² (1,13 ha)». */
+export function squareMetres(value) {
+    const area = Math.round(Number(value)).toLocaleString('es-BO');
+    const hectares = (Number(value) / 10000).toLocaleString('es-BO', { maximumFractionDigits: 2 });
+    return `${area} m² (${hectares} ha)`;
+}
+
 export function stamp(value) {
     return new Date(value).toLocaleString('es-BO', { dateStyle: 'short', timeStyle: 'short' });
 }

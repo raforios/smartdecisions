@@ -9,6 +9,7 @@
  * looking plan, marked as an example.
  */
 import { assignAisles } from './codes.js';
+import { fromPlane, measure } from './geo.js';
 
 const STATE_KEY = 'wms_demo_state';
 
@@ -53,6 +54,11 @@ function sampleWarehouseLayout(warehouseId) {
     return { aisles, elements: assignAisles(elements, aisles) };
 }
 
+/** The sample site: an irregular plot of about 130 × 90 m around its pin. */
+const SAMPLE_PIN = { lat: -17.39, lng: -66.16 };
+const SAMPLE_OUTLINE_M = [{ x: -65, y: -45 }, { x: 60, y: -45 }, { x: 65, y: 10 },
+                          { x: 40, y: 45 }, { x: -65, y: 45 }];
+
 function seed() {
     const facilityId = newId();
     const warehouses = [
@@ -71,8 +77,8 @@ function seed() {
     return {
         facilities: [{
             id: facilityId, code: 'PLANTA-01', name: 'Planta Central (ejemplo)', city: 'Cochabamba',
-            address: 'Av. Ejemplo 1234', phone: '', email: '', lat: -17.39, lng: -66.16,
-            plan_width_m: 120, plan_length_m: 80, is_sample: true
+            address: 'Av. Ejemplo 1234', phone: '', email: '', ...SAMPLE_PIN,
+            boundary: fromPlane(SAMPLE_PIN, SAMPLE_OUTLINE_M), is_sample: true
         }],
         warehouses,
         layouts,
@@ -106,18 +112,33 @@ export async function elementTypes() {
     return clone(ELEMENT_TYPES);
 }
 
+/**
+ * A facility as the API returns it: its outline, and what is measured from it
+ * (never stored). The plan the warehouses are drawn on spans the outline.
+ * A facility saved before outlines existed keeps the plan size it had.
+ */
+const MEASURED = ['area_m2', 'perimeter_m', 'sides_m', 'plan_width_m', 'plan_length_m'];
+
+function withMeasures(facility) {
+    const measures = measure(facility.boundary);
+    if (!measures.valid) return { ...facility, area_m2: null, perimeter_m: null, sides_m: [] };
+    return { ...facility, area_m2: measures.area_m2, perimeter_m: measures.perimeter_m,
+             sides_m: measures.sides_m, plan_width_m: measures.width_m, plan_length_m: measures.length_m };
+}
+
 export async function listFacilities() {
-    return clone(read().facilities);
+    return clone(read().facilities.map(withMeasures));
 }
 
 export async function saveFacility(facility) {
     const state = read();
     const stored = { ...facility, id: facility.id || newId() };
+    MEASURED.forEach((key) => delete stored[key]);
     const index = state.facilities.findIndex((one) => one.id === stored.id);
     if (index >= 0) state.facilities[index] = { ...state.facilities[index], ...stored };
     else state.facilities.push(stored);
     write(state);
-    return clone(stored);
+    return clone(withMeasures(stored));
 }
 
 export async function listWarehouses(facilityId) {

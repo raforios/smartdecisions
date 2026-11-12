@@ -8,6 +8,9 @@ Until the `wms` service exists, `js/store.js` keeps the data in the browser
 a sample facility. Replacing that file with calls to `/v1/wms/*` is the only
 change the pages need.
 
+Leaflet 1.9.4 comes from cdnjs (`index.html`): satellite imagery from Esri
+to mark the ground, OpenStreetMap as the other base layer.
+
 ## Layout
 
 ```
@@ -20,11 +23,13 @@ portal/wms/
     ├── app.js            menu and sections
     ├── config.js         AUTH URL and storage keys
     ├── codes.js          location codes: aisle, bay and side (A1P3R5N2)
+    ├── geo.js            the facility outline: sides, perimeter, surface, plan size
     ├── plan.js           SVG plan in metres: drag, snap, no overlaps
+    ├── siteMap.js        Leaflet map: the facility pin and its outline, vertex by vertex
     ├── store.js          data until the service exists
     ├── ui.js             page helpers and the save bar
     └── pages/
-        ├── FacilitiesPage.js    facilities and their data
+        ├── FacilitiesPage.js    facilities: data, pin, outline and its measures
         ├── FacilityPlanPage.js  warehouses on the facility plan
         ├── WarehousePage.js     aisles and elements of a warehouse
         └── HistoryPage.js       saved versions and their changes
