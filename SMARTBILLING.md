@@ -130,6 +130,12 @@ El orden de trabajo vive en el plan único,
 
 ## Decisiones vigentes
 
+- **Devolución de una venta a crédito** (Rafael, 11-nov-2026): lo devuelto
+  rebaja primero lo que todavía se debe, empezando por la última cuota, y
+  sólo el excedente sale de la caja (por los medios pagados al contado, en
+  proporción; si todo fue a crédito, en efectivo). Anular la nota devuelve la
+  deuda.
+
 - **Lo mínimo del modelo** (Rafael, 10-nov-2026): el comercio con sus datos
   propios y parametrizables; facturas con sus datos parametrizables;
   catálogo; inventario (catálogo + existencias); movimientos de inventario;

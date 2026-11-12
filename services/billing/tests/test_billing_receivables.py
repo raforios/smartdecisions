@@ -49,6 +49,13 @@ from tests.test_billing import ( # pylint: disable=unused-import
     _receive,
     _register
 )
+from tests.test_billing_returns import ( # pylint: disable=unused-import
+    _adjustments,
+    _cancel,
+    _cancellations,
+    _return
+)
+from tests.test_billing_sale_invoice import _invoicing_shop, _sent # pylint: disable=unused-import
 
 BUYER = Buyer(name = 'Ana Quispe', document = '4567890', document_type = 1)
 CASH, CREDIT = PaymentMethod.CASH, PaymentMethod.CREDIT
@@ -229,3 +236,52 @@ def test_the_receivable_controllers_return_their_models(db):
     assert isinstance(one, ReceivableOut)
     assert cancelled.balance == 10.0
     assert audited == [('Receivable', 'COLLECT'), ('Receivable', 'CANCEL_COLLECTION')]
+
+
+def _invoiced_credit_sale(db):
+    '''Two units at Bs 100, invoiced: Bs 50 in cash, Bs 150 in two instalments of 75.'''
+    _invoicing_shop(db)
+    return billing_sales.issue_sale(db, OWNER, SaleNoteIn(
+        lines = [SaleLineIn(sku = 'CONS1', quantity = 2)], buyer = BUYER,
+        payments = [Payment(method = CASH, amount = 50.0),
+                    Payment(method = CREDIT, amount = 150.0)],
+        installments = [InstallmentIn(due_date = _days(15), amount = 75.0),
+                        InstallmentIn(due_date = _days(45), amount = 75.0)]), CASHIER)
+
+
+def test_a_return_takes_off_the_debt_first_from_the_last_instalment(
+    db,
+    sent, # pylint: disable=unused-argument
+    adjustments, # pylint: disable=unused-argument
+    cancellations # pylint: disable=unused-argument
+):
+    '''Bs 120 still owed: a return of 100 leaves the till alone and owes 20;
+    cancelling the note gives the debt back.'''
+    sale = _invoiced_credit_sale(db)
+    billing_receivables.collect(db, OWNER, sale.receivable_id,
+                                CollectionIn(installment_number = 1, amount = 30.0), CASHIER)
+    note = _return(db, sale.sale_id)
+    assert [(refund.method, refund.amount) for refund in note.refunds] == [(CREDIT, 100.0)]
+    account = billing_receivables.get_receivable(db, OWNER, sale.receivable_id)
+    assert [part.balance for part in account.installments] == [20.0, 0.0]
+    assert account.balance == 20.0
+    _cancel(db, note)
+    assert billing_receivables.get_receivable(db, OWNER, sale.receivable_id).balance == 120.0
+
+
+def test_only_what_exceeds_the_debt_leaves_the_till(
+    db,
+    sent, # pylint: disable=unused-argument
+    adjustments # pylint: disable=unused-argument
+):
+    '''Bs 30 still owed: a return of 100 takes those 30 and gives 70 back in cash.'''
+    sale = _invoiced_credit_sale(db)
+    for number, amount in ((1, 75.0), (2, 45.0)):
+        billing_receivables.collect(db, OWNER, sale.receivable_id,
+                                    CollectionIn(installment_number = number, amount = amount),
+                                    CASHIER)
+    note = _return(db, sale.sale_id)
+    assert [(refund.method, refund.amount) for refund in note.refunds] == \
+        [(CREDIT, 30.0), (CASH, 70.0)]
+    assert billing_receivables.get_receivable(db, OWNER, sale.receivable_id).status is \
+        AccountStatus.PAID

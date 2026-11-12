@@ -40,7 +40,6 @@ from schemas.billing import (
     SaleStatus
 )
 from schemas.billing_cash import ExpenseIn, ExpenseType
-from schemas.billing_receivables import ReceivableError
 from schemas.billing_returns import (
     INVOICE_TYPE_ADJUSTMENT,
     SECTOR_DOCUMENT_CREDIT_DEBIT,
@@ -77,6 +76,7 @@ from services.billing_cash import (
     write_movement
 )
 from services.billing_credit_note_xml import as_sold_line, build_credit_note_xml
+from services.billing_receivables import split_refund
 from services.billing_invoicing import cancellation_deadline, invoice_lines, qr_svg
 from services.billing_mail import CreditNoteMail, send_credit_note, send_credit_note_cancellation
 from services.billing_sales import read_sale, sale_out
@@ -266,33 +266,6 @@ def net_of_returns(stored: dict[str, Any]) -> dict[str, Any] | None:
                for key in ('subtotal', 'discount', 'total', 'cost')}}
 
 
-def _refunds(
-    stored: dict[str, Any],
-    amount: float
-) -> list[Payment]:
-    '''
-        What goes back by each means the buyer paid with, in proportion to
-        what each paid; the last means takes the rounding.
-
-        Args:
-            stored (dict[str, Any]): The sale as stored.
-            amount (float): What is returned.
-
-        Returns:
-            list[Payment]: One refund per means with something to give back.
-    '''
-    parts = stored_payments(stored)
-    refunds: list[Payment] = []
-    left = amount
-    for index, part in enumerate(parts):
-        share = (round(left, MONEY_DECIMALS) if index == len(parts) - 1
-                 else round(amount * part['amount'] / stored['total'], MONEY_DECIMALS))
-        left -= share
-        if share > 0:
-            refunds.append(Payment(method = part['method'], amount = share))
-    return refunds
-
-
 def _tax_credit(amount: float) -> float:
     '''
         The VAT of what is returned: the note's montoEfectivoCreditoDebito.
@@ -359,8 +332,6 @@ def _check_returnable(stored: dict[str, Any] | None) -> SaleInvoice:
         raise InvalidInputError(detail = ReturnError.SALE_CANCELLED.value)
     if not stored.get('invoice'):
         raise InvalidInputError(detail = BillingError.SALE_NOT_INVOICED.value)
-    if any(part['method'] == PaymentMethod.CREDIT.value for part in stored_payments(stored)):
-        raise InvalidInputError(detail = ReceivableError.RETURN_ON_CREDIT_SALE.value)
     invoice = SaleInvoice(**stored['invoice'])
     if invoice.state != InvoiceState.ACCEPTED:
         raise InvalidInputError(detail = ReturnError.INVOICE_NOT_ACCEPTED.value)
@@ -516,7 +487,7 @@ def return_sale(
     _check_returnable(stored)
     lines = _returned_lines(stored, request)
     amount = round(sum(line.total for line in lines), MONEY_DECIMALS)
-    refunds = _refunds(stored, amount)
+    refunds = split_refund(db, stored, amount)
     cash = cash_of(refunds)
     # Before the SIN: a return the drawer cannot pay must not reach it.
     session_id = require_sale_session(db, owner, returned_by)

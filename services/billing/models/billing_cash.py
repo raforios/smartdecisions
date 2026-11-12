@@ -142,6 +142,8 @@ class Installment(Base):  # pylint: disable=too-few-public-methods
 
     receivable = relationship('Receivable', back_populates = 'installments')
     collections = relationship('Collection', back_populates = 'installment')
+    adjustments = relationship('InstallmentAdjustment', back_populates = 'installment',
+                               cascade = 'all, delete-orphan')
 
 
 class Collection(Base):  # pylint: disable=too-few-public-methods
@@ -164,6 +166,27 @@ class Collection(Base):  # pylint: disable=too-few-public-methods
     cancelled_by = user()
 
     installment = relationship('Installment', back_populates = 'collections')
+
+
+class InstallmentAdjustment(Base):  # pylint: disable=too-few-public-methods
+    '''
+        What a return took off an instalment of a sale on credit (Rafael,
+        11-nov-2026): the units come back against what is still owed, from
+        the last instalment backwards, and only the excess leaves the till.
+        It counts while its credit note stands: cancelling the note gives the
+        debt back without touching this row.
+    '''
+    __tablename__ = 'billing_installment_adjustments'
+    __table_args__ = (CheckConstraint('amount > 0', name = 'ck_billing_adjustment_amount'),)
+
+    id = Column(Integer, primary_key = True, index = True)
+    installment_id = parent('billing_installments', cascade = True)
+    credit_note_id = parent('billing_credit_notes')
+    amount = Column(money(), nullable = False)
+    created_at = created_stamp()
+
+    installment = relationship('Installment', back_populates = 'adjustments')
+    credit_note = relationship('CreditNote')
 
 
 class Payable(Base):  # pylint: disable=too-few-public-methods

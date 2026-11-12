@@ -42,7 +42,7 @@ from schemas.billing import Buyer, PaymentMethod, SaleStatus
 from schemas.billing_cash import ExpenseType, MovementStatus
 from schemas.billing_manual import ManualContingencyStatus
 from schemas.billing_siat import InvoiceState, SiatMessageKind
-from services.billing_receivable_records import follow_sale
+from services.billing_receivable_records import follow_sale, take_off
 from services.billing_shop import shop_of, working_point
 from services.billing_siat import sin_qr_url
 
@@ -321,7 +321,8 @@ def _save_note(
     note_id = str(data['credit_note_id'])
     note = next((one for one in sale.credit_notes if note_id.isdigit()
                  and one.id == int(note_id)), None)
-    if note is None:
+    new = note is None
+    if new:
         note = _new_note(sale, data)
         db.add(note)
     for field in NOTE_FIELDS:
@@ -334,6 +335,10 @@ def _save_note(
     note.cancelled_at = _moment(data.get('cancelled_at'))
     note.reverted_at = _moment(data.get('reverted_at'))
     db.flush()
+    on_credit = sum(refund.amount for refund in note.refunds
+                    if refund.method is PaymentMethod.CREDIT)
+    if new and on_credit:
+        take_off(db, note, on_credit)
     data['credit_note_id'] = str(note.id)
 
 

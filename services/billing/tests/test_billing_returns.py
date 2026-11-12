@@ -35,6 +35,7 @@ from schemas.billing_returns import (
 from services import (
     billing_cash,
     billing_invoicing,
+    billing_receivables,
     billing_reports,
     billing_returns,
     billing_siat_codes
@@ -267,12 +268,12 @@ def test_eighteen_months_after_the_invoice_it_is_too_late(
     assert not adjustments
 
 
-def test_a_combined_payment_is_refunded_by_each_means():
+def test_a_combined_payment_is_refunded_by_each_means(db):
     '''Each means gets back its share; the last takes the rounding.'''
     stored = {'total': 300.0, 'payments': [{'method': 'CASH', 'amount': 100.0},
                                            {'method': 'BANK_TRANSFER', 'amount': 200.0}]}
 
-    refunds = billing_returns._refunds(stored, 100.0) # pylint: disable=protected-access
+    refunds = billing_receivables.split_refund(db, stored, 100.0)
 
     assert [(refund.method.value, refund.amount) for refund in refunds] == [
         ('CASH', 33.33), ('BANK_TRANSFER', 66.67)]

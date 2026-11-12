@@ -7,6 +7,8 @@
     collected. What is owed is never stored: it comes from the instalments
     and their active collections. Reading a till's collections lives here
     too, so the till counts the cash collected without knowing the accounts.
+    A return of a sale on credit is taken off what it still owes first
+    (Rafael, 11-nov-2026).
 '''
 from datetime import date
 from typing import Any
@@ -14,10 +16,16 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from models.billing_cash import Collection, Installment, Receivable
-from models.billing_sales import Sale
+from core.utils import load_parameters
+from models.billing_cash import Collection, Installment, InstallmentAdjustment, Receivable
+from models.billing_sales import CreditNote, Sale
 from schemas.billing import PaymentMethod, SaleStatus
 from schemas.billing_cash import AccountStatus, MovementStatus
+from schemas.billing_siat import InvoiceState
+
+# The decimals of every amount the shop records.
+MONEY_DECIMALS: int = load_parameters({'BILLING_AMOUNT_DECIMALS': int})[
+    'BILLING_AMOUNT_DECIMALS']
 
 
 def follow_sale(
@@ -75,6 +83,34 @@ def collected_of(installment: Installment) -> float:
                if collection.status is MovementStatus.ACTIVE)
 
 
+def adjusted_of(installment: Installment) -> float:
+    '''
+        What returns took off an instalment, while their notes stand.
+
+        Args:
+            installment (Installment): The instalment.
+
+        Returns:
+            float: Bolivianos taken off.
+    '''
+    return sum(float(adjustment.amount) for adjustment in installment.adjustments
+               if adjustment.credit_note.state is InvoiceState.ACCEPTED)
+
+
+def owed_of(installment: Installment) -> float:
+    '''
+        What an instalment still owes: its amount less what was collected and
+        what returns took off.
+
+        Args:
+            installment (Installment): The instalment.
+
+        Returns:
+            float: Bolivianos owed.
+    '''
+    return float(installment.amount) - collected_of(installment) - adjusted_of(installment)
+
+
 def balance_of(receivable: Receivable) -> float:
     '''
         What an account still owes.
@@ -85,8 +121,32 @@ def balance_of(receivable: Receivable) -> float:
         Returns:
             float: Bolivianos owed.
     '''
-    return sum(float(installment.amount) - collected_of(installment)
-               for installment in receivable.installments)
+    return sum(owed_of(installment) for installment in receivable.installments)
+
+
+def take_off(
+    db: Session,
+    note: CreditNote,
+    amount: float
+) -> None:
+    '''
+        Takes a return off what its sale still owes, from the last instalment
+        backwards.
+
+        Args:
+            db (Session): The database session.
+            note (CreditNote): The credit note, already stored.
+            amount (float): What the return takes off the debt.
+    '''
+    left = amount
+    for installment in sorted(note.sale.receivable.installments,
+                              key = lambda row: row.number, reverse = True):
+        share = round(min(left, max(owed_of(installment), 0.0)), MONEY_DECIMALS)
+        if share > 0:
+            db.add(InstallmentAdjustment(installment = installment, credit_note = note,
+                                         amount = share))
+            left -= share
+    db.flush()
 
 
 def has_collections(
