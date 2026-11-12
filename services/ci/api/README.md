@@ -97,7 +97,7 @@ cd /ruta/al/repositorio/app/services/ci/api
 
 ### Paso 1. Revisar los `.env`
 
-Para cada servicio (`auth`, `events`, `files`, `ml_functions`, `ai`, `quotes`, `commercial`, `mining_analysis`, `finance`, `billing`):
+Para cada servicio (`auth`, `events`, `files`, `ml_functions`, `ai`, `quotes`, `commercial`, `mining_analysis`, `finance`, `billing`, `wms`):
 
 1. Abre `services/<servicio>/.env`.
 2. Comprueba que **ningún valor tenga comas (`,`) ni llaves (`{` `}`)**. El despliegue pasa el `.env` a AWS en un formato donde la coma separa variables y la llave abre una estructura: un valor así rompe el despliegue a mitad de camino. Si necesitas una plantilla de URL, usa `%s` en lugar de `{nombre}`.
@@ -200,7 +200,7 @@ Vuelve a `services/ci/api` y escribe los nombres de las carpetas de los servicio
 - **No importa en qué orden los escribas**: el script los despliega siempre en el orden correcto (base primero, después los dueños de datos, después el resto).
 - Al terminar, el script revisa el dominio y agrega al gateway las rutas de un servicio nuevo.
 
-Los nombres válidos son los de las carpetas: `auth`, `events`, `files`, `ml_functions`, `ai`, `quotes`, `commercial`, `mining_analysis`, `finance`, `billing`.
+Los nombres válidos son los de las carpetas: `auth`, `events`, `files`, `ml_functions`, `ai`, `quotes`, `commercial`, `mining_analysis`, `finance`, `billing`, `wms`.
 
 ### Si el microservicio es nuevo
 
@@ -401,6 +401,7 @@ Si algo falla y no está en la tabla: **lee primero los registros de CloudWatch*
 | MINING_ANALYSIS | `https://api.bearsoft.com.bo/v1/mining-analysis/...` |
 | AI | `https://api.bearsoft.com.bo/v1/ai/...` |
 | BILLING | `https://api.bearsoft.com.bo/v1/billing/...` |
+| WMS | `https://api.bearsoft.com.bo/v1/wms/...` |
 
 **Costo del dominio:** el certificado de ACM, el dominio de API Gateway, el API `bearsoft-gateway` y sus rutas, y el DNS de Cloudflare no tienen costo. Se paga sólo por llamada, igual que con las direcciones `execute-api` de antes.
 

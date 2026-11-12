@@ -55,10 +55,12 @@ ORDER=(
     # Dos tablas, una de clave compuesta: las crea create_dynamodb_tables.sh.
     "finance:--skip-table-creation"
     "billing:"
+    # PostgreSQL: sus tablas las crea el servicio al arrancar.
+    "wms:"
 )
 
 # Servicios cuyos .env llaman a otros servicios (ver update_service_urls.sh).
-URL_CONSUMERS=(ai billing commercial finance mining_analysis quotes)
+URL_CONSUMERS=(ai billing commercial finance mining_analysis quotes wms)
 
 deploy_service() {
     local SERVICE="$1"

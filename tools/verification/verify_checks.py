@@ -21,6 +21,8 @@ PRODUCT_SERVICES = (
     'commercial', 'mining_analysis', 'finance',
     # SmartBilling
     'billing',
+    # WMS, BearSoft's warehouse product (9-11-2026)
+    'wms',
     # Independent: neither base nor of a single product (26-10-2026)
     'quotes',
     # Base: generic, for any product

@@ -68,6 +68,8 @@ ROUTES=(
     "v1/finance:finance-handler-service"
     # --- SmartBilling ---
     "v1/billing:billing-handler-service"
+    # --- WMS ---
+    "v1/wms:wms-handler-service"
 )
 
 aws_cli() {
