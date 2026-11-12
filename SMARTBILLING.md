@@ -96,14 +96,7 @@ venta o de la devolución abierta; aviso al comprador por correo.
    Con el CAFC, probar la transcripción y el envío en el piloto.
 3. **Pruebas de certificación fase I** del SIN (`docs/siat/SIAT.md`, sección
    de la fase I).
-4. **Idea sin fecha: política de devoluciones por comercio** (Rafael,
-   11-nov-2026: «creo que sí es bueno tener una política pero le das
-   demasiada importancia a un caso de uso que es poco frecuente»). Muchos
-   comercios no aceptan devoluciones ni cambios; otros sólo cambian productos
-   por valores parecidos, sin salida de efectivo; en una venta a crédito, por
-   lo general no se devuelve dinero salvo que haya pagado a cuenta y devuelva
-   todo; un comestible no se devuelve. No se programa sin pedido.
-5. **Ideas aprobadas, sin fecha:** factura por WhatsApp, Libro de Ventas del
+4. **Ideas aprobadas, sin fecha:** factura por WhatsApp, Libro de Ventas del
    SIN para el contador, aviso de CUFD y certificado por vencer.
 6. **Proveedores y pedidos** (Rafael, 04-oct, nunca programado): «puede
    recibir por partes y quedar pendientes»; recibir sin pedido previo: «sí»;
@@ -138,11 +131,20 @@ El orden de trabajo vive en el plan único,
 
 ## Decisiones vigentes
 
-- **Devolución de una venta a crédito** (Rafael, 11-nov-2026): lo devuelto
-  rebaja primero lo que todavía se debe, empezando por la última cuota, y
-  sólo el excedente sale de la caja (por los medios pagados al contado, en
-  proporción; si todo fue a crédito, en efectivo). Anular la nota devuelve la
-  deuda.
+- **Cambios y devoluciones** (Rafael, 12-nov-2026; reemplaza la regla del
+  11-nov sobre devolver una venta a crédito). Son una realidad de cada
+  comercio, no un caso general: muchos no los aceptan o los limitan por
+  tiempo.
+  1. Hay un plazo, por ejemplo 24 o 48 horas; pasado el plazo no hay
+     devolución ni cambio.
+  2. Un cambio de productos es por el valor exacto, o el cliente paga la
+     diferencia para llevarse otro producto o varios por el mismo valor o
+     más; nunca menos.
+  3. Una venta a crédito no tiene devoluciones; cambios sí, con la regla 2.
+  4. Las reglas las fija BearSoft como dueño del SaaS. Un cliente con reglas
+     distintas se evalúa por tiempo y costo de desarrollo.
+  5. Cambios y devoluciones se habilitan o deshabilitan por comercio: más de
+     uno no los usará.
 
 - **Lo mínimo del modelo** (Rafael, 10-nov-2026): el comercio con sus datos
   propios y parametrizables; facturas con sus datos parametrizables;
