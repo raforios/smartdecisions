@@ -54,9 +54,10 @@ ORDER=(
     "mining_analysis:"
     # Dos tablas, una de clave compuesta: las crea create_dynamodb_tables.sh.
     "finance:--skip-table-creation"
-    "billing:"
-    # PostgreSQL: sus tablas las crea el servicio al arrancar.
-    "wms:"
+    # PostgreSQL: sus tablas las crea el servicio al arrancar, no hay tabla
+    # DynamoDB que crear.
+    "billing:--skip-table-creation"
+    "wms:--skip-table-creation"
 )
 
 # Servicios cuyos .env llaman a otros servicios (ver update_service_urls.sh).

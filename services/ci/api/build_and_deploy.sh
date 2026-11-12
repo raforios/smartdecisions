@@ -363,6 +363,12 @@ EOF_DYNAMODB_POLICY
     fi
 
    # --- GESTIÓN DE POLÍTICAS DE ACCESO A DYNAMODB ---
+    # Un servicio sobre PostgreSQL (WMS, BILLING) no tiene tabla DynamoDB: no
+    # hay política de una tabla que armar.
+    if [ -z "$DYNAMODB_TABLE_NAME" ]; then
+        echo "Sin DYNAMODB_TABLE_NAME en deploy.config: no hay política de tabla DynamoDB que configurar."
+        return 0
+    fi
     echo "Configurando política de acceso a DynamoDB para el rol '$ROLE_NAME'..."
 
     # Normalizar el JSON de la política deseada para una comparación fiable
