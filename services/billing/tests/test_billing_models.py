@@ -83,7 +83,7 @@ def _product(
 
 
 def test_the_model_has_every_table_of_the_document():
-    '''Forty-five tables, all with the service's prefix and no `t_`.'''
+    '''Forty-six tables, all with the service's prefix and no `t_`.'''
     configure_mappers()
     assert len(MODEL_TABLES) == 46
     assert all(table.name.startswith('billing_') for table in MODEL_TABLES)
@@ -179,5 +179,15 @@ def test_a_sku_is_unique_within_its_shop(db):
     shop = _shop(db)
     _product(db, shop)
     db.add(Product(shop_id = shop.id, sku = 'PARA500', description = 'Otro', unit = 'UNIT'))
+    with pytest.raises(IntegrityError):
+        db.flush()
+
+
+def test_an_expense_says_what_it_is(db):
+    '''Without a category it must pay a supplier debt: a purchase or an instalment.'''
+    shop = _shop(db)
+    db.add(Expense(shop_id = shop.id, branch_id = shop.branches[0].id, series = 'E',
+                   number = 1, payment_method = PaymentMethod.CASH, amount = 10,
+                   expense_date = date(2026, 11, 12)))
     with pytest.raises(IntegrityError):
         db.flush()

@@ -18,7 +18,7 @@ from core import utils
 from core.exceptions import InvalidInputError
 from controllers import billing_reversals as controllers
 from schemas.billing import BillingError, SaleStatus, SiatReceipt
-from schemas.billing_cash import CashCloseIn, ExpenseType
+from schemas.billing_cash import CashCloseIn
 from schemas.billing_returns import CreditNoteOut, CreditNoteRef, ReturnError
 from schemas.billing_reversals import ReversalError
 from schemas.billing_siat import InvoiceState
@@ -177,8 +177,7 @@ def test_a_reverted_note_returns_again_and_is_never_cancelled_again(
         (note.cuf, siat_client.CREDIT_NOTE_DOCUMENT)]
     assert (reverted.state, reverted.reverted_by) == (InvoiceState.ACCEPTED, CASHIER)
     assert _stock(db) == 9
-    assert sorted(movement.status.value for movement in _refunds_in_till(db)) == \
-        ['ACTIVE', 'CANCELLED']
+    assert _refunds_in_till(db) == 100.0
     with pytest.raises(InvalidInputError) as again:
         _cancel(db, reverted)
     assert again.value.detail == ReversalError.CANCELLATION_REVERTED.value
@@ -266,6 +265,4 @@ def test_the_reversal_controllers_return_their_models(
 
     assert isinstance(reverted_note, CreditNoteOut) and reverted_note.reverted_at
     assert reverted_sale.status is SaleStatus.ISSUED
-    assert reverted_note.refund_movement_id in [
-        movement.movement_id for movement in _refunds_in_till(db)
-        if movement.expense_type is ExpenseType.REFUND]
+    assert reverted_note.refund_session_id and _refunds_in_till(db) > 0

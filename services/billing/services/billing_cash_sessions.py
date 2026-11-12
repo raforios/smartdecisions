@@ -9,13 +9,17 @@
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import Select, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from core.utils import get_current_time_gmt
 from models.billing import Branch, PointOfSale, Shop
-from models.billing_cash import CashSession
-from schemas.billing_cash import CashSessionStatus
+from models.billing_cash import CashSession, Expense
+from models.billing_columns import stored_time
+from models.billing_sales import CreditNote, CreditNoteRefund
+from schemas.billing import PaymentMethod
+from schemas.billing_cash import CashSessionStatus, ExpenseOut
+from schemas.billing_siat import InvoiceState
 from services.billing_shop import shop_of, working_point
 
 
@@ -170,3 +174,72 @@ def _of_shop(owner: str) -> Select:
     '''
     return (select(CashSession).join(PointOfSale).join(Branch).join(Shop)
             .where(Shop.owner == owner))
+
+
+def session_expenses(
+    db: Session,
+    session_id: str
+) -> list[Expense]:
+    '''
+        Every expense paid from a till, cancelled ones included.
+
+        Args:
+            db (Session): The database session.
+            session_id (str): The till.
+
+        Returns:
+            list[Expense]: In the order they were made.
+    '''
+    return list(db.execute(select(Expense).where(Expense.cash_session_id == int(session_id))
+                           .order_by(Expense.id)).scalars())
+
+
+def session_refunds(
+    db: Session,
+    session_id: str
+) -> float:
+    '''
+        The cash a till gave back with the credit notes that stand. A
+        cancelled note stops counting by itself; reverting its cancellation
+        makes it count again.
+
+        Args:
+            db (Session): The database session.
+            session_id (str): The till.
+
+        Returns:
+            float: Bolivianos refunded in cash.
+    '''
+    total = db.execute(select(func.coalesce(func.sum(CreditNoteRefund.amount), 0))
+                       .join(CreditNote).where(
+                           CreditNote.cash_session_id == int(session_id),
+                           CreditNote.state == InvoiceState.ACCEPTED,
+                           CreditNoteRefund.method == PaymentMethod.CASH)).scalar_one()
+    return float(total)
+
+
+def expense_out(row: Expense) -> ExpenseOut:
+    '''
+        An expense as the API returns it.
+
+        Args:
+            row (Expense): The expense.
+
+        Returns:
+            ExpenseOut: The expense, with what it paid.
+    '''
+    installment = row.payable_installment
+    return ExpenseOut(
+        expense_id = str(row.id), number = f'{row.series}-{row.number:06d}',
+        category_id = row.expense_category_id,
+        category_name = row.category.name if row.category else None,
+        purchase_id = str(row.purchase_id) if row.purchase_id else None,
+        payable_id = str(installment.payable_id) if installment else None,
+        installment_number = installment.number if installment else None,
+        supplier_id = row.supplier_id, payment_method = row.payment_method,
+        amount = float(row.amount), expense_date = row.expense_date,
+        cash_session_id = str(row.cash_session_id) if row.cash_session_id else None,
+        document_number = row.document_number, description = row.description,
+        status = row.status, created_by = row.created_by,
+        created_at = stored_time(row.created_at), cancelled_by = row.cancelled_by,
+        cancelled_at = stored_time(row.cancelled_at))

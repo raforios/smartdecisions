@@ -27,14 +27,13 @@ from schemas.billing import (
     SaleStatus,
     SiatReceipt
 )
-from schemas.billing_cash import ExpenseIn, ExpenseType
 from schemas.billing_returns import CreditNoteOut, CreditNoteRef, ReturnError
 from schemas.billing_reversals import ReversalError
 from schemas.billing_siat import InvoiceState, SaleInvoice
 from schemas.billing_inventory import MovementType
 from services import billing_siat_client as siat_client
 from services.billing import buyer_email, get_settings, now_iso, write_item
-from services.billing_cash import require_cash, require_till_open, write_movement
+from services.billing_cash import require_cash, require_till_open
 from services.billing_invoicing import cancellation_deadline
 from services.billing_mail import ReversalMail, send_reversal
 from services.billing_returns import cash_of, find_note, returned_so_far
@@ -261,13 +260,9 @@ def revert_credit_note_cancellation(
 
     give_back(db, owner, {line.sku: line.allocations for line in note.lines},
               StockMove(MovementType.RETURN, reverted_by))
-    movement_id = (write_movement(db, owner, reverted_by, note.refund_session_id,
-                                  ExpenseIn(expense_type = ExpenseType.REFUND, amount = cash,
-                                            concept = stored['number']))
-                   if note.refund_session_id else None)
     reverted = note.model_copy(update = {
         'state': InvoiceState.ACCEPTED, 'siat_state': receipt.state,
-        'refund_movement_id': movement_id, 'reverted_at': now_iso(),
+        'reverted_at': now_iso(),
         'reverted_by': reverted_by
     })
     stored['credit_notes'][position].update(reverted.model_dump(mode = 'json'))

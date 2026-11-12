@@ -27,11 +27,18 @@ from schemas.billing_cash import (
     CashCloseIn,
     CashOpenIn,
     CashSessionStatus,
+    ExpenseCategoryIn,
     ExpenseIn,
-    ExpenseType,
     MovementStatus
 )
-from services import billing, billing_cash, billing_reports, billing_sales, billing_stock
+from services import (
+    billing,
+    billing_cash,
+    billing_expenses,
+    billing_reports,
+    billing_sales,
+    billing_stock
+)
 from services.billing_cash import Viewer
 from tests.test_billing import ( # pylint: disable=unused-import
     CASHIER,
@@ -111,7 +118,7 @@ def _expense(
     user = SELLER
 ):
     '''
-        Registers a supplier payment out of a till.
+        Pays a service in cash, out of the user's open till.
 
         Args:
             db (Session): The database session.
@@ -122,10 +129,14 @@ def _expense(
         Returns:
             CashSessionOut: The till after the expense.
     '''
-    return billing_cash.add_expense(resource, OWNER, user, session_id, ExpenseIn(
-        expense_type = ExpenseType.SUPPLIER_PAYMENT, amount = amount,
-        concept = 'Droguería Demo'
-    ))
+    categories = billing_expenses.list_categories(resource, OWNER).items
+    category_id = (categories[0].category_id if categories else
+                   billing_expenses.create_category(
+                       resource, OWNER, ExpenseCategoryIn(name = 'Servicios')).category_id)
+    billing_expenses.add_expense(resource, OWNER, user, ExpenseIn(
+        category_id = category_id, payment_method = PaymentMethod.CASH, amount = amount,
+        description = 'Luz del mes'))
+    return billing_cash.get_session(resource, OWNER, Viewer(user, False), session_id)
 
 
 def _tomorrow(monkeypatch):
@@ -209,13 +220,14 @@ def test_the_summary_splits_every_payment_method(db):
 
 # --- expenses --------------------------------------------------------------
 
-def test_a_supplier_payment_lowers_the_expected_cash(db):
-    '''Case 7.'''
+def test_a_cash_expense_lowers_the_expected_cash(db):
+    '''Case 7: it shows in the till, under its category.'''
     till = _open(db)
     after = _expense(db, till.session_id, 80)
     assert after.expected_cash == 120
     assert after.expenses_total == 80
-    assert after.movements[0].expense_type is ExpenseType.SUPPLIER_PAYMENT
+    assert [(row.category_name, row.total) for row in after.expenses] == [('Servicios', 80)]
+    assert after.movements[0].number == 'E-000001'
 
 
 def test_an_expense_cannot_exceed_the_cash_in_the_till(db):
@@ -230,8 +242,8 @@ def test_a_cancelled_expense_stops_counting_and_keeps_who(db):
     '''Case 9.'''
     till = _open(db)
     movement = _expense(db, till.session_id, 80).movements[0]
-    after = billing_cash.cancel_expense(db, OWNER, SELLER, till.session_id,
-                                        movement.movement_id)
+    billing_expenses.cancel_expense(db, OWNER, Viewer(SELLER, False), movement.expense_id)
+    after = billing_cash.get_session(db, OWNER, Viewer(SELLER, False), till.session_id)
     cancelled = after.movements[0]
     assert cancelled.status is MovementStatus.CANCELLED
     assert cancelled.cancelled_by == SELLER and cancelled.cancelled_at
@@ -279,7 +291,7 @@ def test_a_closed_till_takes_no_more_movements(db):
                                CashCloseIn(counted_cash = 200))
     with pytest.raises(InvalidInputError) as error:
         _expense(db, till.session_id, 10)
-    assert error.value.detail == BillingError.CASH_SESSION_CLOSED.value
+    assert error.value.detail == BillingError.CASH_SESSION_REQUIRED.value
     with pytest.raises(InvalidInputError):
         _sell_as(db, SELLER, 1)
 

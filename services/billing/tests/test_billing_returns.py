@@ -20,7 +20,7 @@ from core import utils
 from core.exceptions import InvalidInputError, RegisterNotFoundError
 from controllers import billing_returns as controllers
 from schemas.billing import BillingError, Buyer, SiatReceipt
-from schemas.billing_cash import CashCloseIn, ExpenseIn, ExpenseType
+from schemas.billing_cash import CashCloseIn
 from schemas.billing_siat import CatalogEntry, CatalogOut, InvoiceState, SiatCatalog
 from schemas.billing_returns import (
     CreditNoteCancellation,
@@ -152,11 +152,9 @@ def _mailed_sale(db):
     return _sell(db, MAILED_BUYER)
 
 
-def _refunds_in_till(db) -> list:
-    '''The refunds the cashier's till holds.'''
-    till = billing_cash.current_session(db, OWNER, CASHIER)
-    return [movement for movement in till.movements
-            if movement.expense_type is ExpenseType.REFUND]
+def _refunds_in_till(db) -> float:
+    '''The cash the cashier's till gave back with the notes that stand.'''
+    return billing_cash.current_session(db, OWNER, CASHIER).refunds_total
 
 
 def test_a_partial_return_issues_a_note_the_xsd_accepts(
@@ -168,15 +166,17 @@ def test_a_partial_return_issues_a_note_the_xsd_accepts(
         One of two units comes back: the note carries the original sale and
         the returned unit, validates, and undoes that unit.
     '''
+    before = billing_cash.current_session(db, OWNER, CASHIER).expected_cash
     note = _return(db, sale.sale_id)
 
+    assert billing_cash.current_session(db, OWNER, CASHIER).expected_cash == before - 100
     assert validate_against_schema(adjustments[0], XSD_PATH) == []
     assert '<codigoDetalleTransaccion>1</codigoDetalleTransaccion>' in adjustments[0]
     assert '<codigoDetalleTransaccion>2</codigoDetalleTransaccion>' in adjustments[0]
     assert f'<numeroAutorizacionCuf>{sale.invoice.cuf}</numeroAutorizacionCuf>' in adjustments[0]
     assert (note.amount_returned, note.tax_credit, note.number) == (100.0, 13.0, 1)
     assert _stock(db) == 9
-    assert [refund.amount for refund in _refunds_in_till(db)] == [100.0]
+    assert _refunds_in_till(db) == 100.0
     listed = billing_returns.list_credit_notes(db, OWNER, sale.sale_id)
     assert [item.credit_note_id for item in listed.items] == [note.credit_note_id]
 
@@ -279,25 +279,6 @@ def test_a_combined_payment_is_refunded_by_each_means(db):
         ('CASH', 33.33), ('BANK_TRANSFER', 66.67)]
 
 
-def test_a_refund_is_written_only_by_a_return(
-    db,
-    sale,
-    adjustments # pylint: disable=unused-argument
-):
-    '''Nobody types a refund into the till, nor cancels the one a return wrote.'''
-    session_id = billing_cash.current_session(db, OWNER, CASHIER).session_id
-    with pytest.raises(InvalidInputError) as typed:
-        billing_cash.add_expense(db, OWNER, CASHIER, session_id, ExpenseIn(
-            expense_type = ExpenseType.REFUND, amount = 10, concept = 'A-000001'))
-    assert typed.value.detail == ReturnError.REFUND_ONLY_BY_RETURN.value
-
-    _return(db, sale.sale_id)
-    refund = _refunds_in_till(db)[0]
-    with pytest.raises(InvalidInputError) as cancelled:
-        billing_cash.cancel_expense(db, OWNER, CASHIER, session_id, refund.movement_id)
-    assert cancelled.value.detail == ReturnError.REFUND_ONLY_BY_RETURN.value
-
-
 def test_the_return_controllers_return_their_models(
     db,
     sale,
@@ -351,8 +332,7 @@ def test_cancelling_a_note_undoes_the_return(
     assert cancellations == [note.cuf]
     assert (cancelled.state, cancelled.cancellation_reason) == (InvoiceState.CANCELLED, 1)
     assert _stock(db) == 8
-    assert not [movement for movement in _refunds_in_till(db)
-                if movement.status.value == 'ACTIVE']
+    assert _refunds_in_till(db) == 0
     with pytest.raises(InvalidInputError) as again:
         _cancel(db, note)
     assert again.value.detail == ReturnError.CREDIT_NOTE_CANCELLED.value
@@ -376,7 +356,7 @@ def test_a_cancellation_the_sin_refuses_leaves_the_return_as_it_was(
 
     assert refused.value.detail == BillingError.SIAT_REFUSED.value
     assert _stock(db) == 9
-    assert [movement.status.value for movement in _refunds_in_till(db)] == ['ACTIVE']
+    assert _refunds_in_till(db) == 100.0
 
 
 def test_a_note_is_not_cancelled_once_its_till_closed_or_its_deadline_passed(

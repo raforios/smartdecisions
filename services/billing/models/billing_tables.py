@@ -1,37 +1,21 @@
 '''
-    Billing: the PostgreSQL tables, in BILLING's own database.
+    Billing: the last legacy table, in BILLING's own database.
 
-    The same eight sets the DynamoDB tables held, with the shop (`owner`) in
-    every primary key: a query without it cannot even name a row. What a
-    note carries inside (its lines with the lots each unit left, its payment
-    parts, its invoice, its credit notes) stays a JSON document for now, as
-    it was; the stock card (kárdex) will give the lines their own table.
+    The per-shop settings the SIAT logic still reads as documents (its codes,
+    counters and contingencies), with the shop (`owner`) in the primary key:
+    a query without it cannot even name a row. It goes away when the rest of
+    the SIAT moves to the relational model (step 8).
 
-    Money is stored exact (NUMERIC) and read as float, as the services use it.
-    Times are stored with their zone.
+    | Table                   | Primary key        |
+    |-------------------------|--------------------|
+    | billing_legacy_settings | owner, setting_key |
 
-    | Table                  | Primary key                       |
-    |------------------------|-----------------------------------|
-    | billing_sales          | owner, sale_id                    |
-    | billing_purchases      | owner, purchase_id                |
-    | billing_settings       | owner, setting_key                |
-    | billing_cash_movements | owner, session_id, movement_id    |
-
-    The names carry the service's prefix and live here, not in the .env:
+    The name carries the service's prefix and lives here, not in the .env:
     the model is the one place that names a table.
 '''
-from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import (
-    JSON,
-    Date,
-    DateTime,
-    Index,
-    Numeric,
-    String,
-    Text
-)
+from sqlalchemy import JSON, String
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -48,19 +32,9 @@ class LegacyBase(DeclarativeBase):  # pylint: disable=too-few-public-methods
     '''
 
 
-def _money() -> Numeric:
-    '''Exact in the database, float in Python, as the services use money.'''
-    return Numeric(14, 4, asdecimal = False)
-
-
 def _document() -> JSON:
     '''A nested document: JSONB in PostgreSQL (indexable), JSON in the tests.'''
     return JSON().with_variant(postgresql.JSONB(), 'postgresql')
-
-
-def _quantity() -> Numeric:
-    '''Units, which a fractioned sale (a blister of a box) makes non-integer.'''
-    return Numeric(14, 3, asdecimal = False)
 
 
 class SettingRow(LegacyBase):  # pylint: disable=too-few-public-methods
@@ -75,25 +49,6 @@ class SettingRow(LegacyBase):  # pylint: disable=too-few-public-methods
     value: Mapped[dict[str, Any]] = mapped_column(_document(), default = dict)
 
 
-class CashMovementRow(LegacyBase):  # pylint: disable=too-few-public-methods
-    '''Cash that left a till; never deleted, only cancelled.'''
-    __tablename__ = 'billing_legacy_cash_movements'
-    owner: Mapped[str] = mapped_column(String(OWNER_LENGTH), primary_key = True)
-    session_id: Mapped[str] = mapped_column(String(60), primary_key = True)
-    movement_id: Mapped[str] = mapped_column(String(60), primary_key = True)
-    expense_type: Mapped[str] = mapped_column(String(30))
-    amount: Mapped[float] = mapped_column(_money())
-    concept: Mapped[str] = mapped_column(String(200))
-    status: Mapped[str] = mapped_column(String(20))
-    created_by: Mapped[str] = mapped_column(String(OWNER_LENGTH))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone = True))
-    purchase_id: Mapped[str | None] = mapped_column(String(60))
-    cancelled_by: Mapped[str | None] = mapped_column(String(OWNER_LENGTH))
-    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone = True))
-
-
 # BILLING's tables, created by SQLAlchemy when the service starts. The
 # metadata is shared with anything else built on Base, so the list is explicit.
-TABLES = [row.__table__ for row in (
-    SettingRow, CashMovementRow
-)]
+TABLES = [SettingRow.__table__]

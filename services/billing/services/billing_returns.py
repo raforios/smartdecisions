@@ -39,7 +39,6 @@ from schemas.billing import (
     SaleLineOut,
     SaleStatus
 )
-from schemas.billing_cash import ExpenseIn, ExpenseType
 from schemas.billing_returns import (
     INVOICE_TYPE_ADJUSTMENT,
     SECTOR_DOCUMENT_CREDIT_DEBIT,
@@ -71,9 +70,7 @@ from services.billing import (
 from services.billing_cash import (
     require_cash,
     require_sale_session,
-    require_till_open,
-    void_movement,
-    write_movement
+    require_till_open
 )
 from services.billing_credit_note_xml import as_sold_line, build_credit_note_xml
 from services.billing_receivables import split_refund
@@ -498,9 +495,6 @@ def return_sale(
     lines = _with_movements(lines, give_back(
         db, owner, {line.sku: line.allocations for line in lines},
         StockMove(MovementType.RETURN, returned_by)))
-    movement_id = (write_movement(db, owner, returned_by, session_id, ExpenseIn(
-        expense_type = ExpenseType.REFUND, amount = cash, concept = stored['number']))
-        if cash > 0 else None)
     stamp = issued.stamp
     note = CreditNoteOut(
         credit_note_id = new_id(), sale_id = request.sale_id, number = stamp.number,
@@ -510,8 +504,8 @@ def return_sale(
         siat_state = issued.siat_state, lines = lines, amount_returned = amount,
         tax_credit = _tax_credit(amount), refunds = refunds,
         created_by = returned_by, created_at = now_iso(),
-        refund_session_id = session_id if movement_id else None,
-        refund_movement_id = movement_id
+        # The cash refunded counts against this till while the note stands.
+        refund_session_id = session_id if cash > 0 else None
     )
     stored.setdefault('credit_notes', []).append(
         {**note.model_dump(mode = 'json'), 'xml': issued.xml})
@@ -663,9 +657,6 @@ def cancel_credit_note(
         logger.error(error_msg)
         raise InvalidInputError(detail = BillingError.SIAT_REFUSED.value)
 
-    if note.refund_movement_id:
-        void_movement(db, owner, note.refund_session_id,
-                      note.refund_movement_id, cancelled_by)
     cancelled = note.model_copy(update = {
         'state': InvoiceState.CANCELLED, 'cancellation_reason': cancellation.reason_code,
         'siat_state': receipt.state, 'cancelled_at': now_iso(), 'cancelled_by': cancelled_by

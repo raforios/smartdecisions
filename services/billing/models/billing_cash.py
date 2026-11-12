@@ -72,6 +72,10 @@ class Expense(Base):  # pylint: disable=too-few-public-methods
         Money the shop paid, with its voucher number. It pays at most one
         thing: a purchase on the spot or an instalment of an account payable.
         Paid with a till's cash, it points to that till.
+
+        A supplier debt needs no category: what it pays already says what it
+        is, and its supplier comes from the purchase. Anything else carries
+        the category the shop chose.
     '''
     __tablename__ = 'billing_expenses'
     __table_args__ = (
@@ -80,12 +84,15 @@ class Expense(Base):  # pylint: disable=too-few-public-methods
         CheckConstraint('amount > 0', name = 'ck_billing_expense_amount'),
         CheckConstraint('purchase_id IS NULL OR payable_installment_id IS NULL',
                         name = 'ck_billing_expense_pays_one_thing'),
+        CheckConstraint('expense_category_id IS NOT NULL OR purchase_id IS NOT NULL '
+                        'OR payable_installment_id IS NOT NULL',
+                        name = 'ck_billing_expense_says_what'),
     )
 
     id = Column(Integer, primary_key = True, index = True)
     shop_id = parent('billing_shops')
     branch_id = parent('billing_branches')
-    expense_category_id = parent('billing_expense_categories')
+    expense_category_id = parent('billing_expense_categories', nullable = True)
     supplier_id = parent('billing_suppliers', nullable = True)
     purchase_id = parent('billing_purchases', nullable = True)
     payable_installment_id = parent('billing_payable_installments', nullable = True)
@@ -104,6 +111,7 @@ class Expense(Base):  # pylint: disable=too-few-public-methods
     cancelled_by = user()
 
     category = relationship('ExpenseCategory')
+    purchase = relationship('Purchase')
     payable_installment = relationship('PayableInstallment', back_populates = 'expenses')
 
 

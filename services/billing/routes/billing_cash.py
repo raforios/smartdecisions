@@ -1,7 +1,7 @@
 '''
     Cash tills: HTTP layer.
 
-    Anybody at the counter opens, moves and closes their own till; a manager
+    Anybody at the counter opens and closes their own till; a manager
     sees every till of the shop and may close somebody else's with a note. The
     owner is the shop the token names and the user is the token's e-mail:
     neither is a parameter.
@@ -16,8 +16,6 @@ from core.db_connection import GET_DB_TRANSACTION
 from core.logger_config import custom_logger as logger
 from core.security import get_current_owner, get_current_payload, get_current_user
 from controllers.billing_cash import (
-    add_expense_controller,
-    cancel_expense_controller,
     close_till_controller,
     current_till_controller,
     get_till_controller,
@@ -31,10 +29,7 @@ from schemas.billing_cash import (
     CashOpenIn,
     CashSessionOut,
     CashSessionsResponse,
-    ExpenseIn,
     TillClose,
-    TillExpense,
-    TillExpenseRef,
     TillQuery,
     TillRef
 )
@@ -88,32 +83,6 @@ def till_ref(
             TillRef: The till and the caller's reach.
     '''
     return TillRef(session_id = session_id, is_manager = manager)
-
-
-def till_expense(
-    expense: ExpenseIn,
-    session_id: str = SESSION_ID
-) -> TillExpense:
-    '''
-        The expense and the till it leaves, as one argument.
-
-        Returns:
-            TillExpense: Both together.
-    '''
-    return TillExpense(session_id = session_id, expense = expense)
-
-
-def till_expense_ref(
-    session_id: str = SESSION_ID,
-    movement_id: str = Path(..., min_length = 1, max_length = 60)
-) -> TillExpenseRef:
-    '''
-        One expense of one till, as one argument.
-
-        Returns:
-            TillExpenseRef: The till and the expense.
-    '''
-    return TillExpenseRef(session_id = session_id, movement_id = movement_id)
 
 
 def till_close(
@@ -189,46 +158,6 @@ async def get_till_endpoint(
     return await get_till_controller(
         db = db, owner = owner,
         ref = ref,
-        request = request, current_user = current_user
-    )
-
-
-@router.post('/sessions/{session_id}/expenses', response_model = CashSessionOut,
-             status_code = status.HTTP_201_CREATED)
-async def add_expense_endpoint(
-    request: Request,
-    target: TillExpense = Depends(till_expense),
-    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
-    owner: str = Depends(get_current_owner),
-    current_user: str = Depends(get_current_user)
-) -> CashSessionOut:
-    ''' Endpoint to take cash out of the caller's open till. '''
-    message = (f'{current_user} takes {target.expense.amount} '
-               f'out of till {target.session_id}.')
-    logger.info(message)
-    return await add_expense_controller(
-        db = db, owner = owner,
-        target = target,
-        request = request, current_user = current_user
-    )
-
-
-@router.post('/sessions/{session_id}/expenses/{movement_id}/cancel',
-             response_model = CashSessionOut)
-async def cancel_expense_endpoint(
-    request: Request,
-    target: TillExpenseRef = Depends(till_expense_ref),
-    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
-    owner: str = Depends(get_current_owner),
-    current_user: str = Depends(get_current_user)
-) -> CashSessionOut:
-    ''' Endpoint to cancel an expense of the caller's open till. '''
-    message = (f'{current_user} cancels expense {target.movement_id} '
-               f'of till {target.session_id}.')
-    logger.info(message)
-    return await cancel_expense_controller(
-        db = db, owner = owner,
-        target = target,
         request = request, current_user = current_user
     )
 

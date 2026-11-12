@@ -12,7 +12,7 @@ The **Billing-Service** is a shop's counter system. Its key features:
   * **FEFO Sales:** First expiring, first out; a batch with no date sells last. A line can span two batches and each charges its own price: the line keeps which units came from which batch.
   * **Voiding:** A voided note returns its units exactly to the batches they came from, with their cost and expiry.
   * **Purchases:** Supplier delivery notes, which create or top up batches.
-  * **Till:** One till per user and day; no sale without today's open till; cash-only, voidable expenses; on closing it stores the expected, the counted and the difference.
+  * **Till:** One till per user and day; no sale without today's open till; its expected cash comes from its sales, collections, cash expenses and cash refunds; on closing it stores the expected, the counted and the difference.
   * **Dashboard:** Sold, cost, margin, average ticket, capital on the shelf, batches about to expire and expired, products below minimum and best sellers by amount.
   * **No Overselling:** The stock decrement is one conditioned UPDATE per batch on what is left in it, inside the operation's transaction; if two tills sell the last unit, one gets `INSUFFICIENT_STOCK` before printing.
 
@@ -116,9 +116,14 @@ The API **endpoints**, grouped by feature. All of them require `Authorization: B
 | `GET` | `/v1/billing/cash/sessions/current` | The caller's open **till**. |
 | `GET` | `/v1/billing/cash/sessions` | The shop's **tills**. |
 | `GET` | `/v1/billing/cash/sessions/{session_id}` | One **till** and its count. |
-| `POST` | `/v1/billing/cash/sessions/{session_id}/expenses` | Takes cash out of the open **till** (expense). |
-| `POST` | `/v1/billing/cash/sessions/{session_id}/expenses/{movement_id}/cancel` | Cancels an **expense** of the open till. |
 | `POST` | `/v1/billing/cash/sessions/{session_id}/close` | Closes a **till** against the cash counted. |
+| `GET` | `/v1/billing/expense-categories` | The shop's **categories of spending**. |
+| `POST` | `/v1/billing/expense-categories` | Adds a **category** (managers). |
+| `PUT` | `/v1/billing/expense-categories/{category_id}` | Renames a **category** or switches it off (managers). |
+| `POST` | `/v1/billing/expenses` | Records an **expense** with its voucher; in cash, out of the caller's open till. |
+| `GET` | `/v1/billing/expenses` | The shop's **expenses** (managers). |
+| `GET` | `/v1/billing/expenses/{expense_id}` | One **expense** (managers). |
+| `POST` | `/v1/billing/expenses/{expense_id}/cancel` | Cancels an **expense**: its payer or a manager; in cash, while its till is open. |
 | `GET` | `/v1/billing/cash/alerts` | The **tills** to close now. |
 
 ### Customers (`/v1/billing/customers`)
@@ -161,12 +166,11 @@ Every table is partitioned by **owner** (the shop, taken from the token); the ow
 | `billing_sales` | `owner` | `sale_id` (starts with the timestamp) |
 | `billing_purchases` | `owner` | `purchase_id` |
 | `billing_cash_sessions` | `owner` | `session_id` (starts with the opening time) |
-| `billing_cash_movements` | `owner` | `movement_key` = `session_id#movement` |
 | `billing_customers` | `owner` | `document` |
 | `billing_settings` | `owner` | `setting_key` |
 | `billing_parameters` | `code` | — |
 
-**A till:** `user_email`, `status` (`OPEN`, `CLOSED`), `business_day`, `opened_at`, `opening_cash` and, on closing, `closed_at`, `closed_by`, `counted_cash`, `expected_cash`, `difference`, `note`. **An expense:** `expense_type` (`SUPPLIER_PAYMENT`, `SERVICE_PAYMENT`, `PETTY_CASH`, and `REFUND`, which only a return writes and only cancelling its note voids), `amount`, `concept`, `purchase_id`, `status` (`ACTIVE`, `CANCELLED`) and who created or cancelled it and when. Payment methods: `CASH` (SIN 1), `BANK_TRANSFER` (bank to bank, SIN 7), `MOBILE_WALLET` (an app to the shop's account or back, SIN 32), `DEBIT_CARD` and `CREDIT_CARD` (both SIN 2). Till rules: one test per rule in `tests/test_billing_cash.py`.
+**A till:** `user_email`, `status` (`OPEN`, `CLOSED`), `business_day`, `opened_at`, `opening_cash` and, on closing, `closed_at`, `closed_by`, `counted_cash`, `expected_cash`, `difference`, `note`. **An expense** (`billing_expenses`): its voucher (`series`, `number`), a category of the shop or the supplier debt it pays (a purchase on the spot or an instalment of an account payable), `payment_method` (never `CREDIT`), `amount`, `expense_date`, the till it left when in cash, the supplier's receipt, `status` (`ACTIVE`, `CANCELLED`) and who paid or cancelled it and when. A cash refund is not an expense: it counts against its till while its credit note stands. Payment methods: `CASH` (SIN 1), `BANK_TRANSFER` (bank to bank, SIN 7), `MOBILE_WALLET` (an app to the shop's account or back, SIN 32), `DEBIT_CARD` and `CREDIT_CARD` (both SIN 2). Till rules: one test per rule in `tests/test_billing_cash.py`.
 
 **SIAT codes and catalogues** live in `billing_settings`: `siat#codes#<branch>#<point_of_sale>` (CUIS, CUFD, control code, validity) and `siat#catalog#<catalogue>` (rows with `code`, `description`, `activity_code`).
 

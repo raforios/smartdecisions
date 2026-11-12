@@ -1,49 +1,36 @@
 '''
     BILLING's data access on PostgreSQL.
 
-    The services keep working with the records they always had: dictionaries
-    keyed by the shop (`owner`) and a sort key (the SKU, the sale id that
-    starts with its time, "sku#lot_id" for a lot, "session#movement" for a
-    till movement, the setting key). This module turns those records into
-    rows and back, so the business code only changes the connection it
-    passes: a database session instead of the DynamoDB resource.
+    The services that have not moved to the relational model keep working
+    with the records they always had: dictionaries keyed by the shop
+    (`owner`) and a sort key. Two are left: the sales, which
+    `billing_sale_records` turns into the relational tables, and the per-shop
+    settings the SIAT still reads as documents (step 8 moves them).
 
     Rules it keeps:
 
         - The owner is part of every query.
-        - Times travel as ISO strings, as before, and are stored with their
-          zone; days are stored as dates.
-        - A field the table does not have is rejected, never dropped.
+        - A setting is a document: whatever it carries comes back.
         - Nothing here commits: the route's session (GET_DB_TRANSACTION)
           commits once per operation, so a sale, its lots and its till are
           saved together or not at all.
 '''
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import date, datetime
 from types import ModuleType
 from typing import Any
 
-from sqlalchemy import Date, DateTime, event, select
+from sqlalchemy import event, select
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.orm import Session
 
 from core.logger_config import custom_logger as logger
-from models.billing_records import (
-    CASH_MOVEMENTS_TABLE,
-    SALES_TABLE,
-    SETTINGS_TABLE
-)
-from models.billing_tables import (
-    CashMovementRow,
-    SettingRow
-)
+from models.billing_records import SALES_TABLE, SETTINGS_TABLE
+from models.billing_tables import SettingRow
 
 OWNER_KEY = 'owner'
 # Where a session keeps what waits for its commit.
 AFTER_COMMIT_KEY = 'billing_after_commit'
-# The settings value keeps everything a setting record carries but its keys.
-SETTING_VALUE = 'value'
 
 
 @dataclass(frozen = True)
@@ -51,25 +38,15 @@ class TableShape:
     '''
         How one table's records map to rows.
 
-        `sort_key` is the record's own key as the services know it. When it is
-        made of two columns (`parts`), the record carries the joined value and
-        the row the columns; `virtual` says the joined value is not a column.
+        `sort_key` is the record's own key as the services know it; the
+        rest of the record is the row's document.
     '''
     model: type
     sort_key: str
-    parts: tuple[str, ...] = ()
-    document: bool = False
-
-    @property
-    def virtual(self) -> bool:
-        '''Whether the sort key is the join of two columns.'''
-        return bool(self.parts)
 
 
 SHAPES: dict[str, TableShape] = {
-    SETTINGS_TABLE: TableShape(SettingRow, 'setting_key', document = True),
-    CASH_MOVEMENTS_TABLE: TableShape(CashMovementRow, 'movement_key',
-                                     ('session_id', 'movement_id'))
+    SETTINGS_TABLE: TableShape(SettingRow, 'setting_key')
 }
 
 
@@ -97,46 +74,6 @@ def _shape(table: str) -> TableShape:
     return SHAPES[table]
 
 
-def _to_column(
-    column: Any,
-    value: Any
-) -> Any:
-    '''
-        An ISO string becomes the date or time its column stores.
-
-        Args:
-            column (Any): The column the value goes to.
-            value (Any): The value as the services carry it.
-
-        Returns:
-            Any: The value as the column stores it.
-    '''
-    if value is None or not isinstance(value, str):
-        return value
-    if isinstance(column.type, DateTime):
-        return datetime.fromisoformat(value)
-    if isinstance(column.type, Date):
-        return date.fromisoformat(value[:10])
-    return value
-
-
-def _from_column(value: Any) -> Any:
-    '''
-        A stored date or time back to the ISO string the services use.
-
-        Args:
-            value (Any): The value as the column stores it.
-
-        Returns:
-            Any: The value as the services carry it.
-    '''
-    if isinstance(value, datetime):
-        return value.isoformat(timespec = 'seconds')
-    if isinstance(value, date):
-        return value.isoformat()
-    return value
-
-
 def to_row(
     table: str,
     record: dict[str, Any]
@@ -149,25 +86,13 @@ def to_row(
             record (dict[str, Any]): The record, with its owner and sort key.
 
         Returns:
-            Any: The model instance, not yet added to a session.
-
-        Raises:
-            ValueError: The record carries a field the table does not have.
+            Any: The model instance, not yet added to a session; what is not
+                a key is its document.
     '''
     shape = _shape(table)
     fields = {key: value for key, value in record.items() if value is not None}
-    if shape.document:
-        keys = {OWNER_KEY: fields.pop(OWNER_KEY), shape.sort_key: fields.pop(shape.sort_key)}
-        return shape.model(**keys, value = fields)
-    if shape.virtual:
-        joined = fields.pop(shape.sort_key, None)
-        if joined is not None and not all(part in fields for part in shape.parts):
-            fields.update(dict(zip(shape.parts, joined.split('#', 1))))
-    columns = shape.model.__table__.columns
-    unknown = set(fields) - set(columns.keys())
-    if unknown:
-        raise ValueError(f'{table} has no column for {sorted(unknown)}')
-    return shape.model(**{key: _to_column(columns[key], value) for key, value in fields.items()})
+    keys = {OWNER_KEY: fields.pop(OWNER_KEY), shape.sort_key: fields.pop(shape.sort_key)}
+    return shape.model(**keys, value = fields)
 
 
 def to_record(
@@ -182,19 +107,11 @@ def to_record(
             row (Any): The model instance.
 
         Returns:
-            dict[str, Any]: The record; empty columns are left out, as an
-                absent attribute was in DynamoDB.
+            dict[str, Any]: The record: its keys and its document.
     '''
     shape = _shape(table)
-    if shape.document:
-        return {OWNER_KEY: row.owner, shape.sort_key: getattr(row, shape.sort_key),
-                **(row.value or {})}
-    record = {column: _from_column(getattr(row, column))
-              for column in shape.model.__table__.columns.keys()
-              if getattr(row, column) is not None}
-    if shape.virtual:
-        record[shape.sort_key] = '#'.join(str(record[part]) for part in shape.parts)
-    return record
+    return {OWNER_KEY: row.owner, shape.sort_key: getattr(row, shape.sort_key),
+            **(row.value or {})}
 
 
 def _key_filter(
@@ -209,10 +126,8 @@ def _key_filter(
             sort_value (str): The record's own key.
 
         Returns:
-            dict[str, Any]: Column and value of each part of the key.
+            dict[str, Any]: The key's column and value.
     '''
-    if shape.virtual:
-        return dict(zip(shape.parts, sort_value.split('#', 1)))
     return {shape.sort_key: sort_value}
 
 
@@ -265,8 +180,7 @@ def write_item(
         return
     shape = _shape(table)
     row = to_row(table, record)
-    keys = {name: getattr(row, name)
-            for name in (shape.parts or (shape.sort_key,))}
+    keys = {shape.sort_key: getattr(row, shape.sort_key)}
     existing = db.execute(select(shape.model).filter_by(owner = row.owner, **keys)
                           ).scalar_one_or_none()
     if existing is not None:
@@ -345,7 +259,7 @@ def read_partition(
 
 def _sort_column(shape: TableShape) -> Any:
     '''
-        The sort key as a column expression, joined when it is two columns.
+        The sort key as a column expression.
 
         Args:
             shape (TableShape): The table's shape.
@@ -353,10 +267,7 @@ def _sort_column(shape: TableShape) -> Any:
         Returns:
             Any: The column expression.
     '''
-    if not shape.virtual:
-        return getattr(shape.model, shape.sort_key)
-    first, second = (getattr(shape.model, part) for part in shape.parts)
-    return first + '#' + second
+    return getattr(shape.model, shape.sort_key)
 
 
 def ensure_item(

@@ -1,13 +1,15 @@
 '''
-    Cash tills: opening, expenses, the count and the closing.
+    Cash tills: opening, the count and the closing.
 
     A till is one user's shift for one day. The day matters: reconciliations
     are daily and cashiers are often temporary, so a till left open overnight
     takes nothing more until somebody closes it.
 
     The expected cash is never stored while the till is open: it is computed
-    from the sales and the expenses every time, so a cancelled sale or expense
+    every time from the sales, the collections, the expenses paid from it and
+    the cash refunds of its credit notes, so a cancelled sale, expense or note
     cannot leave a stale figure behind. Closing freezes it next to the count.
+    The expenses themselves live in `billing_expenses.py`.
 '''
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -22,14 +24,8 @@ from core.exceptions import (
 )
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt
-from models.billing_records import (
-    CASH_MOVEMENT_SORT_KEY,
-    CASH_MOVEMENTS_TABLE,
-    SALE_SORT_KEY,
-    SALES_TABLE,
-    CashMovementItem,
-    movement_key
-)
+from models.billing_cash import Expense
+from models.billing_records import SALE_SORT_KEY, SALES_TABLE
 from schemas.billing import BillingError, PaymentMethod, SaleStatus
 from schemas.billing_reports import MethodTotal
 from schemas.billing_returns import ReturnError
@@ -41,26 +37,24 @@ from schemas.billing_cash import (
     CashSessionOut,
     CashSessionsResponse,
     CashSessionStatus,
-    ExpenseIn,
-    ExpenseType,
-    ExpenseOut,
     ExpenseTotal,
     MovementStatus
 )
 from services.billing import (
     MONEY_DECIMALS,
     get_settings,
-    new_id,
     read_partition,
-    SortBounds,
-    write_item
+    SortBounds
 )
 from services.billing_cash_sessions import (
     close,
+    expense_out,
     find_session,
     new_session,
     open_sessions,
+    session_expenses,
     session_record,
+    session_refunds,
     sessions_between
 )
 from services.billing_payments import method_totals
@@ -171,37 +165,6 @@ def _visible_session(
     return stored
 
 
-def _own_open_session(
-    db: Session,
-    owner: str,
-    user_email: str,
-    session_id: str
-) -> dict[str, Any]:
-    '''
-        The user's own till, still open and of today: the only one that takes
-        movements.
-
-        Args:
-            db (Session): The database session.
-            owner (str): The shop.
-            user_email (str): Who moves cash.
-            session_id (str): The till.
-
-        Returns:
-            dict[str, Any]: The stored till.
-
-        Raises:
-            RegisterNotFoundError: Not this user's till.
-            InvalidInputError: The till is closed, or from an earlier day.
-    '''
-    stored = _visible_session(db, owner, Viewer(user_email, False), session_id)
-    if stored['status'] != CashSessionStatus.OPEN.value:
-        raise InvalidInputError(detail = BillingError.CASH_SESSION_CLOSED.value)
-    if _is_expired(stored):
-        raise InvalidInputError(detail = BillingError.CASH_SESSION_EXPIRED.value)
-    return stored
-
-
 def _open_sessions(
     db: Session,
     owner: str
@@ -256,27 +219,6 @@ def _session_sales(
             and sale['status'] == SaleStatus.ISSUED.value]
 
 
-def _session_movements(
-    db: Session,
-    owner: str,
-    session_id: str
-) -> list[dict[str, Any]]:
-    '''
-        Every expense of a till, cancelled ones included.
-
-        Args:
-            db (Session): The database session.
-            owner (str): The shop.
-            session_id (str): The till.
-
-        Returns:
-            list[dict[str, Any]]: Movements in the order they were made.
-    '''
-    return read_partition(db, CASH_MOVEMENTS_TABLE, owner,
-                          SortBounds(CASH_MOVEMENT_SORT_KEY,
-                                     begins_with = movement_key(session_id, '')))
-
-
 def _summary(
     db: Session,
     owner: str,
@@ -291,26 +233,20 @@ def _summary(
             stored (dict[str, Any]): The till.
 
         Returns:
-            CashSessionOut: Income by method, expenses by type and the
+            CashSessionOut: Income by method, expenses by category and the
                 expected cash.
     '''
     income = method_totals(_session_sales(db, owner, stored))
-    movements = _session_movements(db, owner, stored['session_id'])
-    active = [row for row in movements if row['status'] == MovementStatus.ACTIVE.value]
-
-    by_type: dict[str, list[float]] = {}
-    for row in active:
-        by_type.setdefault(row['expense_type'], []).append(row['amount'])
-    expenses = [ExpenseTotal(expense_type = kind, count = len(amounts),
-                             total = _money(sum(amounts)))
-                for kind, amounts in by_type.items()]
-
+    movements = session_expenses(db, stored['session_id'])
+    expenses = _expense_totals([row for row in movements
+                                if row.status is MovementStatus.ACTIVE])
     collections = _collection_totals(session_collections(db, stored['session_id']))
     cash_in = sum(row.total for row in income + collections
                   if row.payment_method is PaymentMethod.CASH)
-    expenses_total = _money(sum(row['amount'] for row in active))
+    expenses_total = _money(sum(row.total for row in expenses))
+    refunds_total = _money(session_refunds(db, stored['session_id']))
     # Neither stored: what the till should hold comes from what points to it.
-    expected = _money(stored['opening_cash'] + cash_in - expenses_total)
+    expected = _money(stored['opening_cash'] + cash_in - expenses_total - refunds_total)
     counted = stored.get('counted_cash')
 
     return CashSessionOut(
@@ -328,10 +264,30 @@ def _summary(
         collections_total = _money(sum(row.total for row in collections)),
         expenses = expenses,
         expenses_total = expenses_total,
+        refunds_total = refunds_total,
         expected_cash = expected,
-        # The stored row also carries its keys; the model ignores them.
-        movements = [ExpenseOut.model_validate(row) for row in movements]
+        movements = [expense_out(row) for row in movements]
     )
+
+
+def _expense_totals(active: list[Expense]) -> list[ExpenseTotal]:
+    '''
+        What each category took out of the drawer; the supplier debts paid
+        in cash, which carry none, go together.
+
+        Args:
+            active (list[Expense]): The till's active expenses.
+
+        Returns:
+            list[ExpenseTotal]: One row per category, in order of first use.
+    '''
+    groups: dict[int | None, list[Expense]] = {}
+    for row in active:
+        groups.setdefault(row.expense_category_id, []).append(row)
+    return [ExpenseTotal(category_id = category_id,
+                         category_name = rows[0].category.name if rows[0].category else None,
+                         count = len(rows), total = _money(sum(float(row.amount) for row in rows)))
+            for category_id, rows in groups.items()]
 
 
 def _collection_totals(parts: list[tuple[PaymentMethod, float]]) -> list[MethodTotal]:
@@ -444,44 +400,7 @@ def require_sale_session(
     raise InvalidInputError(detail = BillingError.CASH_SESSION_REQUIRED.value)
 
 
-# --- expenses ----------------------------------------------------------------
-
-def add_expense(
-    db: Session,
-    owner: str,
-    user_email: str,
-    session_id: str,
-    expense: ExpenseIn
-) -> CashSessionOut:
-    '''
-        Records cash leaving the user's open till.
-
-        Args:
-            db (Session): The database session.
-            owner (str): The shop.
-            user_email (str): Who takes the cash out.
-            session_id (str): The till.
-            expense (ExpenseIn): What left and why.
-
-        Returns:
-            CashSessionOut: The till after the expense.
-
-        Raises:
-            RegisterNotFoundError: Not this user's till.
-            InvalidInputError: Closed or expired till, more than the drawer
-                holds, or a REFUND, which only a return writes.
-    '''
-    if expense.expense_type is ExpenseType.REFUND:
-        raise InvalidInputError(detail = ReturnError.REFUND_ONLY_BY_RETURN.value)
-    stored = _own_open_session(db, owner, user_email, session_id)
-    if expense.amount > _summary(db, owner, stored).expected_cash:
-        raise InvalidInputError(detail = BillingError.EXPENSE_EXCEEDS_CASH.value)
-    write_movement(db, owner, user_email, session_id, expense)
-
-    message = f'Expense of {expense.amount} out of till {session_id} by {user_email}.'
-    logger.info(message)
-    return _summary(db, owner, stored)
-
+# --- what a till holds -------------------------------------------------------
 
 def expected_cash(
     db: Session,
@@ -545,118 +464,6 @@ def require_till_open(
     stored = _read_session(db, owner, session_id)
     if stored is None or stored['status'] != CashSessionStatus.OPEN.value:
         raise InvalidInputError(detail = ReturnError.REFUND_TILL_CLOSED.value)
-
-
-def void_movement(
-    db: Session,
-    owner: str,
-    session_id: str,
-    movement_id: str,
-    user_email: str
-) -> None:
-    '''
-        Voids a movement the system wrote, such as a refund whose note was
-        cancelled, while its till is open. It stays on record and stops
-        counting, as a cancelled expense does.
-
-        Args:
-            db (Session): The database session.
-            owner (str): The shop.
-            session_id (str): The till.
-            movement_id (str): The movement.
-            user_email (str): Who voids it.
-
-        Raises:
-            InvalidInputError: The till is closed.
-            RegisterNotFoundError: No such active movement.
-    '''
-    require_till_open(db, owner, session_id)
-    movement = next((row for row in _session_movements(db, owner, session_id)
-                     if row['movement_id'] == movement_id
-                     and row['status'] == MovementStatus.ACTIVE.value), None)
-    if movement is None:
-        raise RegisterNotFoundError(detail = BillingError.EXPENSE_NOT_FOUND.value)
-    movement.update(status = MovementStatus.CANCELLED.value,
-                    cancelled_by = user_email, cancelled_at = _stamp())
-    write_item(db, CASH_MOVEMENTS_TABLE, movement)
-    message = f'Movement {movement_id} of till {session_id} voided by {user_email}.'
-    logger.info(message)
-
-
-def write_movement(
-    db: Session,
-    owner: str,
-    user_email: str,
-    session_id: str,
-    expense: ExpenseIn
-) -> str:
-    '''
-        Writes one movement of cash leaving a till.
-
-        Args:
-            db (Session): The database session.
-            owner (str): The shop.
-            user_email (str): Who takes the cash out.
-            session_id (str): The till.
-            expense (ExpenseIn): What left and why.
-
-        Returns:
-            str: The movement identifier.
-    '''
-    movement_id = new_id()
-    item = CashMovementItem(
-        owner = owner, movement_key = movement_key(session_id, f'{_stamp()}#{movement_id}'),
-        session_id = session_id, movement_id = movement_id,
-        expense_type = expense.expense_type.value, amount = _money(expense.amount),
-        concept = expense.concept, status = MovementStatus.ACTIVE.value,
-        created_by = user_email, created_at = _stamp(), purchase_id = expense.purchase_id
-    )
-    write_item(db, CASH_MOVEMENTS_TABLE, item.__dict__)
-    return movement_id
-
-
-def cancel_expense(
-    db: Session,
-    owner: str,
-    user_email: str,
-    session_id: str,
-    movement_id: str
-) -> CashSessionOut:
-    '''
-        Cancels an expense of the user's open till. It stays on record with
-        who and when, and stops counting.
-
-        Args:
-            db (Session): The database session.
-            owner (str): The shop.
-            user_email (str): Who cancels it.
-            session_id (str): The till.
-            movement_id (str): The expense.
-
-        Returns:
-            CashSessionOut: The till after the cancellation.
-
-        Raises:
-            RegisterNotFoundError: Not this user's till, or no such expense.
-            InvalidInputError: Closed or expired till, or a REFUND: the money
-                went back with a note the SIN accepted.
-    '''
-    stored = _own_open_session(db, owner, user_email, session_id)
-    movement = next((row for row in _session_movements(db, owner, session_id)
-                     if row['movement_id'] == movement_id
-                     and row['status'] == MovementStatus.ACTIVE.value), None)
-    if movement is None:
-        raise RegisterNotFoundError(detail = BillingError.EXPENSE_NOT_FOUND.value)
-    if movement['expense_type'] == ExpenseType.REFUND.value:
-        raise InvalidInputError(detail = ReturnError.REFUND_ONLY_BY_RETURN.value)
-
-    movement.update(status = MovementStatus.CANCELLED.value,
-                    cancelled_by = user_email, cancelled_at = _stamp())
-    write_item(db, CASH_MOVEMENTS_TABLE, movement)
-
-    message = f'Expense {movement_id} of till {session_id} cancelled by {user_email}.'
-    logger.info(message)
-    return _summary(db, owner, stored)
 
 
 # --- the count and the closing -------------------------------------------------

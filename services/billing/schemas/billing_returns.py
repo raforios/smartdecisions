@@ -39,7 +39,6 @@ class ReturnError(str, Enum):
     RETURN_DEADLINE_PASSED = 'RETURN_DEADLINE_PASSED'
     RETURN_EXCEEDS_SOLD = 'RETURN_EXCEEDS_SOLD'
     SKU_NOT_IN_SALE = 'SKU_NOT_IN_SALE'
-    REFUND_ONLY_BY_RETURN = 'REFUND_ONLY_BY_RETURN'
     REFUND_TILL_CLOSED = 'REFUND_TILL_CLOSED'
     CREDIT_NOTE_NOT_FOUND = 'CREDIT_NOTE_NOT_FOUND'
     CREDIT_NOTE_CANCELLED = 'CREDIT_NOTE_CANCELLED'
@@ -106,7 +105,6 @@ class CreditNoteOut(BaseModel):
     refund_session_id: str | None = Field(
         None, description = 'The till the cash refund left; empty when no cash went back.'
     )
-    refund_movement_id: str | None = None
     cancellation_reason: int | None = Field(
         None, description = 'Code of CANCELLATION_REASONS, once cancelled at the SIN.'
     )

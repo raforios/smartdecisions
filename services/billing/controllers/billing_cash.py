@@ -3,8 +3,7 @@
 
     Same contract as `controllers/billing.py`: every controller carries
     `@handle_service_errors`, and every one that changes a till carries
-    `@audit_event`, so who opened, took cash out, cancelled or closed a till is
-    on record.
+    `@audit_event`, so who opened or closed a till is on record.
 '''
 from sqlalchemy.orm import Session
 from fastapi import Request
@@ -16,8 +15,6 @@ from schemas.billing_cash import (
     CashSessionOut,
     CashSessionsResponse,
     TillClose,
-    TillExpense,
-    TillExpenseRef,
     TillQuery,
     TillRef
 )
@@ -89,38 +86,6 @@ async def get_till_controller(
     '''
     return billing_cash.get_session(db, owner,
                                     Viewer(current_user, ref.is_manager), ref.session_id)
-
-
-@handle_service_errors(SERVICE)
-@audit_event(SERVICE, 'CashSession', 'EXPENSE')
-async def add_expense_controller(
-    db: Session,
-    owner: str,
-    target: TillExpense,
-    request: Request, # pylint: disable=unused-argument
-    current_user: str
-) -> CashSessionOut:
-    '''
-        Records cash leaving the caller's open till.
-    '''
-    return billing_cash.add_expense(db, owner, current_user,
-                                    target.session_id, target.expense)
-
-
-@handle_service_errors(SERVICE)
-@audit_event(SERVICE, 'CashSession', 'CANCEL_EXPENSE')
-async def cancel_expense_controller(
-    db: Session,
-    owner: str,
-    target: TillExpenseRef,
-    request: Request, # pylint: disable=unused-argument
-    current_user: str
-) -> CashSessionOut:
-    '''
-        Cancels an expense of the caller's open till.
-    '''
-    return billing_cash.cancel_expense(db, owner, current_user,
-                                       target.session_id, target.movement_id)
 
 
 @handle_service_errors(SERVICE)

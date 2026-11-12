@@ -10,7 +10,7 @@ from models.billing_tables import TABLES
 
 def test_every_shop_table_has_the_owner_in_its_primary_key():
     '''A row of one shop cannot even be named without the shop.'''
-    assert len(TABLES) == 2
+    assert len(TABLES) == 1
     for table in TABLES:
         assert 'owner' in [column.name for column in table.primary_key.columns], table.name
 

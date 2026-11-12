@@ -15,20 +15,15 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from models.billing_sales import Sale
-from models.billing_tables import (
-    CashMovementRow,
-    SettingRow
-)
+from models.billing_tables import SettingRow
 
 # The names the services pass to `billing_store`, taken from the models.
 SALES_TABLE = Sale.__tablename__
 SETTINGS_TABLE = SettingRow.__tablename__
-CASH_MOVEMENTS_TABLE = CashMovementRow.__tablename__
 
 OWNER_KEY = 'owner'
 SALE_SORT_KEY = 'sale_id'
 SETTING_SORT_KEY = 'setting_key'
-CASH_MOVEMENT_SORT_KEY = 'movement_key'
 CUSTOMER_SORT_KEY = 'document'
 
 # The single settings row of a shop, and the two counters that number its
@@ -98,41 +93,3 @@ class SaleItem:
     credit_notes: list[dict[str, Any]] = field(default_factory = list)
     # The instalments of the part on credit, as the sale came with them.
     installments: list[dict[str, Any]] | None = None
-
-
-def movement_key(
-    session_id: str,
-    movement_id: str
-) -> str:
-    '''
-        The sort key of a till movement.
-
-        Args:
-            session_id (str): The till.
-            movement_id (str): The movement.
-
-        Returns:
-            str: "session_id#movement_id", so a whole shift is one begins_with.
-    '''
-    return f'{session_id}#{movement_id}'
-
-
-@dataclass
-class CashMovementItem:
-    '''
-        Cash that left a till. Never deleted: a cancellation records who and
-        when, and the movement stops counting.
-    '''
-    owner: str
-    movement_key: str
-    session_id: str
-    movement_id: str
-    expense_type: str
-    amount: float
-    concept: str
-    status: str
-    created_by: str
-    created_at: str
-    purchase_id: str | None = None
-    cancelled_by: str | None = None
-    cancelled_at: str | None = None

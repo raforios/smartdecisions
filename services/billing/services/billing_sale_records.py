@@ -37,9 +37,7 @@ from models.billing_sales import (
     SalePayment
 )
 from models.billing_siat import Cafc, ManualContingency, SiatPackage
-from models.billing_tables import CashMovementRow
 from schemas.billing import Buyer, PaymentMethod, SaleStatus
-from schemas.billing_cash import ExpenseType, MovementStatus
 from schemas.billing_manual import ManualContingencyStatus
 from schemas.billing_siat import InvoiceState, SiatMessageKind
 from services.billing_receivable_records import follow_sale, take_off
@@ -518,45 +516,10 @@ def _note_record(
                    for refund in sorted(note.refunds, key = lambda one: one.id)],
         created_at = stored_time(note.created_at),
         refund_session_id = str(note.cash_session_id) if note.cash_session_id else None,
-        refund_movement_id = _refund_movement(db, note, sale),
         cancelled_at = stored_time(note.cancelled_at), emailed_at = stored_time(note.emailed_at),
         reverted_at = stored_time(note.reverted_at), xml = note.xml
     )
     return data
-
-
-def _refund_movement(
-    db: Session,
-    note: CreditNote,
-    sale: Sale
-) -> str | None:
-    '''
-        The till movement that paid a credit note's cash back, while tills
-        still keep their movements: the active refund of its till for its
-        sale and amount.
-
-        Args:
-            db (Session): The database session.
-            note (CreditNote): The credit note.
-            sale (Sale): Its sale.
-
-        Returns:
-            str | None: The movement id, or None when nothing went back in cash.
-    '''
-    if not note.cash_session_id:
-        return None
-    cash = sum(refund.amount for refund in note.refunds if refund.method == PaymentMethod.CASH)
-    # The till's movements are still on their legacy table until the cash
-    # close moves them (step 7).
-    movements = db.execute(select(CashMovementRow).where(
-        CashMovementRow.owner == db.get(Shop, sale.shop_id).owner,
-        CashMovementRow.session_id == note.cash_session_id,
-        CashMovementRow.expense_type == ExpenseType.REFUND.value,
-        CashMovementRow.concept == f'{sale.series}-{sale.number:06d}'
-    ).order_by(CashMovementRow.movement_id)).scalars()
-    found = [movement for movement in movements if float(movement.amount) == float(cash)
-             and (movement.status == MovementStatus.ACTIVE.value or note.cancelled_at)]
-    return found[-1].movement_id if found else None
 
 
 def _buyer(sale: Sale) -> dict[str, Any]:

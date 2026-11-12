@@ -16,6 +16,7 @@ from core.exceptions import InvalidInputError, RegisterAlreadyExistsError, Regis
 from controllers import billing as billing_controllers
 from controllers import billing_cash as controllers
 from controllers import billing_catalog as catalog_controllers
+from controllers import billing_expenses as expense_controllers
 from controllers import billing_inventory as inventory_controllers
 from controllers import billing_shop as shop_controllers
 from routes import (
@@ -41,6 +42,7 @@ from schemas.billing import (
     ProductOut,
     ProductPatch,
     ProductsResponse,
+    PaymentMethod,
     PurchaseLineIn,
     PurchaseNoteIn,
     PurchaseNoteOut,
@@ -58,11 +60,15 @@ from schemas.billing_cash import (
     CashSessionOut,
     CashSessionsResponse,
     CashSessionStatus,
+    ExpenseCategoriesResponse,
+    ExpenseCategoryIn,
+    ExpenseCategoryOut,
     ExpenseIn,
-    ExpenseType,
+    ExpenseOut,
+    ExpenseQuery,
+    ExpensesResponse,
+    MovementStatus,
     TillClose,
-    TillExpense,
-    TillExpenseRef,
     TillQuery,
     TillRef
 )
@@ -174,7 +180,7 @@ def test_every_till_action_is_audited_and_returns_its_model(
     db,
     audited
 ):
-    '''Case 16: open, expense, cancel and close audited; the reads are not.'''
+    '''Case 16: open and close audited; the reads are not.'''
     opened = _call(controllers.open_till_controller, db = db,
                    opening = CashOpenIn(opening_cash = 200))
     assert isinstance(opened, CashSessionOut)
@@ -182,15 +188,6 @@ def test_every_till_action_is_audited_and_returns_its_model(
 
     current = _call(controllers.current_till_controller, db = db)
     assert current.session_id == session_id
-
-    spent = _call(controllers.add_expense_controller, db = db,
-                  target = TillExpense(session_id = session_id, expense = ExpenseIn(
-                      expense_type = ExpenseType.PETTY_CASH, amount = 20,
-                      concept = 'Bolsas')))
-    movement_id = spent.movements[0].movement_id
-
-    _call(controllers.cancel_expense_controller, db = db,
-          target = TillExpenseRef(session_id = session_id, movement_id = movement_id))
 
     one = _call(controllers.get_till_controller, db = db,
                 ref = TillRef(session_id = session_id))
@@ -209,8 +206,41 @@ def test_every_till_action_is_audited_and_returns_its_model(
                                       closing = CashCloseIn(counted_cash = 200)))
     assert closed.status is CashSessionStatus.CLOSED
 
-    assert audited == [('CashSession', 'OPEN'), ('CashSession', 'EXPENSE'),
-                       ('CashSession', 'CANCEL_EXPENSE'), ('CashSession', 'CLOSE')]
+    assert audited == [('CashSession', 'OPEN'), ('CashSession', 'CLOSE')]
+
+
+def test_every_expense_action_is_audited_and_returns_its_model(
+    db,
+    audited
+):
+    '''Categories and expenses: the changes audited, the reads not.'''
+    _call(controllers.open_till_controller, db = db, opening = CashOpenIn(opening_cash = 200))
+    created = _call(expense_controllers.create_expense_category_controller, db = db,
+                    category = ExpenseCategoryIn(name = 'Bolsas'))
+    assert isinstance(created, ExpenseCategoryOut)
+    renamed = _call(expense_controllers.update_expense_category_controller, db = db,
+                    target = (created.category_id, ExpenseCategoryIn(name = 'Insumos')))
+    assert renamed.name == 'Insumos'
+    listed = _call(expense_controllers.list_expense_categories_controller, db = db)
+    assert isinstance(listed, ExpenseCategoriesResponse) and len(listed.items) == 1
+
+    spent = _call(expense_controllers.add_expense_controller, db = db,
+                  expense = ExpenseIn(category_id = created.category_id,
+                                      payment_method = PaymentMethod.CASH, amount = 20))
+    assert isinstance(spent, ExpenseOut) and spent.cash_session_id
+    one = _call(expense_controllers.get_expense_controller, db = db,
+                expense_id = spent.expense_id)
+    assert one.number == spent.number
+    cancelled = _call(expense_controllers.cancel_expense_controller, db = db,
+                      target = (spent.expense_id, False))
+    assert cancelled.status is MovementStatus.CANCELLED
+    expenses = _call(expense_controllers.list_expenses_controller, db = db,
+                     query = ExpenseQuery())
+    assert isinstance(expenses, ExpensesResponse) and expenses.amount == 0
+
+    assert audited == [('CashSession', 'OPEN'), ('ExpenseCategory', 'CREATE'),
+                       ('ExpenseCategory', 'UPDATE'), ('Expense', 'CREATE'),
+                       ('Expense', 'CANCEL')]
 
 
 # --- shop and dashboard -----------------------------------------------------

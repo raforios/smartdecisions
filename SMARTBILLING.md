@@ -86,8 +86,9 @@ venta o de la devolución abierta; aviso al comprador por correo.
   paquetes, venta a crédito con cuotas y cobros— y el 5 (la venta se guarda
   antes de facturar; una factura rechazada se emite de nuevo) y el 6
   (compras con proveedor registrado, órdenes por el mínimo recibidas por
-  partes, compra a crédito). Sigue el 7 (egresos y cierre de caja) y el 5b
-  (cambios y devoluciones) cuando estén las respuestas. Sin desplegar; al
+  partes, compra a crédito) y el 7a (egresos con boleta y categoría; la caja
+  ya no guarda movimientos). Siguen el 7b (compra al contado y pago de
+  cuotas) y el 5b (cambios y devoluciones, con las respuestas del 12-nov). Sin desplegar; al
   desplegarlo se comprueba en vivo que lo ya probado con el SIN sigue igual
   sobre las tablas nuevas.
 
@@ -137,16 +138,26 @@ El orden de trabajo vive en el plan único,
   11-nov sobre devolver una venta a crédito). Son una realidad de cada
   comercio, no un caso general: muchos no los aceptan o los limitan por
   tiempo.
-  1. Hay un plazo, por ejemplo 24 o 48 horas; pasado el plazo no hay
-     devolución ni cambio.
+  1. Hay un plazo, el mismo para cambios y devoluciones: cada comercio elige
+     entre **24 o 48 horas** en su configuración (Rafael, 12-nov-2026);
+     pasado el plazo no hay devolución ni cambio. Otro plazo sólo con un
+     desarrollo que el comercio pague.
   2. Un cambio de productos es por el valor exacto, o el cliente paga la
      diferencia para llevarse otro producto o varios por el mismo valor o
-     más; nunca menos.
+     más; nunca menos. Vale igual para una venta al contado que a crédito,
+     y la diferencia se paga al contado o a crédito.
   3. Una venta a crédito no tiene devoluciones; cambios sí, con la regla 2.
   4. Las reglas las fija BearSoft como dueño del SaaS. Un cliente con reglas
      distintas se evalúa por tiempo y costo de desarrollo.
-  5. Cambios y devoluciones se habilitan o deshabilitan por comercio: más de
-     uno no los usará.
+  5. Cambios y devoluciones se habilitan o deshabilitan por comercio, con
+     dos interruptores separados: más de uno no los usará.
+  6. **Ante el SIN, un cambio** es una nota de crédito-débito por lo devuelto
+     más una venta nueva por lo que se lleva: lo devuelto paga la venta
+     nueva y el cliente paga la diferencia; no sale efectivo (Rafael,
+     12-nov-2026).
+  7. **Un producto fallado** no es un cambio de los anteriores: el comercio
+     está obligado a cambiarlo, no va al SIN, y la unidad fallada se da de
+     baja del inventario por falla (qué se hace con ella se decide después).
 
 - **Lo mínimo del modelo** (Rafael, 10-nov-2026): el comercio con sus datos
   propios y parametrizables; facturas con sus datos parametrizables;
@@ -166,6 +177,13 @@ El orden de trabajo vive en el plan único,
   pagar con plazos); 11) cierre de caja y conciliación diaria con boleta de
   egreso. Después: ventas en rutas y otros procesos, definidos antes.
   Modelo de datos en revisión: `docs/billing/modelo_datos_tecnico.md`.
+- **La orden de compra es una lista de compras** (Rafael, 12-nov-2026): se
+  va armando sin proveedor y después se elige el proveedor de preferencia
+  para confirmarla. Se crea sola con el producto que baja de su mínimo (con
+  lo que lo devuelve al mínimo, un borrador automático por sucursal) y
+  también a mano aunque nada esté en el mínimo, por las temporadas de más
+  venta. Se recibe sólo del proveedor elegido, sin productos que no pidió
+  ni más de lo pendiente.
 - **Proveedores registrados antes** (Rafael, 11-nov-2026): todo proveedor
   se registra con su NIT (obligatorio); el laboratorio de un producto y el
   proveedor de un pedido son siempre proveedores ya registrados, nunca se

@@ -505,6 +505,26 @@ def take_order_number(
     return shop.last_order_number
 
 
+def take_expense_number(
+    db: Session,
+    owner: str
+) -> int:
+    '''
+        The next number of the shop's expense vouchers, locked as a sale's.
+
+        Args:
+            db (Session): The database session.
+            owner (str): The `client` of the token.
+
+        Returns:
+            int: The number taken, 1 the first time.
+    '''
+    shop = shop_of(db, owner, lock = True)
+    shop.last_expense_number += 1
+    db.flush()
+    return shop.last_expense_number
+
+
 def take_invoice_number(
     db: Session,
     owner: str,

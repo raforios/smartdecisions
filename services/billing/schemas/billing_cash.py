@@ -8,12 +8,20 @@
 
     Only cash is counted. Transfers, mobile wallets and cards are not money
     in the drawer: their totals are shown to reconcile them with the bank and the card terminal.
+
+    An expense is money the shop paid, with its numbered voucher (boleta de
+    egreso), whether or not it left a till: in cash it leaves the payer's open
+    till; by transfer, QR or card, no till. What it is about is a category the
+    shop defines (services, rent, petty cash...) or the supplier debt it pays:
+    a purchase on the spot or an instalment of an account payable, whose
+    nature needs no category.
 '''
 from datetime import date, time as time_type
 from enum import Enum
 
 from pydantic import BaseModel, Field
 
+from schemas.billing import PaymentMethod
 from schemas.billing_reports import MethodTotal
 
 
@@ -25,15 +33,18 @@ class CashSessionStatus(str, Enum):
     CLOSED = 'CLOSED'
 
 
-class ExpenseType(str, Enum):
+class ExpenseError(str, Enum):
     '''
-        Why cash left the drawer.
+        Why an expense could not be served.
     '''
-    SUPPLIER_PAYMENT = 'SUPPLIER_PAYMENT'
-    SERVICE_PAYMENT = 'SERVICE_PAYMENT'
-    PETTY_CASH = 'PETTY_CASH'
-    # Only a return accepted by the SIN writes it (`billing_returns.py`).
-    REFUND = 'REFUND'
+    EXPENSE_ON_CREDIT = 'EXPENSE_ON_CREDIT'
+    EXPENSE_CATEGORY_NOT_FOUND = 'EXPENSE_CATEGORY_NOT_FOUND'
+    EXPENSE_CATEGORY_INACTIVE = 'EXPENSE_CATEGORY_INACTIVE'
+    EXPENSE_CATEGORY_EXISTS = 'EXPENSE_CATEGORY_EXISTS'
+    EXPENSE_ALREADY_CANCELLED = 'EXPENSE_ALREADY_CANCELLED'
+    EXPENSE_NOT_YOURS = 'EXPENSE_NOT_YOURS'
+    CASH_EXPENSE_DATED = 'CASH_EXPENSE_DATED'
+    EXPENSE_DATE_AHEAD = 'EXPENSE_DATE_AHEAD'
 
 
 class AccountStatus(str, Enum):
@@ -60,17 +71,57 @@ class CashOpenIn(BaseModel):
     opening_cash: float = Field(..., ge = 0)
 
 
+class ExpenseCategoryIn(BaseModel):
+    '''
+        A category of the shop's spending, new or renamed.
+    '''
+    name: str = Field(..., min_length = 1, max_length = 80)
+    is_active: bool = True
+
+
+class ExpenseCategoryOut(BaseModel):
+    '''
+        One category of the shop's spending.
+    '''
+    category_id: int
+    name: str
+    is_active: bool
+
+
+class ExpenseCategoriesResponse(BaseModel):
+    '''
+        The shop's categories of spending, by name.
+    '''
+    items: list[ExpenseCategoryOut]
+
+
 class ExpenseIn(BaseModel):
     '''
-        Cash leaving the open till.
+        Money the shop paid for something other than a supplier debt.
     '''
-    expense_type: ExpenseType
-    amount: float = Field(..., gt = 0)
-    concept: str = Field(..., min_length = 1, max_length = 200)
-    purchase_id: str | None = Field(
-        None, max_length = 120,
-        description = 'Delivery note the supplier payment settles, when there is one.'
+    category_id: int = Field(..., ge = 1)
+    payment_method: PaymentMethod = Field(
+        ..., description = "CASH leaves the payer's open till; never CREDIT."
     )
+    amount: float = Field(..., gt = 0)
+    supplier_id: int | None = Field(None, ge = 1, description = 'Who was paid, if registered.')
+    document_number: str | None = Field(
+        None, max_length = 60, description = 'The receipt or invoice of whoever was paid.'
+    )
+    description: str | None = Field(None, max_length = 300)
+    expense_date: date | None = Field(
+        None, description = 'Today when not given; a cash expense is always today.'
+    )
+
+
+class ExpenseQuery(BaseModel):
+    '''
+        Which expenses a list returns.
+    '''
+    date_from: date | None = None
+    date_to: date | None = None
+    category_id: int | None = None
+    status: MovementStatus | None = None
 
 
 class CashCloseIn(BaseModel):
@@ -87,25 +138,45 @@ class CashCloseIn(BaseModel):
 
 class ExpenseOut(BaseModel):
     '''
-        One expense of a till, as recorded.
+        One expense, as recorded.
     '''
-    movement_id: str
-    expense_type: ExpenseType
+    expense_id: str
+    number: str = Field(..., description = 'The voucher: series and number.')
+    category_id: int | None = None
+    category_name: str | None = None
+    purchase_id: str | None = Field(None, description = 'The purchase paid on the spot.')
+    payable_id: str | None = Field(None, description = 'The account whose instalment it paid.')
+    installment_number: int | None = None
+    supplier_id: int | None = None
+    payment_method: PaymentMethod
     amount: float
-    concept: str
-    purchase_id: str | None = None
+    expense_date: date
+    cash_session_id: str | None = Field(None, description = 'The till it left, when in cash.')
+    document_number: str | None = None
+    description: str | None = None
     status: MovementStatus
-    created_by: str
+    created_by: str | None = None
     created_at: str
     cancelled_by: str | None = None
     cancelled_at: str | None = None
 
 
+class ExpensesResponse(BaseModel):
+    '''
+        The shop's expenses, newest first.
+    '''
+    items: list[ExpenseOut]
+    total: int
+    amount: float = Field(..., description = 'What the active ones listed add up to.')
+
+
 class ExpenseTotal(BaseModel):
     '''
-        What one kind of expense took out of the drawer.
+        What one category took out of the drawer; no category is the
+        supplier debts paid in cash.
     '''
-    expense_type: ExpenseType
+    category_id: int | None = None
+    category_name: str | None = None
     count: int
     total: float
 
@@ -131,10 +202,14 @@ class CashSessionOut(BaseModel):
     collections_total: float = 0.0
     expenses: list[ExpenseTotal]
     expenses_total: float
-    expected_cash: float = Field(
-        ..., description = 'Opening cash plus cash sales and collections minus active expenses.'
+    refunds_total: float = Field(
+        0.0, description = 'Cash given back with the credit notes that stand.'
     )
-    movements: list[ExpenseOut]
+    expected_cash: float = Field(
+        ..., description = ('Opening cash plus cash sales and collections minus active '
+                            'cash expenses and refunds.')
+    )
+    movements: list[ExpenseOut] = Field(..., description = 'The expenses paid from the till.')
     closed_at: str | None = None
     closed_by: str | None = None
     counted_cash: float | None = None
@@ -192,22 +267,6 @@ class TillQuery(BaseModel):
     user_email: str | None = Field(None, max_length = 100)
     date_from: date | None = None
     date_to: date | None = None
-
-
-class TillExpense(BaseModel):
-    '''
-        An expense and the till it leaves.
-    '''
-    session_id: str = Field(..., min_length = 1, max_length = 120)
-    expense: ExpenseIn
-
-
-class TillExpenseRef(BaseModel):
-    '''
-        One expense of one till.
-    '''
-    session_id: str = Field(..., min_length = 1, max_length = 120)
-    movement_id: str = Field(..., min_length = 1, max_length = 60)
 
 
 class TillClose(BaseModel):
