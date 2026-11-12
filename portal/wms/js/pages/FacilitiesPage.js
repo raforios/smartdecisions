@@ -11,14 +11,40 @@ import {
 } from '../outlineForm.js';
 import { mountSiteMap } from '../siteMap.js';
 import { listFacilities, listWarehouses, resetSample, saveFacility } from '../store.js';
-import { escapeHtml, icon, notify, numberOf, selection, squareMetres } from '../ui.js';
+import { escapeHtml, icon, notify, selection, squareMetres } from '../ui.js';
 
 const FIELDS = [
     ['code', 'Código', 'text'], ['name', 'Nombre', 'text'], ['city', 'Ciudad', 'text'],
     ['address', 'Dirección', 'text'], ['phone', 'Teléfono', 'text'], ['email', 'Correo', 'email'],
-    ['lat', 'Latitud', 'number'], ['lng', 'Longitud', 'number']
+    ['lat', 'Latitud', 'coordinate'], ['lng', 'Longitud', 'coordinate']
 ];
 const REQUIRED = ['code', 'name', 'city', 'lat', 'lng'];
+
+/**
+ * A coordinate as people write or paste it: with a decimal point or comma,
+ * spaces, a degree sign. Not a number input: the browser empties those when
+ * the text is not a plain number in its own locale.
+ */
+function coordinateOf(text) {
+    const clean = String(text).replace(/[°\s]/g, '');
+    const decimal = clean.includes('.') ? clean : clean.replace(',', '.');
+    return /^[+-]?\d+(\.\d+)?$/.test(decimal) ? Number(decimal) : NaN;
+}
+
+/**
+ * Latitude and longitude pasted together («-17.3934, -66.1568»), or null.
+ * With decimal points a comma separates them; with decimal commas, a
+ * semicolon or a space does.
+ */
+function pairOf(text) {
+    const clean = String(text).replace(/°/g, '').trim();
+    const separator = clean.includes('.') ? /[,;\s]+/ : /\s*;\s*|\s+/;
+    const parts = clean.split(separator).filter(Boolean);
+    if (parts.length !== 2) return null;
+    const [lat, lng] = parts.map(coordinateOf);
+    return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+}
+
 function formMarkup(facility) {
     const value = (key) => escapeHtml(facility ? facility[key] ?? '' : '');
     const count = facility?.boundary?.length || 0;
@@ -28,8 +54,8 @@ function formMarkup(facility) {
             <p class="panel-label">1 · Datos y ubicación</p>
             <div class="field-row">${FIELDS.map(([key, label, type]) => `
                 <label class="field"><span>${label}</span>
-                    <input type="${type}" name="${key}" value="${value(key)}"
-                           ${type === 'number' ? 'step="any"' : ''}
+                    <input type="${type === 'coordinate' ? 'text' : type}" name="${key}" value="${value(key)}"
+                           ${type === 'coordinate' ? `inputmode="decimal" placeholder="${key === 'lat' ? '-17.3934' : '-66.1568'}"` : ''}
                            ${REQUIRED.includes(key) ? 'required' : ''}></label>`).join('')}
             </div>
             <div class="form-actions">
@@ -105,7 +131,7 @@ export async function mountFacilities(host, { go }) {
         };
         show(outline);
 
-        const pinOf = () => ({ lat: numberOf(form, 'lat', NaN), lng: numberOf(form, 'lng', NaN) });
+        const pinOf = () => ({ lat: coordinateOf(form.elements.lat.value), lng: coordinateOf(form.elements.lng.value) });
         siteMap = mountSiteMap(form.querySelector('#siteMap'), {
             pin: facility ? { lat: facility.lat, lng: facility.lng } : null,
             boundary: facility?.boundary || [],
@@ -120,11 +146,16 @@ export async function mountFacilities(host, { go }) {
         const validPin = ({ lat, lng }) => Number.isFinite(lat) && Number.isFinite(lng) &&
             Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
         ['lat', 'lng'].forEach((key) => form.elements[key].addEventListener('change', () => {
+            const pair = pairOf(form.elements[key].value);
+            if (pair) {
+                form.elements.lat.value = pair.lat;
+                form.elements.lng.value = pair.lng;
+            }
             if (validPin(pinOf())) siteMap.locate(pinOf().lat, pinOf().lng);
         }));
         form.querySelector('#locate').addEventListener('click', () => {
             if (!validPin(pinOf())) {
-                notify('Escribe una latitud y una longitud válidas.', 'error');
+                notify('Escribe una latitud entre -90 y 90 y una longitud entre -180 y 180.', 'error');
                 return;
             }
             siteMap.locate(pinOf().lat, pinOf().lng);
@@ -134,6 +165,10 @@ export async function mountFacilities(host, { go }) {
         form.addEventListener('submit', async (event) => {
             event.preventDefault();
             if (!form.reportValidity()) return;
+            if (!validPin(pinOf())) {
+                notify('Escribe una latitud entre -90 y 90 y una longitud entre -180 y 180.', 'error');
+                return;
+            }
             if (!isComplete(outline, form)) {
                 notify(OUTLINE_PROBLEMS.INCOMPLETE, 'error');
                 return;
@@ -144,7 +179,7 @@ export async function mountFacilities(host, { go }) {
                 return;
             }
             const data = Object.fromEntries(FIELDS.map(([key, , type]) =>
-                [key, type === 'number' ? numberOf(form, key, null) : form.elements[key].value.trim()]));
+                [key, type === 'coordinate' ? coordinateOf(form.elements[key].value) : form.elements[key].value.trim()]));
             await saveFacility({ ...(facility || {}), ...data, boundary: outline.points });
             notify('Instalación guardada.', 'success');
             closeEditor();
