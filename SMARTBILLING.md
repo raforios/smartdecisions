@@ -88,8 +88,9 @@ venta o de la devolución abierta; aviso al comprador por correo.
   (compras con proveedor registrado, órdenes por el mínimo recibidas por
   partes, compra a crédito) y el 7 (egresos con boleta y categoría, la caja
   sin movimientos propios, la compra pagada al contado con su egreso y el
-  pago de cuotas de las cuentas por pagar). Sigue el 5b (cambios y
-  devoluciones, con las respuestas del 12-nov). Sin desplegar; al
+  pago de cuotas de las cuentas por pagar). Siguen el 7c (correcciones
+  de Rafael a los egresos, 12-nov) y el 5b (cambios y devoluciones). En pausa
+  desde el 12-nov por el WMS. Sin desplegar; al
   desplegarlo se comprueba en vivo que lo ya probado con el SIN sigue igual
   sobre las tablas nuevas.
 
@@ -147,7 +148,9 @@ El orden de trabajo vive en el plan único,
      diferencia para llevarse otro producto o varios por el mismo valor o
      más; nunca menos. Vale igual para una venta al contado que a crédito,
      y la diferencia se paga al contado o a crédito.
-  3. Una venta a crédito no tiene devoluciones; cambios sí, con la regla 2.
+  3. Una venta a crédito no tiene devoluciones ni cambios, salvo por el
+     valor exacto; si el cambio varía el valor, la diferencia se distribuye
+     entre las cuotas pendientes (Rafael, 12-nov-2026).
   4. Las reglas las fija BearSoft como dueño del SaaS. Un cliente con reglas
      distintas se evalúa por tiempo y costo de desarrollo.
   5. Cambios y devoluciones se habilitan o deshabilitan por comercio, con
@@ -159,6 +162,21 @@ El orden de trabajo vive en el plan único,
   7. **Un producto fallado** no es un cambio de los anteriores: el comercio
      está obligado a cambiarlo, no va al SIN, y la unidad fallada se da de
      baja del inventario por falla (qué se hace con ella se decide después).
+     Se registra como un ajuste de inventario con motivo «falla»: sale la
+     unidad fallada y sale la nueva que se entrega, sin documento ni
+     movimiento de caja (Rafael, 12-nov-2026).
+
+- **Egresos** (Rafael, 12-nov-2026; corrige decisiones propias del paso 7):
+  1. Todo egreso lleva su **tipo** (EGRESO - PAGO PROVEEDOR, EGRESO - CAJA
+     CHICA, EGRESO - SERVICIOS…): es lo que el código llama categoría, y el
+     pago a un proveedor también lo lleva.
+  2. La forma de pago es **efectivo por defecto**. Nada se recibe ni se paga
+     sin una caja abierta vigente: compras, ventas y egresos ocurren dentro
+     del periodo en que se atiende el negocio. Pagado por otro medio, igual
+     se emite la boleta de egreso con esa forma de pago.
+  3. Un egreso lleva su **comprobante**; si no, cualquiera podría sacar
+     dinero y anularlo luego. Una compra hecha no se anula, ni el egreso que
+     la pagó.
 
 - **Lo mínimo del modelo** (Rafael, 10-nov-2026): el comercio con sus datos
   propios y parametrizables; facturas con sus datos parametrizables;
