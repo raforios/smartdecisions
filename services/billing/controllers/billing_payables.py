@@ -3,14 +3,14 @@
     services.
 
     Same contract as `controllers/billing.py`: every controller carries
-    `@handle_service_errors`; reading changes nothing, so none is audited.
+    `@handle_service_errors`, and paying an instalment carries `@audit_event`.
 '''
 from sqlalchemy.orm import Session
 from fastapi import Request
 
-from core.utils import handle_service_errors
+from core.utils import audit_event, handle_service_errors
 from schemas.billing_cash import AccountStatus
-from schemas.billing_payables import PayableOut, PayablesResponse
+from schemas.billing_payables import PayableOut, PayablePaymentIn, PayablesResponse
 from services import billing_payables
 
 SERVICE = 'BILLING'
@@ -43,3 +43,19 @@ async def get_payable_controller(
         One account payable.
     '''
     return billing_payables.get_payable(db, owner, payable_id)
+
+
+@handle_service_errors(SERVICE)
+@audit_event(SERVICE, 'Payable', 'PAY', id_field = 'payable_id')
+async def pay_installment_controller(
+    db: Session,
+    owner: str,
+    target: tuple[str, PayablePaymentIn],
+    request: Request, # pylint: disable=unused-argument
+    current_user: str
+) -> PayableOut:
+    '''
+        Pays an instalment of an account payable with an expense.
+    '''
+    payable_id, payment = target
+    return billing_payables.pay_installment(db, owner, payable_id, payment, current_user)

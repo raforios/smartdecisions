@@ -78,9 +78,12 @@ The API **endpoints**, grouped by feature. All of them require `Authorization: B
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `POST` | `/v1/billing/purchases` | Records a supplier **delivery note**. |
+| `POST` | `/v1/billing/purchases` | Records a supplier **delivery note**: paid on the spot with an expense (in cash, out of the receiver's open till) or on credit with its instalments. |
 | `GET` | `/v1/billing/purchases` | The **delivery notes** of a period. |
 | `GET` | `/v1/billing/purchases/{purchase_id}` | One **delivery note**. |
+| `GET` | `/v1/billing/payables` | The **accounts payable**; by supplier, what is owed to it (managers). |
+| `GET` | `/v1/billing/payables/{payable_id}` | One **account payable**, with each instalment's payments (managers). |
+| `POST` | `/v1/billing/payables/{payable_id}/payments` | Pays an **instalment** with an expense (managers). |
 
 ### Sales
 

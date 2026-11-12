@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from core.utils import get_current_time_gmt
-from schemas.billing import PurchaseLineIn, PurchaseNoteIn, SaleLineIn
+from schemas.billing import PaymentMethod, PurchaseLineIn, PurchaseNoteIn, SaleLineIn
 from services import billing_bridge, billing_finance, billing_purchases, billing_sales
 from tests.test_billing import ( # pylint: disable=unused-import
     CASHIER,
@@ -66,7 +66,8 @@ def test_an_invoiced_purchase_values_the_shelf_without_its_vat(db):
     cost of sales comes out short by that VAT (seen live on 8-nov).'''
     _register(db)
     billing_purchases.receive_purchase(db, OWNER, PurchaseNoteIn(
-        supplier_id = _laboratory(db), invoice_number = 'F-1', lines = [PurchaseLineIn(
+        supplier_id = _laboratory(db), payment_method = PaymentMethod.BANK_TRANSFER,
+        invoice_number = 'F-1', lines = [PurchaseLineIn(
             sku = 'PARA500', quantity = 10, unit_cost = 3.0, sale_price = 6.0,
             expiry_date = LATER)]), CASHIER)
     _sell(db, [SaleLineIn(sku = 'PARA500', quantity = 2)])

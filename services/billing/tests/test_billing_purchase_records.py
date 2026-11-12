@@ -9,7 +9,7 @@ import pytest
 
 from core.exceptions import RegisterNotFoundError
 from core.utils import get_current_time_gmt
-from schemas.billing import PurchaseLineIn, PurchaseNoteIn
+from schemas.billing import PaymentMethod, PurchaseLineIn, PurchaseNoteIn
 from schemas.billing_catalog import CatalogError
 from services import billing_purchases
 from services import billing_purchase_records as records
@@ -33,7 +33,8 @@ def test_only_a_registered_supplier_is_bought_from(db):
     _register(db)
     with pytest.raises(RegisterNotFoundError) as missing:
         billing_purchases.receive_purchase(db, OWNER, PurchaseNoteIn(
-            supplier_id = 999, lines = LINES), CASHIER)
+            supplier_id = 999, payment_method = PaymentMethod.BANK_TRANSFER,
+            lines = LINES), CASHIER)
     assert missing.value.detail == CatalogError.SUPPLIER_NOT_FOUND.value
     assert not records.shop_purchases(db, OWNER)
 

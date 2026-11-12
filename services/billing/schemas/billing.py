@@ -376,6 +376,10 @@ class PurchaseNoteIn(BaseModel):
         Units coming in from a laboratory, importer or distributor.
     '''
     supplier_id: int = Field(..., description = 'A supplier already registered, with its NIT.')
+    payment_method: PaymentMethod = Field(
+        ..., description = ('CREDIT with its instalments opens an account payable; any other '
+                            'pays it on the spot with an expense, in cash from the open till.')
+    )
     purchase_order_id: str | None = Field(
         None, max_length = 20, description = 'The confirmed order it is received against, if any.'
     )
@@ -404,6 +408,10 @@ class PurchaseNoteOut(BaseModel):
     number: str
     purchase_order_id: str | None = None
     payable_id: str | None = Field(None, description = 'The account payable, when on credit.')
+    payment_method: PaymentMethod | None = Field(
+        None, description = 'Empty on a purchase recorded before it was paid on receipt.'
+    )
+    expense_id: str | None = Field(None, description = 'The expense that paid it on the spot.')
     supplier_id: int
     supplier_name: str
     supplier_document: str

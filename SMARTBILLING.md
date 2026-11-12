@@ -86,9 +86,10 @@ venta o de la devolución abierta; aviso al comprador por correo.
   paquetes, venta a crédito con cuotas y cobros— y el 5 (la venta se guarda
   antes de facturar; una factura rechazada se emite de nuevo) y el 6
   (compras con proveedor registrado, órdenes por el mínimo recibidas por
-  partes, compra a crédito) y el 7a (egresos con boleta y categoría; la caja
-  ya no guarda movimientos). Siguen el 7b (compra al contado y pago de
-  cuotas) y el 5b (cambios y devoluciones, con las respuestas del 12-nov). Sin desplegar; al
+  partes, compra a crédito) y el 7 (egresos con boleta y categoría, la caja
+  sin movimientos propios, la compra pagada al contado con su egreso y el
+  pago de cuotas de las cuentas por pagar). Sigue el 5b (cambios y
+  devoluciones, con las respuestas del 12-nov). Sin desplegar; al
   desplegarlo se comprueba en vivo que lo ya probado con el SIN sigue igual
   sobre las tablas nuevas.
 

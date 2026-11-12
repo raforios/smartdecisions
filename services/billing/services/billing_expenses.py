@@ -29,6 +29,7 @@ from models.billing_cash import Expense, ExpenseCategory, PayableInstallment
 from models.billing_inventory import Purchase
 from schemas.billing import BillingError, PaymentMethod
 from schemas.billing_cash import (
+    AccountStatus,
     CashSessionStatus,
     ExpenseCategoriesResponse,
     ExpenseCategoryIn,
@@ -260,7 +261,9 @@ def cancel_expense(
     '''
         Cancels an expense: it stays on record with who and when, and stops
         counting. Whoever paid it or a manager; one paid in cash, only while
-        its till is open.
+        its till is open. The payment of an instalment leaves its account
+        open again; a purchase paid on the spot keeps its expense, or it
+        would stand unpaid and owing nothing.
 
         Args:
             db (Session): The database session.
@@ -273,12 +276,14 @@ def cancel_expense(
 
         Raises:
             RegisterNotFoundError: No such expense in this shop.
-            InvalidInputError: Already cancelled, somebody else's for a
-                seller, or its till closed.
+            InvalidInputError: Already cancelled, a purchase's, somebody
+                else's for a seller, or its till closed.
     '''
     row = _expense(db, owner, expense_id)
     if row.status is MovementStatus.CANCELLED:
         raise InvalidInputError(detail = ExpenseError.EXPENSE_ALREADY_CANCELLED.value)
+    if row.purchase_id:
+        raise InvalidInputError(detail = ExpenseError.EXPENSE_PAYS_PURCHASE.value)
     if not viewer.is_manager and row.created_by != viewer.email:
         raise InvalidInputError(detail = ExpenseError.EXPENSE_NOT_YOURS.value)
     if row.cash_session_id and find_session(
@@ -287,6 +292,9 @@ def cancel_expense(
         raise InvalidInputError(detail = BillingError.CASH_SESSION_CLOSED.value)
     row.status = MovementStatus.CANCELLED
     row.cancelled_by, row.cancelled_at = viewer.email, get_current_time_gmt()
+    if row.payable_installment:
+        # Something is owed again, whatever was paid before.
+        row.payable_installment.payable.status = AccountStatus.OPEN
     db.flush()
 
     message = f'Expense {row.series}-{row.number:06d} of {owner} cancelled by {viewer.email}.'

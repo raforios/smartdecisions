@@ -15,7 +15,13 @@ import pytest
 from core import utils
 from core.exceptions import InvalidInputError
 from controllers import billing_purchase_orders as controllers
-from schemas.billing import ProductPatch, PurchaseLineIn, PurchaseNoteIn, SaleLineIn
+from schemas.billing import (
+    PaymentMethod,
+    ProductPatch,
+    PurchaseLineIn,
+    PurchaseNoteIn,
+    SaleLineIn
+)
 from schemas.billing_catalog import SupplierIn
 from schemas.billing_inventory import PurchaseOrderOrigin, PurchaseOrderStatus
 from schemas.billing_purchase_orders import (
@@ -66,6 +72,7 @@ def _receive_against(
     '''Receives `quantity` units against an order.'''
     return billing_purchases.receive_purchase(db, OWNER, PurchaseNoteIn(
         supplier_id = supplier_id or _laboratory(db), purchase_order_id = order_id,
+        payment_method = PaymentMethod.BANK_TRANSFER,
         lines = [PurchaseLineIn(sku = 'PARA500', quantity = quantity, unit_cost = 3.0,
                                 sale_price = 6.0)]), CASHIER)
 

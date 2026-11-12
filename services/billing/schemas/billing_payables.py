@@ -10,7 +10,8 @@ from enum import Enum
 
 from pydantic import BaseModel, Field
 
-from schemas.billing_cash import AccountStatus
+from schemas.billing import PaymentMethod
+from schemas.billing_cash import AccountStatus, ExpenseOut
 
 
 class PayableError(str, Enum):
@@ -18,6 +19,23 @@ class PayableError(str, Enum):
         Why an account payable could not be served.
     '''
     PAYABLE_NOT_FOUND = 'PAYABLE_NOT_FOUND'
+    PAYABLE_NOT_OPEN = 'PAYABLE_NOT_OPEN'
+    INSTALLMENT_NOT_FOUND = 'INSTALLMENT_NOT_FOUND'
+    PAYMENT_EXCEEDS_BALANCE = 'PAYMENT_EXCEEDS_BALANCE'
+
+
+class PayablePaymentIn(BaseModel):
+    '''
+        A payment of one instalment: an expense of the shop.
+    '''
+    installment_number: int = Field(..., ge = 1)
+    amount: float = Field(..., gt = 0)
+    payment_method: PaymentMethod = Field(
+        ..., description = "CASH leaves the payer's open till; never CREDIT."
+    )
+    document_number: str | None = Field(
+        None, max_length = 60, description = "The supplier's receipt."
+    )
 
 
 class PayableInstallmentOut(BaseModel):
@@ -30,6 +48,9 @@ class PayableInstallmentOut(BaseModel):
     paid: float
     balance: float
     overdue: bool = Field(..., description = 'Due before today and not fully paid.')
+    payments: list[ExpenseOut] = Field(
+        default_factory = list, description = 'The expenses that paid it, cancelled included.'
+    )
 
 
 class PayableOut(BaseModel):

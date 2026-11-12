@@ -134,7 +134,8 @@ def _receive(
             PurchaseNoteOut: The recorded note.
     '''
     return billing_purchases.receive_purchase(
-        db, OWNER, PurchaseNoteIn(supplier_id = _laboratory(db), lines = lines), CASHIER
+        db, OWNER, PurchaseNoteIn(supplier_id = _laboratory(db), lines = lines,
+                                 payment_method = PaymentMethod.BANK_TRANSFER), CASHIER
     )
 
 

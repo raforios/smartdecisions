@@ -15,6 +15,8 @@ from core.utils import get_current_time_gmt, load_parameters
 from models.billing import Shop
 from models.billing_columns import stored_time
 from models.billing_inventory import InventoryMovement, Lot, Purchase
+from schemas.billing import PaymentMethod
+from schemas.billing_cash import MovementStatus
 from schemas.billing_inventory import MovementType
 
 # The decimals of every amount the shop records.
@@ -100,6 +102,7 @@ def purchase_record(
         'purchase_order_id': (str(purchase.purchase_order_id)
                               if purchase.purchase_order_id else None),
         'payable_id': str(purchase.payable.id) if purchase.payable else None,
+        **_payment(purchase),
         'supplier_id': supplier.id, 'supplier_name': supplier.name,
         'supplier_document': supplier.document,
         'invoice_number': purchase.supplier_invoice_number,
@@ -109,6 +112,25 @@ def purchase_record(
         'total_cost': round(sum(line['total_cost'] for line in lines), MONEY_DECIMALS),
         'created_by': purchase.created_by, 'created_at': stored_time(purchase.created_at)
     }
+
+
+def _payment(purchase: Purchase) -> dict[str, Any]:
+    '''
+        How a purchase was paid: on credit with its account, or on the spot
+        with the expense that points to it.
+
+        Args:
+            purchase (Purchase): The purchase.
+
+        Returns:
+            dict[str, Any]: `payment_method` and `expense_id`, empty on a
+                purchase recorded before it was paid on receipt.
+    '''
+    if purchase.payable:
+        return {'payment_method': PaymentMethod.CREDIT.value, 'expense_id': None}
+    paid = next((row for row in purchase.expenses if row.status is MovementStatus.ACTIVE), None)
+    return {'payment_method': paid.payment_method.value if paid else None,
+            'expense_id': str(paid.id) if paid else None}
 
 
 def _line(

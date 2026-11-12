@@ -404,7 +404,8 @@ def test_the_catalogue_endpoints_return_their_models(
 
     received = _call(billing_controllers.receive_purchase_controller,
                      db = db, note = PurchaseNoteIn(
-                         supplier_id = _laboratory(db), lines = [PurchaseLineIn(
+                         supplier_id = _laboratory(db),
+                         payment_method = PaymentMethod.BANK_TRANSFER, lines = [PurchaseLineIn(
                              sku = 'PARA500', quantity = 10, unit_cost = 3.0,
                              sale_price = 6.0, expiry_date = LATER)]))
     assert isinstance(received, PurchaseNoteOut)

@@ -111,7 +111,7 @@ class Expense(Base):  # pylint: disable=too-few-public-methods
     cancelled_by = user()
 
     category = relationship('ExpenseCategory')
-    purchase = relationship('Purchase')
+    purchase = relationship('Purchase', back_populates = 'expenses')
     payable_installment = relationship('PayableInstallment', back_populates = 'expenses')
 
 
