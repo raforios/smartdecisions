@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import RegisterNotFoundError
 from core.logger_config import custom_logger as logger
+from models.billing_cash import Payable, PayableInstallment
 from models.billing_inventory import Purchase
 from models.billing_records import LotItem
 from schemas.billing import (
@@ -26,6 +27,7 @@ from schemas.billing import (
 )
 from services.billing_catalog import supplier_of
 from services.billing_purchase_orders import order_lines_for
+from services.billing_receivables import check_plan
 from services.billing_purchase_records import find_purchase, purchase_record, shop_purchases
 from services.billing_shop import shop_of, take_purchase_number, working_point
 from services.billing_stock import create_lot
@@ -53,12 +55,16 @@ def receive_purchase(
             RegisterNotFoundError: The supplier is not registered, a SKU is
                 not in the catalogue, or no such order.
             InvalidInputError: Against an order not confirmed, of another
-                supplier, that does not ask for a product or less than arrives.
+                supplier, that does not ask for a product or less than arrives;
+                or on credit with a plan that does not hold.
     '''
     shop = shop_of(db, owner)
     supplier = supplier_of(db, shop, note.supplier_id)
     order_lines = (order_lines_for(db, owner, (note.purchase_order_id, supplier.id), note.lines)
                    if note.purchase_order_id else [None] * len(note.lines))
+    if note.installments:
+        # Before anything is received: a plan that does not hold receives nothing.
+        check_plan(note.installments, sum(line.quantity * line.unit_cost for line in note.lines))
     branch, _point = working_point(shop)
     purchase = Purchase(
         shop_id = shop.id, branch_id = branch.id, supplier_id = supplier.id,
@@ -78,6 +84,12 @@ def receive_purchase(
         ), created_by)
     db.refresh(purchase)
     stored = purchase_record(db, purchase)
+    if note.installments:
+        purchase.payable = Payable(installments = [
+            PayableInstallment(number = number, due_date = part.due_date, amount = part.amount)
+            for number, part in enumerate(note.installments, start = 1)])
+        db.flush()
+        stored['payable_id'] = str(purchase.payable.id)
 
     message = (f'Purchase {stored["number"]} received by {created_by} for {owner}: '
                f'{len(stored["lines"])} batch(es), cost {stored["total_cost"]}.')

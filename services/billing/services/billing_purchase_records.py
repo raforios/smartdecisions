@@ -99,6 +99,7 @@ def purchase_record(
         'purchase_id': str(purchase.id), 'number': f'{purchase.series}-{purchase.number:06d}',
         'purchase_order_id': (str(purchase.purchase_order_id)
                               if purchase.purchase_order_id else None),
+        'payable_id': str(purchase.payable.id) if purchase.payable else None,
         'supplier_id': supplier.id, 'supplier_name': supplier.name,
         'supplier_document': supplier.document,
         'invoice_number': purchase.supplier_invoice_number,

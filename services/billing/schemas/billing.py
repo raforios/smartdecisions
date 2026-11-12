@@ -351,6 +351,14 @@ class LotPricePatch(BaseModel):
 
 # --- purchase notes ----------------------------------------------------------
 
+class InstallmentIn(BaseModel):
+    '''
+        One instalment of a sale or a purchase on credit: when it falls due and how much.
+    '''
+    due_date: date
+    amount: float = Field(..., gt = 0)
+
+
 class PurchaseLineIn(BaseModel):
     '''
         One line of a nota de compra: a batch of one SKU.
@@ -375,6 +383,9 @@ class PurchaseNoteIn(BaseModel):
     invoice_date: date | None = None
     notes: str | None = Field(None, max_length = 500)
     lines: list[PurchaseLineIn] = Field(..., min_length = 1)
+    # Given, the purchase is on credit: an account payable whose instalments
+    # add up to its total.
+    installments: list[InstallmentIn] | None = Field(None, min_length = 1)
 
 
 class PurchaseLineOut(PurchaseLineIn):
@@ -392,6 +403,7 @@ class PurchaseNoteOut(BaseModel):
     purchase_id: str
     number: str
     purchase_order_id: str | None = None
+    payable_id: str | None = Field(None, description = 'The account payable, when on credit.')
     supplier_id: int
     supplier_name: str
     supplier_document: str
@@ -475,14 +487,6 @@ class SaleLineOut(BaseModel):
     subtotal: float = Field(..., description = 'Before the line discount.')
     total: float
     cost: float
-
-
-class InstallmentIn(BaseModel):
-    '''
-        One instalment of a sale on credit: when it falls due and how much.
-    '''
-    due_date: date
-    amount: float = Field(..., gt = 0)
 
 
 class SaleNoteIn(BaseModel):

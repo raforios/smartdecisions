@@ -22,7 +22,7 @@ from models.billing import Shop
 from models.billing_cash import CashSession, Collection, Installment, Receivable
 from models.billing_columns import stored_time
 from models.billing_sales import Customer, Sale
-from schemas.billing import Payment, PaymentMethod, SaleNoteIn
+from schemas.billing import InstallmentIn, Payment, PaymentMethod, SaleNoteIn
 from schemas.billing_cash import AccountStatus, CashSessionStatus, MovementStatus
 from schemas.billing_receivables import (
     CollectionIn,
@@ -71,14 +71,33 @@ def check_credit_plan(
         raise InvalidInputError(detail = ReceivableError.CREDIT_NEEDS_CUSTOMER.value)
     if not plan:
         raise InvalidInputError(detail = ReceivableError.CREDIT_NEEDS_INSTALLMENTS.value)
+    check_plan(plan, credit)
+
+
+def check_plan(
+    plan: list[InstallmentIn],
+    amount: float
+) -> None:
+    '''
+        Refuses a payment plan out of order, due in the past or not adding up
+        to what it pays: the same rule for a sale and a purchase on credit.
+
+        Args:
+            plan (list[InstallmentIn]): The instalments, in order.
+            amount (float): What they must add up to.
+
+        Raises:
+            InvalidInputError: INSTALLMENTS_OUT_OF_ORDER,
+                INSTALLMENT_DUE_IN_THE_PAST or INSTALLMENTS_DO_NOT_ADD_UP.
+    '''
     dates = [part.due_date for part in plan]
     if dates != sorted(set(dates)):
         raise InvalidInputError(detail = ReceivableError.INSTALLMENTS_OUT_OF_ORDER.value)
     if dates[0] < get_current_time_gmt().date():
         raise InvalidInputError(detail = ReceivableError.INSTALLMENT_DUE_IN_THE_PAST.value)
     planned = round(sum(part.amount for part in plan), MONEY_DECIMALS)
-    if planned != round(credit, MONEY_DECIMALS):
-        error_msg = f'Instalments add up to {planned} for {credit} on credit.'
+    if planned != round(amount, MONEY_DECIMALS):
+        error_msg = f'Instalments add up to {planned} for {amount} on credit.'
         logger.warning(error_msg)
         raise InvalidInputError(detail = ReceivableError.INSTALLMENTS_DO_NOT_ADD_UP.value)
 

@@ -84,8 +84,10 @@ venta o de la devolución abierta; aviso al comprador por correo.
   configuración, catálogo y proveedores, stock y kárdex, cajas y clientes,
   SIAT, ventas con factura, notas de crédito, contingencias manuales y
   paquetes, venta a crédito con cuotas y cobros— y el 5 (la venta se guarda
-  antes de facturar; una factura rechazada se emite de nuevo). Sigue el 6
-  (compras). Sin desplegar; al
+  antes de facturar; una factura rechazada se emite de nuevo) y el 6
+  (compras con proveedor registrado, órdenes por el mínimo recibidas por
+  partes, compra a crédito). Sigue el 7 (egresos y cierre de caja) y el 5b
+  (cambios y devoluciones) cuando estén las respuestas. Sin desplegar; al
   desplegarlo se comprueba en vivo que lo ya probado con el SIN sigue igual
   sobre las tablas nuevas.
 
