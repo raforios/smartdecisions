@@ -61,14 +61,16 @@ const SAMPLE_OUTLINE_M = [{ x: -65, y: -45 }, { x: 60, y: -45 }, { x: 65, y: 10 
 
 function seed() {
     const facilityId = newId();
+    // Outlines in metres around the pin; the third one is not a rectangle.
     const warehouses = [
-        { number: 1, code: 'A1', name: 'Producto terminado', width_m: 56, length_m: 42, height_m: 9,
-          pos_x_m: 8, pos_y_m: 8 },
-        { number: 2, code: 'A2', name: 'Materia prima', width_m: 36, length_m: 30, height_m: 8,
-          pos_x_m: 72, pos_y_m: 8 },
-        { number: 3, code: 'A3', name: 'Despacho', width_m: 30, length_m: 18, height_m: 6,
-          pos_x_m: 72, pos_y_m: 48 }
-    ].map((item) => ({ id: newId(), facility_id: facilityId, ...item }));
+        { number: 1, code: 'A1', name: 'Producto terminado', height_m: 9,
+          outline: [{ x: -57, y: -37 }, { x: -1, y: -37 }, { x: -1, y: 5 }, { x: -57, y: 5 }] },
+        { number: 2, code: 'A2', name: 'Materia prima', height_m: 8,
+          outline: [{ x: 7, y: -37 }, { x: 43, y: -37 }, { x: 43, y: -7 }, { x: 7, y: -7 }] },
+        { number: 3, code: 'A3', name: 'Despacho', height_m: 6,
+          outline: [{ x: 7, y: 3 }, { x: 37, y: 3 }, { x: 37, y: 13 }, { x: 27, y: 21 }, { x: 7, y: 21 }] }
+    ].map(({ outline, ...item }) => ({ id: newId(), facility_id: facilityId, ...item,
+                                       boundary: fromPlane(SAMPLE_PIN, outline) }));
     const layouts = {};
     warehouses.forEach((warehouse) => {
         layouts[warehouse.id] = warehouse.number === 1 ? sampleWarehouseLayout(warehouse.id)
@@ -141,27 +143,47 @@ export async function saveFacility(facility) {
     return clone(withMeasures(stored));
 }
 
+/**
+ * A warehouse as the API returns it: its outline and what is measured from
+ * it. Its layout is drawn, for now, on the rectangle that holds the outline.
+ */
+function warehouseWithMeasures(warehouse) {
+    const measures = measure(warehouse.boundary);
+    if (!measures.valid) return { ...warehouse, area_m2: null, perimeter_m: null, sides_m: [] };
+    return { ...warehouse, area_m2: measures.area_m2, perimeter_m: measures.perimeter_m,
+             sides_m: measures.sides_m, width_m: measures.width_m, length_m: measures.length_m };
+}
+
+const WAREHOUSE_MEASURED = ['area_m2', 'perimeter_m', 'sides_m', 'width_m', 'length_m'];
+
+/** What is kept of a warehouse: never what is measured from its outline. */
+function storedWarehouse(warehouse) {
+    const stored = { ...warehouse };
+    if (stored.boundary) WAREHOUSE_MEASURED.forEach((key) => delete stored[key]);
+    return stored;
+}
+
 export async function listWarehouses(facilityId) {
-    return clone(read().warehouses.filter((one) => one.facility_id === facilityId));
+    return clone(read().warehouses.filter((one) => one.facility_id === facilityId).map(warehouseWithMeasures));
 }
 
 export async function warehouseLayout(warehouseId) {
     const state = read();
     const warehouse = state.warehouses.find((one) => one.id === warehouseId);
     if (!warehouse) return null;
-    return clone({ warehouse, ...(state.layouts[warehouseId] || { aisles: [], elements: [] }) });
+    return clone({ warehouse: warehouseWithMeasures(warehouse), ...(state.layouts[warehouseId] || { aisles: [], elements: [] }) });
 }
 
 /** What a plan holds, as one list of items: the warehouses, or aisles and elements. */
 function planItems(state, scope, scopeId) {
-    if (scope === 'FACILITY') return state.warehouses.filter((one) => one.facility_id === scopeId);
+    if (scope === 'FACILITY') return state.warehouses.filter((one) => one.facility_id === scopeId).map(storedWarehouse);
     const layout = state.layouts[scopeId] || { aisles: [], elements: [] };
     return [...layout.aisles.map((one) => ({ ...one, entity: 'AISLE' })),
             ...layout.elements.map((one) => ({ ...one, entity: 'ELEMENT' }))];
 }
 
 const POSITION = ['pos_x_m', 'pos_y_m'];
-const SIZE = ['width_m', 'length_m', 'height_m', 'levels'];
+const SIZE = ['width_m', 'length_m', 'height_m', 'levels', 'boundary'];
 
 /** One change per item, named by what moved most: its code, its place, its size. */
 function diff(before, after, codeOf) {
@@ -177,8 +199,10 @@ function diff(before, after, codeOf) {
             return;
         }
         const [oldCode, newCode] = [codeOf(previous), codeOf(item)];
-        const moved = POSITION.some((key) => previous[key] !== item[key]);
-        const resized = SIZE.some((key) => previous[key] !== item[key]);
+        // By value: an outline is a list of points.
+        const differs = (key) => JSON.stringify(previous[key]) !== JSON.stringify(item[key]);
+        const moved = POSITION.some(differs);
+        const resized = SIZE.some(differs);
         const touched = JSON.stringify(previous) !== JSON.stringify(item);
         const action = oldCode !== newCode ? 'RECODE' : moved ? 'MOVE' : resized ? 'RESIZE' : touched ? 'UPDATE' : null;
         if (action) {
@@ -207,12 +231,13 @@ function diff(before, after, codeOf) {
 export async function savePlan(save) {
     const state = read();
     const before = planItems(state, save.scope, save.scopeId);
-    const changes = diff(before, save.items, save.codeOf);
+    const items = save.scope === 'FACILITY' ? save.items.map(storedWarehouse) : save.items;
+    const changes = diff(before, items, save.codeOf);
     if (!changes.length) return null;
     if (save.scope === 'FACILITY') {
         state.warehouses = [...state.warehouses.filter((one) => one.facility_id !== save.scopeId),
-                            ...save.items.map(({ entity, ...item }) => item)];
-        save.items.forEach((item) => {
+                            ...items.map(({ entity, ...item }) => item)];
+        items.forEach((item) => {
             if (!state.layouts[item.id]) state.layouts[item.id] = { aisles: [], elements: [] };
         });
     } else {
@@ -225,7 +250,7 @@ export async function savePlan(save) {
     const previous = state.versions.filter((one) => one.scope === save.scope && one.scope_id === save.scopeId);
     const version = {
         id: newId(), scope: save.scope, scope_id: save.scopeId, version: previous.length + 1,
-        snapshot: clone(save.items), note: save.note || '', created_by: save.user,
+        snapshot: clone(items), note: save.note || '', created_by: save.user,
         created_at: new Date().toISOString(), changes
     };
     state.versions.push(version);

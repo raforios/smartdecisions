@@ -3,6 +3,7 @@
  * warehouse's), what changed in it one by one, and the plan as it was.
  */
 import { PlanEditor } from '../plan.js';
+import { mountSiteMap } from '../siteMap.js';
 import { aisleLabel } from './WarehousePage.js';
 import { elementTypes, listFacilities, listWarehouses, versions } from '../store.js';
 import { escapeHtml, icon, metres, selection, stamp } from '../ui.js';
@@ -48,9 +49,12 @@ export async function mountHistory(host) {
     const detail = host.querySelector('#versionDetail');
     let list = [];
     let plan = plans[0];
+    let siteMap = null;
 
     async function load() {
         list = await versions(plan.scope, plan.id);
+        siteMap?.destroy();
+        siteMap = null;
         detail.innerHTML = '';
         rows.innerHTML = list.map((one) => `
             <tr data-id="${escapeHtml(one.id)}">
@@ -66,6 +70,8 @@ export async function mountHistory(host) {
     }
 
     function show(version) {
+        siteMap?.destroy();
+        siteMap = null;
         detail.innerHTML = `
             <div class="plan-layout">
                 <section class="card plan-card">
@@ -83,6 +89,19 @@ export async function mountHistory(host) {
                     </ul>
                 </aside>
             </div>`;
+        if (plan.scope === 'FACILITY') {
+            // The facility's plan is its ground with the warehouses as they were, on the map.
+            const mapHost = detail.querySelector('#historyPlan');
+            mapHost.classList.add('site-map');
+            siteMap = mountSiteMap(mapHost, { readOnly: true, shapes: [
+                ...(facility.boundary ? [{ id: facility.id, kind: 'site', points: facility.boundary }] : []),
+                ...version.snapshot.filter((one) => one.boundary).map((one) => ({
+                    id: one.id, kind: 'warehouse', points: one.boundary, label: one.code }))
+            ] });
+            siteMap.refresh();
+            detail.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            return;
+        }
         const typeColor = (code) => (types.find((one) => one.code === code) || {}).color || '#6b7590';
         const viewer = new PlanEditor({
             host: detail.querySelector('#historyPlan'), width: plan.width, length: plan.length, readOnly: true,

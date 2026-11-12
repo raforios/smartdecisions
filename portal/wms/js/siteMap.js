@@ -1,12 +1,13 @@
 /**
- * The map of a facility: where it is (its pin) and its ground (the outline,
- * marked vertex by vertex). Leaflet, loaded by `index.html`, draws it over
- * satellite imagery (Esri) with the street map (OpenStreetMap) as the other
- * base layer.
+ * The map of a facility: where it is (its pin), its ground and its
+ * warehouses. Leaflet, loaded by `index.html`, draws it over satellite
+ * imagery (Esri) with the street map (OpenStreetMap) as the other base layer.
  *
- * The outline is marked with a number of vertices given beforehand: each
- * click on the map adds the next one and the last one closes it. Once closed,
- * any vertex can be dragged to fit the ground better.
+ * One outline at a time is edited: it is marked with a number of vertices
+ * given beforehand, each click on the map adds the next one and the last one
+ * closes it. Once closed, any vertex can be dragged to fit better. A click
+ * near a vertex of the shapes already drawn (the ground, the other
+ * warehouses) takes that exact point, so two buildings can share a wall.
  */
 import { metres } from './ui.js';
 import { sides } from './geo.js';
@@ -15,6 +16,8 @@ import { sides } from './geo.js';
 const COUNTRY_VIEW = { centre: [-16.5, -64.7], zoom: 5 };
 const SITE_ZOOM = 18;
 const MAX_ZOOM = 21;
+// How close to a drawn vertex a click takes it, in screen pixels.
+const SNAP_PX = 12;
 
 const BASE_LAYERS = {
     'Satélite': ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
@@ -24,64 +27,94 @@ const BASE_LAYERS = {
 };
 
 const OUTLINE_STYLE = { color: '#12796f', weight: 3, fillColor: '#12796f', fillOpacity: 0.18 };
+const SHAPE_STYLES = {
+    site: { color: '#f2c94c', weight: 2, dashArray: '8 6', fill: false, interactive: false },
+    warehouse: { color: '#5aa2f0', weight: 2, fillColor: '#2f6fb5', fillOpacity: 0.35 },
+    selected: { color: '#12796f', weight: 3, fillColor: '#12796f', fillOpacity: 0.35 }
+};
 
 const vertexIcon = (number) => window.L.divIcon({
     className: 'site-vertex', html: `<span>${number}</span>`, iconSize: [26, 26], iconAnchor: [13, 13]
 });
+
+const toLatLngs = (points) => points.map((point) => [point.lat, point.lng]);
 
 /**
  * Mounts the map in `host`.
  *
  * @param {HTMLElement} host - An empty element with a height.
  * @param {object} options
- * @param {{lat: number, lng: number}|null} options.pin - The facility's coordinates.
- * @param {{lat: number, lng: number}[]} options.boundary - A closed outline, or none.
- * @param {Function} options.onPin - Called with the pin's new {lat, lng} after it is dragged.
- * @param {Function} options.onOutline - Called with {points, expected, closed} on every change.
+ * @param {{lat: number, lng: number}|null} [options.pin] - The facility's coordinates.
+ * @param {{lat: number, lng: number}[]} [options.boundary] - A closed outline to edit, or none.
+ * @param {object[]} [options.shapes] - Fixed shapes: {id, points, label, kind: site|warehouse|selected}.
+ * @param {boolean} [options.readOnly] - Only shows; nothing is marked.
+ * @param {Function} [options.onPin] - Called with the pin's new {lat, lng} after it is dragged.
+ * @param {Function} [options.onOutline] - Called with {points, expected, closed} on every change.
+ * @param {Function} [options.onShape] - Called with a shape's id when it is clicked.
  */
-export function mountSiteMap(host, { pin, boundary, onPin, onOutline }) {
+export function mountSiteMap(host, options) {
+    const { pin, boundary, readOnly, onPin, onOutline = () => {}, onShape = () => {} } = options;
     const L = window.L;
     const map = L.map(host, { maxZoom: MAX_ZOOM });
-    const layers = Object.fromEntries(Object.entries(BASE_LAYERS).map(([name, [url, options]]) =>
-        [name, L.tileLayer(url, { ...options, maxZoom: MAX_ZOOM })]));
+    const layers = Object.fromEntries(Object.entries(BASE_LAYERS).map(([name, [url, settings]]) =>
+        [name, L.tileLayer(url, { ...settings, maxZoom: MAX_ZOOM })]));
     layers['Satélite'].addTo(map);
     L.control.layers(layers, null, { position: 'topright' }).addTo(map);
     L.control.scale({ imperial: false }).addTo(map);
 
     let pinMarker = null;
+    let shapes = options.shapes || [];
     let points = (boundary || []).map((point) => ({ ...point }));
     let expected = points.length;
     let closed = points.length >= 3;
+    const fixed = L.layerGroup().addTo(map);
     const drawn = L.layerGroup().addTo(map);
 
     const report = () => onOutline({ points: points.map((point) => ({ ...point })), expected, closed });
+    const drawing = () => !readOnly && expected > 0 && !closed;
 
     function placePin(lat, lng) {
-        if (pinMarker) pinMarker.setLatLng([lat, lng]);
-        else {
-            pinMarker = L.marker([lat, lng], { draggable: true, title: 'Ubicación de la instalación' }).addTo(map);
-            pinMarker.on('dragend', () => {
-                const { lat: newLat, lng: newLng } = pinMarker.getLatLng();
-                onPin({ lat: newLat, lng: newLng });
-            });
+        if (pinMarker) {
+            pinMarker.setLatLng([lat, lng]);
+            return;
         }
+        pinMarker = L.marker([lat, lng], { draggable: Boolean(onPin), title: 'Ubicación de la instalación' }).addTo(map);
+        pinMarker.on('dragend', () => {
+            const { lat: newLat, lng: newLng } = pinMarker.getLatLng();
+            onPin({ lat: newLat, lng: newLng });
+        });
+    }
+
+    function sideLabels(outline, group) {
+        sides(outline).forEach((length, index) => {
+            const next = outline[(index + 1) % outline.length];
+            const middle = [(outline[index].lat + next.lat) / 2, (outline[index].lng + next.lng) / 2];
+            L.tooltip({ permanent: true, direction: 'center', className: 'site-side' })
+                .setLatLng(middle).setContent(metres(Math.round(length * 10) / 10)).addTo(group);
+        });
+    }
+
+    function redrawShapes() {
+        fixed.clearLayers();
+        shapes.forEach((shape) => {
+            const polygon = L.polygon(toLatLngs(shape.points), SHAPE_STYLES[shape.kind]).addTo(fixed);
+            if (shape.label) {
+                polygon.bindTooltip(shape.label, { permanent: true, direction: 'center', className: 'site-label' });
+            }
+            if (shape.kind !== 'site') polygon.on('click', () => { if (!drawing()) onShape(shape.id); });
+        });
     }
 
     function redraw() {
         drawn.clearLayers();
         if (!points.length) return;
-        const latLngs = points.map((point) => [point.lat, point.lng]);
         if (closed) {
-            L.polygon(latLngs, OUTLINE_STYLE).addTo(drawn);
-            sides(points).forEach((length, index) => {
-                const next = points[(index + 1) % points.length];
-                const middle = [(points[index].lat + next.lat) / 2, (points[index].lng + next.lng) / 2];
-                L.tooltip({ permanent: true, direction: 'center', className: 'site-side' })
-                    .setLatLng(middle).setContent(metres(Math.round(length * 10) / 10)).addTo(drawn);
-            });
+            L.polygon(toLatLngs(points), { ...OUTLINE_STYLE, interactive: false }).addTo(drawn);
+            sideLabels(points, drawn);
         } else if (points.length > 1) {
-            L.polyline(latLngs, { ...OUTLINE_STYLE, dashArray: '6 6' }).addTo(drawn);
+            L.polyline(toLatLngs(points), { ...OUTLINE_STYLE, dashArray: '6 6', interactive: false }).addTo(drawn);
         }
+        if (readOnly) return;
         points.forEach((point, index) => {
             const marker = L.marker([point.lat, point.lng], {
                 icon: vertexIcon(index + 1), draggable: closed, keyboard: false
@@ -91,19 +124,39 @@ export function mountSiteMap(host, { pin, boundary, onPin, onOutline }) {
                 points[index] = { lat, lng };
             });
             marker.on('dragend', () => {
+                points[index] = snap(marker.getLatLng());
                 redraw();
                 report();
             });
         });
     }
 
+    /** The nearest vertex of a fixed shape within reach of the click, or the click itself. */
+    function snap(latLng) {
+        const clicked = map.latLngToContainerPoint(latLng);
+        let best = null;
+        let bestDistance = SNAP_PX;
+        shapes.flatMap((shape) => shape.points).forEach((vertex) => {
+            const gap = clicked.distanceTo(map.latLngToContainerPoint([vertex.lat, vertex.lng]));
+            if (gap <= bestDistance) {
+                best = vertex;
+                bestDistance = gap;
+            }
+        });
+        return best ? { lat: best.lat, lng: best.lng } : { lat: latLng.lat, lng: latLng.lng };
+    }
+
     map.on('click', (event) => {
-        if (closed || !expected) return;
-        points.push({ lat: event.latlng.lat, lng: event.latlng.lng });
+        if (!drawing()) return;
+        points.push(snap(event.latlng));
         closed = points.length === expected;
         redraw();
         report();
     });
+
+    function fit(outline) {
+        if (outline && outline.length) map.fitBounds(L.latLngBounds(toLatLngs(outline)), { padding: [30, 30] });
+    }
 
     if (pin && Number.isFinite(pin.lat) && Number.isFinite(pin.lng)) {
         placePin(pin.lat, pin.lng);
@@ -111,7 +164,9 @@ export function mountSiteMap(host, { pin, boundary, onPin, onOutline }) {
     } else {
         map.setView(COUNTRY_VIEW.centre, COUNTRY_VIEW.zoom);
     }
-    if (closed) map.fitBounds(L.latLngBounds(points.map((point) => [point.lat, point.lng])), { padding: [30, 30] });
+    const site = shapes.find((shape) => shape.kind === 'site');
+    fit(closed ? points : site?.points);
+    redrawShapes();
     redraw();
 
     return {
@@ -119,6 +174,19 @@ export function mountSiteMap(host, { pin, boundary, onPin, onOutline }) {
         locate(lat, lng) {
             placePin(lat, lng);
             map.setView([lat, lng], SITE_ZOOM);
+        },
+        /** Replaces the fixed shapes. */
+        setShapes(next) {
+            shapes = next;
+            redrawShapes();
+        },
+        /** Edits a closed outline already marked (or none: nothing is being marked). */
+        edit(outline) {
+            points = (outline || []).map((point) => ({ ...point }));
+            expected = points.length;
+            closed = points.length >= 3;
+            redraw();
+            report();
         },
         /** Starts a new outline of `count` vertices; the previous one is dropped. */
         start(count) {
@@ -136,6 +204,7 @@ export function mountSiteMap(host, { pin, boundary, onPin, onOutline }) {
             redraw();
             report();
         },
+        fit,
         /** Leaflet measures its box when shown: call after the map becomes visible. */
         refresh() {
             map.invalidateSize();

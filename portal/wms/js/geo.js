@@ -22,11 +22,11 @@ function centreOf(points) {
 }
 
 /**
- * The points laid flat, in metres from the centre: x grows to the east and
- * y to the south, as a plan is read (north up).
+ * The points laid flat, in metres from `centre` (their own centre when not
+ * given): x grows to the east and y to the south, as a plan is read (north
+ * up). Shapes compared with each other are laid flat around one centre.
  */
-export function toPlane(points) {
-    const centre = centreOf(points);
+export function toPlane(points, centre = centreOf(points)) {
     const scaleX = EARTH_RADIUS_M * RADIANS * Math.cos(centre.lat * RADIANS);
     const scaleY = EARTH_RADIUS_M * RADIANS;
     return points.map((point) => ({
@@ -127,4 +127,83 @@ export function measure(points) {
     if (crossesItself(plane)) return { valid: false, reason: 'CROSSES_ITSELF', ...result };
     if (result.area_m2 < 1) return { valid: false, reason: 'NO_SURFACE', ...result };
     return { valid: true, reason: null, ...result };
+}
+
+/** Whether a flat point is inside a flat polygon; a point on its border counts as inside. */
+export function containsPoint(polygon, point) {
+    const onBorder = polygon.some((vertex, index) => {
+        const next = polygon[(index + 1) % polygon.length];
+        return orientation(vertex, next, point) === 0 && onSegment(vertex, next, point);
+    });
+    if (onBorder) return true;
+    let inside = false;
+    polygon.forEach((vertex, index) => {
+        const previous = polygon[(index + polygon.length - 1) % polygon.length];
+        if ((vertex.y > point.y) !== (previous.y > point.y) &&
+            point.x < (previous.x - vertex.x) * (point.y - vertex.y) / (previous.y - vertex.y) + vertex.x) {
+            inside = !inside;
+        }
+    });
+    return inside;
+}
+
+/** Whether two sides cross each other properly: touching at an end or along a wall does not count. */
+function sidesCross(a, b, c, d) {
+    const [o1, o2, o3, o4] = [orientation(a, b, c), orientation(a, b, d),
+                              orientation(c, d, a), orientation(c, d, b)];
+    return o1 * o2 < 0 && o3 * o4 < 0;
+}
+
+function anySidesCross(first, second) {
+    return first.some((a, i) => second.some((c, j) =>
+        sidesCross(a, first[(i + 1) % first.length], c, second[(j + 1) % second.length])));
+}
+
+const middleOf = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+
+/** Whether `inner` lies within `outer`: it may lean on its border, never cross it. */
+export function liesWithin(inner, outer) {
+    return inner.every((point) => containsPoint(outer, point)) &&
+        inner.every((point, index) => containsPoint(outer, middleOf(point, inner[(index + 1) % inner.length]))) &&
+        !anySidesCross(inner, outer);
+}
+
+/** Strictly inside: on the border does not count. */
+function strictlyInside(polygon, point) {
+    const onBorder = polygon.some((vertex, index) => {
+        const next = polygon[(index + 1) % polygon.length];
+        return orientation(vertex, next, point) === 0 && onSegment(vertex, next, point);
+    });
+    return !onBorder && containsPoint(polygon, point);
+}
+
+/**
+ * Whether two flat polygons share surface. Two buildings may share a wall
+ * (touching sides or vertices), never floor.
+ */
+export function overlap(first, second) {
+    if (anySidesCross(first, second)) return true;
+    const probes = (polygon) => [...polygon, ...polygon.map((point, index) =>
+        middleOf(point, polygon[(index + 1) % polygon.length]))];
+    const centroid = (polygon) => ({ x: polygon.reduce((sum, point) => sum + point.x, 0) / polygon.length,
+                                    y: polygon.reduce((sum, point) => sum + point.y, 0) / polygon.length });
+    return probes(first).some((point) => strictlyInside(second, point)) ||
+        probes(second).some((point) => strictlyInside(first, point)) ||
+        strictlyInside(second, centroid(first)) || strictlyInside(first, centroid(second));
+}
+
+/**
+ * Whether a warehouse outline fits its site: a surface of its own, within
+ * the ground, sharing no floor with the other warehouses.
+ *
+ * @returns {string|null} Why it does not fit, or null.
+ */
+export function placementProblem(outline, site, others) {
+    const own = measure(outline);
+    if (!own.valid) return own.reason;
+    const centre = centreOf(site);
+    const flat = toPlane(outline, centre);
+    if (!liesWithin(flat, toPlane(site, centre))) return 'OUTSIDE_SITE';
+    if (others.some((other) => overlap(flat, toPlane(other, centre)))) return 'OVERLAPS';
+    return null;
 }

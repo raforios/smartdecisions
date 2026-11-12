@@ -163,6 +163,19 @@
     font: 700 12px var(--font);
     box-shadow: 0 1px 4px rgba(13, 26, 49, 0.5);
 }
+.site-map-tall { height: 620px; }
+.leaflet-tooltip.site-label {
+    padding: 2px 6px;
+    border: none;
+    background: rgba(255, 255, 255, 0.92);
+    color: var(--text-strong);
+    font: 700 12px var(--font);
+    box-shadow: 0 1px 3px rgba(13, 26, 49, 0.4);
+}
+.plan-panel tr[data-id] { cursor: pointer; }
+.plan-layout.is-site { grid-template-columns: minmax(0, 1fr) 380px; }
+.plan-panel tr.is-selected td { background: var(--bg-alt); font-weight: 700; }
+.panel-detail { display: grid; gap: 0.6rem; }
 .leaflet-tooltip.site-side {
     padding: 1px 5px;
     border: none;
@@ -175,8 +188,8 @@
 /* ------------------------------------------------------------- Narrow -- */
 
 @media (max-width: 1100px) {
-    .plan-layout { grid-template-columns: 1fr; }
+    .plan-layout, .plan-layout.is-site { grid-template-columns: 1fr; }
     .plan-panel { position: static; }
     .site-layout { grid-template-columns: 1fr; }
-    .site-map { height: 380px; }
+    .site-map, .site-map-tall { height: 380px; }
 }

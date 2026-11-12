@@ -1,42 +1,78 @@
 /**
- * The facility's plan: where each warehouse stands. A warehouse is drawn with
- * its measures in the middle of the free space and dragged into place; a
- * double click (or «Abrir») goes down a level, to its own layout.
+ * The facility's plan: its warehouses, each marked vertex by vertex inside
+ * the ground already outlined, over the satellite image so the walls of the
+ * buildings that already stand can be followed. A warehouse may lean on the
+ * border of the ground and share a wall with another, never floor. Each save
+ * is a version of the plan (its history). «Abrir» goes down a level, to the
+ * warehouse's own layout.
  */
-import { freeSpot, overlaps, PlanEditor } from '../plan.js';
+import { placementProblem } from '../geo.js';
+import {
+    isComplete, measuresMarkup, OUTLINE_PROBLEMS, statusText, verticesMarkup, wireVertexControls
+} from '../outlineForm.js';
+import { mountSiteMap } from '../siteMap.js';
 import { listFacilities, listWarehouses, savePlan, warehouseLayout } from '../store.js';
 import {
-    currentUser, escapeHtml, guardLeave, metres, notify, numberOf, pendingCount, saveBar, selection
+    currentUser, escapeHtml, guardLeave, icon, metres, notify, numberOf, selection, squareMetres
 } from '../ui.js';
 
-const WAREHOUSE_LOOK = (item) => ({
-    kind: 'warehouse', fill: 'var(--plan-warehouse)', stroke: 'var(--plan-warehouse-line)',
-    label: item.code, sub: item.name,
-    title: `${item.code} · ${item.name} · ${metres(item.width_m)} × ${metres(item.length_m)} × ${metres(item.height_m)}`
-});
+const shapesOf = (facility, warehouses, selectedId) => [
+    { id: facility.id, kind: 'site', points: facility.boundary },
+    ...warehouses.filter((one) => one.boundary).map((one) => ({
+        id: one.id, kind: one.id === selectedId ? 'selected' : 'warehouse', points: one.boundary,
+        label: one.code
+    }))
+];
 
-const clone = (value) => JSON.parse(JSON.stringify(value));
+function listMarkup(warehouses, selectedId) {
+    return `
+        <div class="form-actions">
+            <button type="button" class="btn btn-primary btn-small" data-btn-icon="plus" id="newWarehouse">Nuevo almacén</button>
+        </div>
+        <div class="table-wrapper"><table class="data-table" data-no-pager>
+            <thead><tr><th>Código</th><th>Nombre</th><th class="numeric">Superficie</th></tr></thead>
+            <tbody>${warehouses.map((one) => `
+                <tr data-id="${escapeHtml(one.id)}" class="${one.id === selectedId ? 'is-selected' : ''}">
+                    <td><strong>${escapeHtml(one.code)}</strong></td>
+                    <td>${escapeHtml(one.name)}</td>
+                    <td class="numeric">${one.area_m2 ? `${Math.round(one.area_m2).toLocaleString('es-BO')} m²` : '—'}</td>
+                </tr>`).join('') || '<tr class="empty-row"><td colspan="3">Todavía no hay almacenes.</td></tr>'}
+            </tbody>
+        </table></div>`;
+}
 
-function panelMarkup(item) {
-    if (!item) {
-        return `<p class="muted">Selecciona un almacén en el plano para ver y corregir sus datos.
-            Arrástralo para moverlo; doble clic para abrirlo.</p>`;
-    }
+function detailMarkup(item) {
+    if (!item) return '<p class="muted">Selecciona un almacén en el mapa o en la lista para ver sus datos.</p>';
+    return `
+        <h3>${escapeHtml(item.code)} · ${escapeHtml(item.name)}</h3>
+        <dl class="site-figures">
+            <div><dt>Superficie</dt><dd>${item.area_m2 ? squareMetres(item.area_m2) : '—'}</dd></div>
+            <div><dt>Perímetro</dt><dd>${item.perimeter_m ? metres(Math.round(item.perimeter_m * 10) / 10) : '—'}</dd></div>
+            <div><dt>Alto</dt><dd>${metres(item.height_m)}</dd></div>
+            <div><dt>Vértices</dt><dd>${item.boundary ? item.boundary.length : '—'}</dd></div>
+        </dl>
+        <div class="form-actions">
+            <button type="button" class="btn btn-primary btn-small" data-btn-icon="play" id="openWarehouse">Abrir almacén</button>
+            <button type="button" class="btn btn-secondary btn-small" data-btn-icon="edit" id="editWarehouse">Corregir</button>
+            <button type="button" class="btn btn-delete btn-small" data-btn-icon="trash" id="removeWarehouse">Quitar</button>
+        </div>`;
+}
+
+function formMarkup(item) {
     return `
         <form id="warehouseForm" class="panel-form" novalidate>
-            <h3>${escapeHtml(item.code)}</h3>
-            <label class="field"><span>Nombre</span><input name="name" value="${escapeHtml(item.name)}"></label>
-            <div class="field-row">
-                <label class="field"><span>Ancho (m)</span><input type="number" step="0.5" min="1" name="width_m" value="${item.width_m}"></label>
-                <label class="field"><span>Largo (m)</span><input type="number" step="0.5" min="1" name="length_m" value="${item.length_m}"></label>
-                <label class="field"><span>Alto (m)</span><input type="number" step="0.5" min="1" name="height_m" value="${item.height_m}"></label>
-            </div>
-            <p class="muted small">Posición: ${metres(item.pos_x_m)} desde la izquierda, ${metres(item.pos_y_m)} desde arriba.</p>
+            <h3>${item ? `Corregir ${escapeHtml(item.code)}` : 'Nuevo almacén'}</h3>
+            <label class="field"><span>Nombre</span>
+                <input name="name" value="${escapeHtml(item?.name || '')}" placeholder="Producto terminado" required></label>
+            <label class="field"><span>Alto (m)</span>
+                <input type="number" name="height_m" step="0.1" min="1" value="${item?.height_m ?? ''}" required></label>
+            ${verticesMarkup(item?.boundary?.length, 'Marcar el almacén')}
+            <div id="warehouseMeasures"></div>
+            <label class="field"><span>Motivo del cambio (opcional)</span>
+                <input name="note" maxlength="200"></label>
             <div class="form-actions">
-                <button type="submit" class="btn btn-secondary btn-small" data-btn-icon="check">Aplicar</button>
-                <button type="button" class="btn btn-ghost btn-small" data-btn-icon="refresh" id="rotate">Girar 90°</button>
-                <button type="button" class="btn btn-primary btn-small" data-btn-icon="play" id="openWarehouse">Abrir almacén</button>
-                <button type="button" class="btn btn-delete btn-small" data-btn-icon="trash" id="removeWarehouse">Quitar</button>
+                <button type="button" class="btn btn-cancel btn-small" data-btn-icon="close" id="cancelWarehouse">Cancelar</button>
+                <button type="submit" class="btn btn-save btn-small" data-btn-icon="check">Guardar</button>
             </div>
         </form>`;
 }
@@ -49,137 +85,137 @@ export async function mountFacilityPlan(host, { go, view }) {
         return;
     }
     selection.facility = facility.id;
-    let saved = await listWarehouses(facility.id);
-    let draft = clone(saved);
+    if (!facility.area_m2) {
+        host.innerHTML = `<div class="card"><p>Marca primero el terreno de <strong>${escapeHtml(facility.name)}</strong>
+            en Instalaciones: los almacenes se dibujan dentro de él.</p>
+            <div class="form-actions"><button type="button" class="btn btn-primary" data-btn-icon="pin" id="toFacilities">Ir a Instalaciones</button></div></div>`;
+        host.querySelector('#toFacilities').addEventListener('click', () => go('facilities'));
+        return;
+    }
+
+    let warehouses = await listWarehouses(facility.id);
+    let selectedId = warehouses.some((one) => one.id === selection.warehouse) ? selection.warehouse : null;
+    let editing = null;
 
     host.innerHTML = `
         <header class="sd-page-head"><div>
             <h1>${escapeHtml(facility.name)}</h1>
-            <p>Plano de ${metres(facility.plan_width_m)} × ${metres(facility.plan_length_m)}.
-               Cada almacén es un rectángulo con sus medidas; dos almacenes no pueden ocupar el mismo lugar.</p>
+            <p>Terreno de ${squareMetres(facility.area_m2)}. Marca cada almacén siguiendo sus paredes en la imagen:
+               puede apoyarse en el borde del terreno y compartir una pared con otro, nunca el piso.</p>
         </div></header>
-        <div id="saveBarHost"></div>
-        <div class="plan-layout">
-            <section class="card plan-card">
-                <form class="plan-tools" id="addWarehouse" novalidate>
-                    <label class="field"><span>Nombre</span><input name="name" placeholder="Producto terminado" required></label>
-                    <label class="field"><span>Ancho (m)</span><input type="number" name="width_m" step="0.5" min="1" value="30"></label>
-                    <label class="field"><span>Largo (m)</span><input type="number" name="length_m" step="0.5" min="1" value="20"></label>
-                    <label class="field"><span>Alto (m)</span><input type="number" name="height_m" step="0.5" min="1" value="8"></label>
-                    <button type="submit" class="btn btn-primary" data-btn-icon="plus">Agregar almacén</button>
-                </form>
-                <div class="plan-host" id="planHost"></div>
-            </section>
+        <div class="plan-layout is-site">
+            <section class="card plan-card"><div class="site-map site-map-tall" id="siteMap"></div></section>
             <aside class="card plan-panel" id="planPanel"></aside>
         </div>`;
 
     const panel = host.querySelector('#planPanel');
-    const refreshBar = saveBar(host.querySelector('#saveBarHost'), {
-        onSave: async (note) => {
-            const version = await savePlan({ scope: 'FACILITY', scopeId: facility.id, items: draft,
-                                             codeOf: (item) => item.code, note, user: currentUser() });
-            saved = clone(draft);
-            refresh();
-            notify(version ? `Versión ${version.version} del plano guardada.` : 'No había cambios.', 'success');
-        },
-        onDiscard: () => {
-            draft = clone(saved);
-            editor.select(null);
-            refresh();
+    guardLeave(view, () => Boolean(editing));
+    // The map reports the outline being marked to the form that is open.
+    let listen = () => {};
+    const siteMap = mountSiteMap(host.querySelector('#siteMap'), {
+        shapes: shapesOf(facility, warehouses, selectedId),
+        onOutline: (next) => listen(next),
+        onShape: (id) => {
+            if (editing) return;
+            selectedId = id;
+            selection.warehouse = id;
+            paint();
         }
     });
-    guardLeave(view, () => pendingCount(saved, draft) > 0);
 
-    const editor = new PlanEditor({
-        host: host.querySelector('#planHost'), width: facility.plan_width_m, length: facility.plan_length_m,
-        look: WAREHOUSE_LOOK,
-        onSelect: (item) => paint(item),
-        onDrop: (item, x, y) => {
-            Object.assign(draft.find((one) => one.id === item.id), { pos_x_m: x, pos_y_m: y });
-            refresh();
-        },
-        onBlocked: () => notify('Ahí ya hay otro almacén: volvió a su lugar.', 'error'),
-        onOpen: (item) => openWarehouse(item)
-    });
-
-    function refresh() {
-        editor.setItems(draft);
-        paint(draft.find((one) => one.id === editor.selectedId) || null);
-        refreshBar(pendingCount(saved, draft));
-    }
-
-    async function openWarehouse(item) {
-        if (pendingCount(saved, draft)) {
-            notify('Guarda el plano antes de abrir un almacén.', 'error');
-            return;
-        }
-        selection.warehouse = item.id;
-        go('warehouse');
-    }
-
-    function paint(item) {
-        panel.innerHTML = panelMarkup(item);
+    function paint() {
+        siteMap.setShapes(shapesOf(facility, warehouses.filter((one) => one.id !== editing?.id), selectedId));
+        if (editing) return;
+        const item = warehouses.find((one) => one.id === selectedId) || null;
+        panel.innerHTML = `${listMarkup(warehouses, selectedId)}<div class="panel-detail">${detailMarkup(item)}</div>`;
+        panel.querySelector('#newWarehouse').addEventListener('click', () => edit(null));
+        panel.querySelector('tbody').addEventListener('click', (event) => {
+            const row = event.target.closest('tr[data-id]');
+            if (!row) return;
+            selectedId = row.dataset.id;
+            selection.warehouse = selectedId;
+            siteMap.fit(warehouses.find((one) => one.id === selectedId).boundary);
+            paint();
+        });
         if (!item) return;
-        const form = panel.querySelector('#warehouseForm');
-        const target = () => draft.find((one) => one.id === item.id);
-        const fits = (candidate) => candidate.pos_x_m + candidate.width_m <= facility.plan_width_m &&
-            candidate.pos_y_m + candidate.length_m <= facility.plan_length_m &&
-            !draft.some((other) => other.id !== candidate.id && overlaps(candidate, other));
-        const apply = (changes) => {
-            const candidate = { ...target(), ...changes };
-            if (!fits(candidate)) {
-                notify('Con esas medidas se sale del plano o pisa otro almacén.', 'error');
-                return;
-            }
-            Object.assign(target(), changes);
-            refresh();
-        };
-        form.addEventListener('submit', (event) => {
-            event.preventDefault();
-            apply({ name: form.elements.name.value.trim() || item.name,
-                    width_m: numberOf(form, 'width_m', item.width_m),
-                    length_m: numberOf(form, 'length_m', item.length_m),
-                    height_m: numberOf(form, 'height_m', item.height_m) });
+        panel.querySelector('#openWarehouse').addEventListener('click', () => {
+            selection.warehouse = item.id;
+            go('warehouse');
         });
-        panel.querySelector('#rotate').addEventListener('click', () =>
-            apply({ width_m: item.length_m, length_m: item.width_m }));
-        panel.querySelector('#openWarehouse').addEventListener('click', () => openWarehouse(item));
-        panel.querySelector('#removeWarehouse').addEventListener('click', async () => {
-            const layout = await warehouseLayout(item.id);
-            if (layout && (layout.aisles.length || layout.elements.length)) {
-                notify('Ese almacén tiene pasillos o elementos: vacíalo antes de quitarlo.', 'error');
+        panel.querySelector('#editWarehouse').addEventListener('click', () => edit(item));
+        panel.querySelector('#removeWarehouse').addEventListener('click', () => remove(item));
+    }
+
+    async function save(items, note, message) {
+        const version = await savePlan({ scope: 'FACILITY', scopeId: facility.id, items,
+                                         codeOf: (one) => one.code, note, user: currentUser() });
+        warehouses = await listWarehouses(facility.id);
+        notify(version ? `${message} Versión ${version.version} del plano.` : 'No había cambios.', 'success');
+    }
+
+    async function remove(item) {
+        const layout = await warehouseLayout(item.id);
+        if (layout && (layout.aisles.length || layout.elements.length)) {
+            notify('Ese almacén tiene pasillos o elementos: vacíalo antes de quitarlo.', 'error');
+            return;
+        }
+        await save(warehouses.filter((one) => one.id !== item.id), '', `${item.code} quitado.`);
+        selectedId = null;
+        paint();
+    }
+
+    function edit(item) {
+        editing = item || { id: null };
+        paint();
+        panel.innerHTML = formMarkup(item);
+        const form = panel.querySelector('#warehouseForm');
+        const status = form.querySelector('#outlineStatus');
+        const figures = form.querySelector('#warehouseMeasures');
+        const others = warehouses.filter((one) => one.id !== item?.id && one.boundary).map((one) => one.boundary);
+        let outline = { points: [], expected: 0, closed: false };
+        const problemOf = (current) => (current.closed ? placementProblem(current.points, facility.boundary, others) : null);
+        const show = (next) => {
+            outline = next;
+            status.textContent = statusText(outline);
+            figures.innerHTML = measuresMarkup(outline, problemOf(outline));
+        };
+        listen = show;
+        siteMap.edit(item?.boundary || []);
+        wireVertexControls(form, siteMap, notify);
+
+        const finish = () => {
+            editing = null;
+            listen = () => {};
+            siteMap.edit([]);
+            paint();
+        };
+        form.querySelector('#cancelWarehouse').addEventListener('click', finish);
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            if (!form.reportValidity()) return;
+            if (!isComplete(outline, form)) {
+                notify(OUTLINE_PROBLEMS.INCOMPLETE, 'error');
                 return;
             }
-            draft = draft.filter((one) => one.id !== item.id);
-            editor.select(null);
-            refresh();
+            const problem = placementProblem(outline.points, facility.boundary, others);
+            if (problem) {
+                notify(OUTLINE_PROBLEMS[problem], 'error');
+                return;
+            }
+            const number = item ? item.number : Math.max(0, ...warehouses.map((one) => one.number)) + 1;
+            const saved = {
+                ...(item || { id: crypto.randomUUID(), facility_id: facility.id, number, code: `A${number}` }),
+                name: form.elements.name.value.trim(), height_m: numberOf(form, 'height_m', 1),
+                boundary: outline.points
+            };
+            const items = item ? warehouses.map((one) => (one.id === item.id ? saved : one)) : [...warehouses, saved];
+            await save(items, form.elements.note.value.trim(), `${saved.code} guardado.`);
+            selectedId = saved.id;
+            selection.warehouse = saved.id;
+            finish();
         });
     }
 
-    host.querySelector('#addWarehouse').addEventListener('submit', (event) => {
-        event.preventDefault();
-        const form = event.currentTarget;
-        if (!form.reportValidity()) return;
-        const number = Math.max(0, ...draft.map((one) => one.number)) + 1;
-        const item = { id: crypto.randomUUID(), facility_id: facility.id, number, code: `A${number}`,
-                       name: form.elements.name.value.trim(), width_m: numberOf(form, 'width_m', 30),
-                       length_m: numberOf(form, 'length_m', 20), height_m: numberOf(form, 'height_m', 8) };
-        // In the middle of the plan when it is free; if not, the first free spot.
-        const centre = { ...item, pos_x_m: Math.max(0, (facility.plan_width_m - item.width_m) / 2),
-                         pos_y_m: Math.max(0, (facility.plan_length_m - item.length_m) / 2) };
-        const clash = draft.some((other) => overlaps(centre, other));
-        const spot = clash ? freeSpot(item, draft, facility.plan_width_m, facility.plan_length_m)
-            : { x: centre.pos_x_m, y: centre.pos_y_m };
-        if (!spot) {
-            notify('No queda lugar libre de ese tamaño en el plano.', 'error');
-            return;
-        }
-        draft.push({ ...item, pos_x_m: Math.round(spot.x * 2) / 2, pos_y_m: Math.round(spot.y * 2) / 2 });
-        form.reset();
-        editor.selectedId = item.id;
-        refresh();
-        notify(`${item.code} agregado: arrástralo a su lugar.`, 'success');
-    });
-
-    refresh();
+    paint();
+    siteMap.refresh();
 }

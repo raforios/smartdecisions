@@ -6,9 +6,12 @@
  * measured from it. Opening one goes to its plan.
  */
 import { MIN_VERTICES, measure } from '../geo.js';
+import {
+    isComplete, measuresMarkup, OUTLINE_PROBLEMS, statusText, verticesMarkup, wireVertexControls
+} from '../outlineForm.js';
 import { mountSiteMap } from '../siteMap.js';
 import { listFacilities, listWarehouses, resetSample, saveFacility } from '../store.js';
-import { escapeHtml, icon, metres, notify, numberOf, selection, squareMetres } from '../ui.js';
+import { escapeHtml, icon, notify, numberOf, selection, squareMetres } from '../ui.js';
 
 const FIELDS = [
     ['code', 'Código', 'text'], ['name', 'Nombre', 'text'], ['city', 'Ciudad', 'text'],
@@ -16,17 +19,9 @@ const FIELDS = [
     ['lat', 'Latitud', 'number'], ['lng', 'Longitud', 'number']
 ];
 const REQUIRED = ['code', 'name', 'city', 'lat', 'lng'];
-const MAX_VERTICES = 50;
-
-const OUTLINE_PROBLEMS = {
-    TOO_FEW_VERTICES: 'El terreno necesita al menos tres vértices.',
-    CROSSES_ITSELF: 'Los lados del terreno se cruzan: mueve o vuelve a marcar los vértices.',
-    NO_SURFACE: 'Los vértices no encierran una superficie.'
-};
-
 function formMarkup(facility) {
     const value = (key) => escapeHtml(facility ? facility[key] ?? '' : '');
-    const count = facility?.boundary?.length || '';
+    const count = facility?.boundary?.length || 0;
     return `
         <form class="card" id="facilityForm" novalidate>
             <h3>${facility ? 'Corregir la instalación' : 'Nueva instalación'}</h3>
@@ -41,16 +36,7 @@ function formMarkup(facility) {
                 <button type="button" class="btn btn-secondary" data-btn-icon="pin" id="locate">Ubicar en el mapa</button>
             </div>
             <p class="panel-label">2 · Terreno</p>
-            <div class="field-row">
-                <label class="field"><span>Cantidad de vértices</span>
-                    <input type="number" name="vertices" min="${MIN_VERTICES}" max="${MAX_VERTICES}" step="1"
-                           value="${count}" required></label>
-                <div class="form-actions">
-                    <button type="button" class="btn btn-primary" data-btn-icon="plus" id="startOutline">Marcar el terreno</button>
-                    <button type="button" class="btn btn-ghost" data-btn-icon="undo" id="undoVertex">Deshacer el último vértice</button>
-                </div>
-            </div>
-            <p class="site-status" id="outlineStatus"></p>
+            ${verticesMarkup(count, 'Marcar el terreno')}
             <div class="site-layout">
                 <div class="site-map" id="siteMap"></div>
                 <aside class="site-measures" id="siteMeasures"></aside>
@@ -60,31 +46,6 @@ function formMarkup(facility) {
                 <button type="submit" class="btn btn-save" data-btn-icon="check" id="facilitySave">Guardar</button>
             </div>
         </form>`;
-}
-
-function statusText({ points, expected, closed }) {
-    if (!expected) return 'Escribe cuántos vértices tiene el terreno y pulsa «Marcar el terreno».';
-    if (!closed) return `Haz clic en el mapa para marcar el vértice ${points.length + 1} de ${expected}.`;
-    return 'Terreno cerrado. Puedes arrastrar cualquier vértice para ajustarlo.';
-}
-
-function measuresMarkup(outline) {
-    if (!outline.closed) {
-        return `<p class="muted">La superficie, el perímetro y los lados aparecen al cerrar el terreno.</p>`;
-    }
-    const measures = measure(outline.points);
-    if (!measures.valid) return `<p class="site-problem">${OUTLINE_PROBLEMS[measures.reason]}</p>`;
-    return `
-        <dl class="site-figures">
-            <div><dt>Superficie</dt><dd>${squareMetres(measures.area_m2)}</dd></div>
-            <div><dt>Perímetro</dt><dd>${metres(Math.round(measures.perimeter_m * 10) / 10)}</dd></div>
-            <div><dt>Ancho × largo</dt><dd>${metres(Math.round(measures.width_m))} × ${metres(Math.round(measures.length_m))}</dd></div>
-        </dl>
-        <p class="panel-label">Lados</p>
-        <ol class="site-sides">${measures.sides_m.map((side, index) => `
-            <li><span>${index + 1} → ${(index + 1) % measures.sides_m.length + 1}</span>
-                <strong>${metres(Math.round(side * 10) / 10)}</strong></li>`).join('')}
-        </ol>`;
 }
 
 export async function mountFacilities(host, { go }) {
@@ -155,29 +116,26 @@ export async function mountFacilities(host, { go }) {
             onOutline: show
         });
 
+        // The map goes to the facility's coordinates as soon as both are written.
+        const validPin = ({ lat, lng }) => Number.isFinite(lat) && Number.isFinite(lng) &&
+            Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+        ['lat', 'lng'].forEach((key) => form.elements[key].addEventListener('change', () => {
+            if (validPin(pinOf())) siteMap.locate(pinOf().lat, pinOf().lng);
+        }));
         form.querySelector('#locate').addEventListener('click', () => {
-            const { lat, lng } = pinOf();
-            if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+            if (!validPin(pinOf())) {
                 notify('Escribe una latitud y una longitud válidas.', 'error');
                 return;
             }
-            siteMap.locate(lat, lng);
+            siteMap.locate(pinOf().lat, pinOf().lng);
         });
-        form.querySelector('#startOutline').addEventListener('click', () => {
-            const count = numberOf(form, 'vertices', 0);
-            if (!Number.isInteger(count) || count < MIN_VERTICES || count > MAX_VERTICES) {
-                notify(`La cantidad de vértices va de ${MIN_VERTICES} a ${MAX_VERTICES}.`, 'error');
-                return;
-            }
-            siteMap.start(count);
-        });
-        form.querySelector('#undoVertex').addEventListener('click', () => siteMap.undo());
+        wireVertexControls(form, siteMap, notify);
         form.querySelector('#facilityCancel').addEventListener('click', closeEditor);
         form.addEventListener('submit', async (event) => {
             event.preventDefault();
             if (!form.reportValidity()) return;
-            if (!outline.closed || outline.points.length !== numberOf(form, 'vertices', 0)) {
-                notify('Marca en el mapa todos los vértices del terreno antes de guardar.', 'error');
+            if (!isComplete(outline, form)) {
+                notify(OUTLINE_PROBLEMS.INCOMPLETE, 'error');
                 return;
             }
             const measures = measure(outline.points);
