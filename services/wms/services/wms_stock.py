@@ -8,6 +8,7 @@
     and how many the free weight takes when the level has a limit.
 '''
 import math
+import re
 from collections import defaultdict
 from dataclasses import dataclass
 
@@ -24,6 +25,16 @@ from services.wms_inbound import same_city
 from services.wms_layout_records import client_types, codes_of, location_code
 
 CM_PER_M = 100
+
+
+def code_order(code: str) -> list:
+    '''
+        A location code in the order people read it: A1P1R2 before A1P1R10.
+
+        Args:
+            code (str): The code.
+    '''
+    return [int(part) if part.isdigit() else part for part in re.split(r'(\d+)', code)]
 
 
 @dataclass(frozen = True)

@@ -40,7 +40,8 @@ portal/wms/
         ├── FacilityPlanPage.js  warehouses outlined inside the facility ground, on the map
         ├── WarehousePage.js     aisles and elements of a warehouse
         ├── HistoryPage.js       saved versions and their changes
-        └── InboundPage.js       receipts of the city: drag a line onto the plan, confirm the proposal
+        ├── InboundPage.js       receipts of the city: drag a line onto the plan, confirm the proposal
+        └── OutboundPage.js      orders of the city: where each product was set aside, picked like a shopping list
 ```
 
 ## Run locally

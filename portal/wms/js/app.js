@@ -13,6 +13,7 @@ import { mountFacilityPlan } from './pages/FacilityPlanPage.js';
 import { mountWarehouse } from './pages/WarehousePage.js';
 import { mountHistory } from './pages/HistoryPage.js';
 import { mountInbound } from './pages/InboundPage.js';
+import { mountOutbound } from './pages/OutboundPage.js';
 
 const MENU = [
     { group: 'Instalación', items: [
@@ -21,7 +22,8 @@ const MENU = [
         { id: 'warehouse', label: 'Layout del almacén', icon: 'stock', mount: mountWarehouse }
     ] },
     { group: 'Operación', items: [
-        { id: 'inbound', label: 'Ingresos', icon: 'download', mount: mountInbound }
+        { id: 'inbound', label: 'Ingresos', icon: 'download', mount: mountInbound },
+        { id: 'outbound', label: 'Salidas', icon: 'upload', mount: mountOutbound }
     ] },
     { group: 'Seguimiento', items: [
         { id: 'history', label: 'Historial del layout', icon: 'clock', mount: mountHistory }

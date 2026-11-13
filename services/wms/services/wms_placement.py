@@ -29,7 +29,15 @@ from schemas.wms_stock import (
     StockError
 )
 from services.wms_inbound import find_request, inbound_status, placed_of
-from services.wms_stock import Spot, city_warehouses, fits, holdings, products_by_id, spots_of
+from services.wms_stock import (
+    Spot,
+    city_warehouses,
+    code_order,
+    fits,
+    holdings,
+    products_by_id,
+    spots_of
+)
 
 # Below this a line is placed whole: quantities come with three decimals.
 _EPSILON = 1e-6
@@ -95,7 +103,7 @@ def _nearest_first(
     def nearness(spot: Spot) -> tuple:
         same_warehouse = spot.element.warehouse_id == chosen.element.warehouse_id
         return (not same_warehouse, spot.element.id != chosen.element.id,
-                math.dist(here, _centre(spot)) if same_warehouse else 0, spot.code)
+                math.dist(here, _centre(spot)) if same_warehouse else 0, code_order(spot.code))
 
     return sorted((spot for spot in spots if spot is not chosen), key = nearness)
 
@@ -107,19 +115,23 @@ def _holders_first(
 ) -> list[Spot]:
     '''
         The locations that already hold the product first (its lot first),
-        then the rest by code.
+        then the rest by how near they are to it, then by code.
 
         Args:
             spots (list[Spot]): Every location.
             held (dict): What each location holds.
             line (InboundLine): The line.
     '''
+    holders = [_centre(spot) for spot in spots
+               if any(one.product_id == line.product_id for one in held.get(spot.level.id, []))]
+
     def rank(spot: Spot) -> tuple:
         items = held.get(spot.level.id, [])
         same_lot = any(one.product_id == line.product_id and one.lot_id == line.lot_id
                        for one in items)
         same_product = any(one.product_id == line.product_id for one in items)
-        return (not same_lot, not same_product, spot.code)
+        beside = min((math.dist(_centre(spot), where) for where in holders), default = 0)
+        return (not same_lot, not same_product, beside, code_order(spot.code))
 
     return sorted(spots, key = rank)
 

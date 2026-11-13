@@ -40,6 +40,10 @@ export const ERRORS = {
     REQUEST_CLOSED: 'Ese ingreso ya está cerrado.',
     EXCEEDS_PENDING: 'Se ubica más de lo que falta de esa línea.',
     EXCEEDS_CAPACITY: 'No cabe tanto en esa ubicación.',
+    ORDER_NOT_FOUND: 'Ese pedido no existe.',
+    ORDER_LINE_NOT_FOUND: 'Ese producto no está en el pedido.',
+    ORDER_CLOSED: 'Ese pedido ya está cerrado.',
+    PICK_EXCEEDS_RESERVED: 'Se marca más de lo que quedaba apartado para ese producto.',
     ROLE_NOT_ALLOWED: 'Tu rol no permite esta acción.'
 };
 
@@ -100,5 +104,9 @@ export const WmsService = {
     proposal: (requestId, lineNumber, labelId) => call(`/inbound/${requestId}/lines/${lineNumber}/proposal` +
         (labelId ? `?label_id=${encodeURIComponent(labelId)}` : '')),
     place: (requestId, body) => call(`/inbound/${requestId}/placements`, send('POST', body)),
-    warehouseStock: (warehouseId) => call(`/warehouses/${warehouseId}/stock`)
+    warehouseStock: (warehouseId) => call(`/warehouses/${warehouseId}/stock`),
+
+    listOutbound: (city) => call(`/outbound?city=${encodeURIComponent(city)}`),
+    sendOutbound: (body, key) => call('/outbound', { ...send('POST', body), headers: { 'Idempotency-Key': key } }),
+    pick: (orderId, body) => call(`/outbound/${orderId}/picks`, send('POST', body))
 };

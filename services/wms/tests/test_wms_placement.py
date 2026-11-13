@@ -125,3 +125,20 @@ def test_a_receipt_placed_whole_is_completed_and_closed(db):
         wms_placement.place(db, CLIENT, request_id, PlacementIn(
             line_number = 1, allocations = [Allocation(label_id = level, quantity = 1)]), MANAGER)
     assert closed.value.detail == StockError.REQUEST_CLOSED.value
+
+
+def test_a_product_already_stored_is_proposed_beside_itself(db):
+    '''49 on R3 N1 (full): the next proposal is R3 N2, not R1 N1 that comes first by code.'''
+    _, elements = _warehouse(db)
+    request_id = _receipt(db)
+    wms_placement.place(db, CLIENT, request_id, PlacementIn(line_number = 1, allocations = [
+        Allocation(label_id = elements[1].locations[0].label_id, quantity = 49)]), MANAGER)
+    proposal = wms_placement.propose(db, CLIENT, (request_id, 1), None)
+    assert proposal.proposal[0].label_id == elements[1].locations[1].label_id
+
+
+def test_codes_are_ordered_as_people_read_them():
+    '''A1P1R2 before A1P1R10, N2 before N10.'''
+    codes = ['A1P1R10N1', 'A1P1R2N10', 'A1P1R2N2', 'A1X1']
+    assert sorted(codes, key = wms_stock.code_order) == [
+        'A1P1R2N2', 'A1P1R2N10', 'A1P1R10N1', 'A1X1']

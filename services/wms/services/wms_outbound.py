@@ -37,7 +37,7 @@ from schemas.wms_outbound import (
 )
 from schemas.wms_stock import MovementKind
 from services.wms_inbound import same_city
-from services.wms_stock import Spot, city_warehouses, holdings, spots_of
+from services.wms_stock import Spot, city_warehouses, code_order, holdings, spots_of
 
 # Quantities come with three decimals: below this, nothing is left.
 _EPSILON = 1e-6
@@ -136,7 +136,7 @@ def _candidates(
     def order(candidate: tuple) -> tuple:
         lot = lots.get(candidate[1])
         expiry = lot.expiry_date if lot and lot.expiry_date else None
-        return (expiry is None, expiry or '', candidate[2], candidate[0].code)
+        return (expiry is None, expiry or '', candidate[2], code_order(candidate[0].code))
 
     return sorted(free, key = order)
 
