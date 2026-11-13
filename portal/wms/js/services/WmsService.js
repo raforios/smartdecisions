@@ -30,6 +30,20 @@ export const ERRORS = {
     ELEMENTS_OVERLAP: 'Dos elementos, o un elemento y un pasillo, ocupan el mismo lugar.',
     LEVELS_WITHOUT_TYPE_LEVELS: 'Ese tipo de elemento no tiene niveles.',
     WAREHOUSE_HAS_LAYOUT: 'Ese almacén tiene pasillos o elementos: vacíalo antes de quitarlo.',
+    CITY_NOT_FOUND: 'La empresa no tiene instalaciones en esa ciudad.',
+    UNKNOWN_UNIT: 'La presentación de la línea no es del producto.',
+    BASE_UNIT_MISSING: 'Ninguna presentación es la base con factor 1.',
+    UNIT_REPEATED: 'Dos presentaciones del producto tienen el mismo nombre.',
+    LOT_REQUIRED: 'El producto se controla por lote y la línea no lo trae.',
+    EXPIRY_REQUIRED: 'El producto se controla por vencimiento y la línea no trae la fecha.',
+    DUPLICATE_REQUEST: 'Ya llegó otro ingreso con esa clave.',
+    IDEMPOTENCY_KEY_REQUIRED: 'Falta la clave del ingreso.',
+    REQUEST_NOT_FOUND: 'Ese ingreso no existe.',
+    LINE_NOT_FOUND: 'Esa línea no está en el ingreso.',
+    LOCATION_NOT_FOUND: 'Esa ubicación no está en las instalaciones de la ciudad del ingreso.',
+    REQUEST_CLOSED: 'Ese ingreso ya está cerrado.',
+    EXCEEDS_PENDING: 'Se ubica más de lo que falta de esa línea.',
+    EXCEEDS_CAPACITY: 'No cabe tanto en esa ubicación.',
     ROLE_NOT_ALLOWED: 'Tu rol no permite esta acción.'
 };
 
@@ -82,5 +96,12 @@ export const WmsService = {
     createElementType: (body) => call('/element-types', send('POST', body)),
     warehouseLayout: (warehouseId) => call(`/warehouses/${warehouseId}/layout`),
     saveWarehouseLayout: (warehouseId, body) => call(`/warehouses/${warehouseId}/layout`, send('PUT', body)),
-    warehouseLayoutVersions: (warehouseId) => call(`/warehouses/${warehouseId}/layout-versions`)
+    warehouseLayoutVersions: (warehouseId) => call(`/warehouses/${warehouseId}/layout-versions`),
+
+    listInbound: (city) => call(`/inbound?city=${encodeURIComponent(city)}`),
+    sendInbound: (body, key) => call('/inbound', { ...send('POST', body), headers: { 'Idempotency-Key': key } }),
+    proposal: (requestId, lineNumber, labelId) => call(`/inbound/${requestId}/lines/${lineNumber}/proposal` +
+        (labelId ? `?label_id=${encodeURIComponent(labelId)}` : '')),
+    place: (requestId, body) => call(`/inbound/${requestId}/placements`, send('POST', body)),
+    warehouseStock: (warehouseId) => call(`/warehouses/${warehouseId}/stock`)
 };

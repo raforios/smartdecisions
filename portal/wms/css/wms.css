@@ -188,6 +188,26 @@
     box-shadow: none;
 }
 
+/* ----------------------------------------------------------- Inbound -- */
+
+/* The lines of a receipt, dragged onto the plan. */
+.inbound-lines { display: grid; gap: 0.5rem; margin: 1rem 0 0.5rem; }
+.inbound-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.6rem 0.8rem;
+    border: 1px dashed var(--plan-warehouse-line);
+    border-radius: var(--radius-sm);
+    background: var(--plan-warehouse);
+    cursor: grab;
+}
+.inbound-line span { color: var(--muted); margin-right: auto; }
+.inbound-line.is-done { cursor: default; border-style: solid; border-color: var(--border); background: var(--bg-alt); }
+#receiptRows tr[data-id] { cursor: pointer; }
+#receiptRows tr.is-selected td { background: var(--bg-alt); font-weight: 700; }
+
 /* ------------------------------------------------------------- Narrow -- */
 
 @media (max-width: 1100px) {

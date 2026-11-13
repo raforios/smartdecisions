@@ -39,7 +39,8 @@ portal/wms/
         ├── FacilitiesPage.js    facilities: data, pin, outline and its measures
         ├── FacilityPlanPage.js  warehouses outlined inside the facility ground, on the map
         ├── WarehousePage.js     aisles and elements of a warehouse
-        └── HistoryPage.js       saved versions and their changes
+        ├── HistoryPage.js       saved versions and their changes
+        └── InboundPage.js       receipts of the city: drag a line onto the plan, confirm the proposal
 ```
 
 ## Run locally

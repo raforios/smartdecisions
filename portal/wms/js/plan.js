@@ -55,6 +55,7 @@ export class PlanEditor {
      * @param {string} [options.defs] - SVG patterns the looks may name as fills.
      * @param {{x: number, y: number}[]} [options.outline] - The walls, when the plan is not a rectangle.
      * @param {Function} [options.fits] - item → whether it stands within the walls.
+     * @param {boolean} [options.locked] - Items are selected but never moved (placing stock).
      */
     constructor(options) {
         Object.assign(this, { items: [], selectedId: null, drag: null }, options);
@@ -92,6 +93,10 @@ export class PlanEditor {
     grab(event, item) {
         if (this.readOnly) return;
         event.stopPropagation();
+        if (this.locked) {
+            this.select(item.id);
+            return;
+        }
         const at = this.point(event);
         this.drag = { id: item.id, dx: at.x - item.pos_x_m, dy: at.y - item.pos_y_m,
                       from: { x: item.pos_x_m, y: item.pos_y_m }, moved: false };
@@ -131,6 +136,13 @@ export class PlanEditor {
             return;
         }
         if (this.onDrop) this.onDrop(item, x, y);
+    }
+
+    /** The item under a point of the plan (aisles last), or null. */
+    itemAt(x, y) {
+        const under = this.items.filter((item) => x >= item.pos_x_m && x <= item.pos_x_m + item.width_m &&
+            y >= item.pos_y_m && y <= item.pos_y_m + item.length_m);
+        return under.find((item) => this.look(item).kind !== 'aisle') || under[0] || null;
     }
 
     /** Whether a rectangle lands on another one or out of the walls. */
@@ -220,6 +232,7 @@ export class PlanEditor {
 
     /** Arrow keys move the selected rectangle half a metre: dragging without a mouse. */
     nudge(event, item) {
+        if (this.locked) return;
         const steps = { ArrowLeft: [-SNAP_M, 0], ArrowRight: [SNAP_M, 0], ArrowUp: [0, -SNAP_M], ArrowDown: [0, SNAP_M] };
         if (event.key === 'Enter' && this.onOpen) {
             this.onOpen(item);

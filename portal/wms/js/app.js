@@ -12,12 +12,16 @@ import { mountFacilities } from './pages/FacilitiesPage.js';
 import { mountFacilityPlan } from './pages/FacilityPlanPage.js';
 import { mountWarehouse } from './pages/WarehousePage.js';
 import { mountHistory } from './pages/HistoryPage.js';
+import { mountInbound } from './pages/InboundPage.js';
 
 const MENU = [
     { group: 'Instalación', items: [
         { id: 'facilities', label: 'Instalaciones', icon: 'pin', mount: mountFacilities },
         { id: 'plan', label: 'Plano de la instalación', icon: 'home', mount: mountFacilityPlan },
         { id: 'warehouse', label: 'Layout del almacén', icon: 'stock', mount: mountWarehouse }
+    ] },
+    { group: 'Operación', items: [
+        { id: 'inbound', label: 'Ingresos', icon: 'download', mount: mountInbound }
     ] },
     { group: 'Seguimiento', items: [
         { id: 'history', label: 'Historial del layout', icon: 'clock', mount: mountHistory }
@@ -70,7 +74,9 @@ async function show(name) {
         await found.item.mount(container, { go: (section) => { location.hash = section; }, view });
     } catch (error) {
         // The service did not answer (or refused): the page says so instead of
-        // staying on «Cargando…».
+        // staying on «Cargando…». The console keeps the cause for whoever
+        // looks into it.
+        console.error(error);
         container.innerHTML = `<div class="card"><p>${escapeHtml(errorText(error,
             'El servicio del WMS no respondió. Intenta de nuevo en unos segundos.'))}</p></div>`;
     }
