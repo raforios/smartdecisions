@@ -87,7 +87,8 @@ def coordinate() -> Column:
 
 def metres() -> Column:
     '''
-        A length in metres, to the centimetre.
+        A length to two decimals: metres on the plans (to the centimetre),
+        centimetres on a presentation; the column's name says which.
     '''
     return Column(Numeric(8, 2), nullable = False)
 
@@ -197,7 +198,7 @@ class WarehouseVertex(Base):  # pylint: disable=too-few-public-methods
 # The complements register their tables on import: every table of the model
 # exists once this module is loaded, whichever of them a caller imports.
 # pylint: disable=wrong-import-position,cyclic-import,unused-import
-from models import wms_history, wms_layout, wms_layout_history
+from models import wms_history, wms_inbound, wms_layout, wms_layout_history
 # pylint: enable=wrong-import-position,cyclic-import,unused-import
 
 MODEL_TABLES = [table for table in Base.metadata.sorted_tables

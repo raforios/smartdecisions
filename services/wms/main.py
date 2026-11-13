@@ -30,6 +30,7 @@ from core.environment import load_and_validate_env_vars
 from core.logger_config import custom_logger as logger
 from models.wms import MODEL_TABLES
 from routes.wms import router as wms_router
+from routes.wms_inbound import router as wms_inbound_router
 from routes.wms_layout import router as wms_layout_router
 
 from schemas.health import TableHealth, TablesHealthResponse, TableState
@@ -256,6 +257,7 @@ app.add_middleware(
 
 app.include_router(wms_router)
 app.include_router(wms_layout_router)
+app.include_router(wms_inbound_router)
 
 
 def run_local() -> None:

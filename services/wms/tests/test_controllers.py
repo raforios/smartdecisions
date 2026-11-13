@@ -12,6 +12,7 @@ import pytest
 
 from core import utils
 from controllers import wms as controllers
+from controllers import wms_inbound as inbound_controllers
 from controllers import wms_layout as layout_controllers
 from schemas.wms import (
     FacilitiesResponse,
@@ -19,6 +20,12 @@ from schemas.wms import (
     LayoutVersionsResponse,
     WarehouseOut,
     WarehousesResponse
+)
+from schemas.wms_inbound import (
+    InboundAccepted,
+    InboundListResponse,
+    InboundStatusOut,
+    ProductsResponse
 )
 from schemas.wms_layout import (
     AisleIn,
@@ -29,6 +36,7 @@ from schemas.wms_layout import (
     LayoutOut,
     WarehouseLayoutVersionsResponse
 )
+from tests.test_wms_inbound import receipt
 from tests.layout_fixtures import (  # pylint: disable=unused-import
     A1,
     A2,
@@ -134,3 +142,23 @@ def test_the_inside_endpoints_return_their_models(
     assert [aisle.number for aisle in read.aisles] == [1]
     assert isinstance(versions, WarehouseLayoutVersionsResponse) and len(versions.items) == 1
     assert audited[-2:] == [('ElementType', 'CREATE'), ('WarehouseLayout', 'UPDATE')]
+
+
+def test_the_vender_endpoints_return_their_models(
+    db,
+    audited
+):
+    '''A receipt, its status, the receipts of a city and the products.'''
+    common = {'db': db, 'owner': CLIENT, 'request': None, 'current_user': MANAGER}
+    asyncio.run(controllers.create_facility_controller(facility = facility_in(), **common))
+    accepted = asyncio.run(inbound_controllers.receive_inbound_controller(
+        target = (receipt(), 'NI-000123'), **common))
+    status = asyncio.run(inbound_controllers.inbound_status_controller(
+        request_id = int(accepted.request_id), **common))
+    listed = asyncio.run(inbound_controllers.list_inbound_controller(city = 'Cochabamba', **common))
+    products = asyncio.run(inbound_controllers.list_products_controller(**common))
+
+    assert isinstance(accepted, InboundAccepted) and isinstance(status, InboundStatusOut)
+    assert isinstance(listed, InboundListResponse) and len(listed.items) == 1
+    assert isinstance(products, ProductsResponse) and len(products.items) == 1
+    assert audited[-1] == ('InboundRequest', 'CREATE')

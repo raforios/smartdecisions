@@ -46,6 +46,10 @@ All of them require `Authorization: Bearer <jwt>` unless stated otherwise.
 | `GET` | `/v1/wms/warehouses/{warehouse_id}/layout` | The inside of a warehouse: its plan in metres, aisles, elements and their locations |
 | `PUT` | `/v1/wms/warehouses/{warehouse_id}/layout` | Save the whole inside at once (ADMIN, MANAGER) |
 | `GET` | `/v1/wms/warehouses/{warehouse_id}/layout-versions` | The saved versions of the inside, latest first |
+| `POST` | `/v1/wms/inbound` | VENDER sends a receipt (initial load or goods that arrive) by city; header `Idempotency-Key`; answers 202 |
+| `GET` | `/v1/wms/inbound/{request_id}` | Where a receipt stands, per line how much was placed; never where |
+| `GET` | `/v1/wms/inbound?city=` | The receipts to place, of a city, latest first |
+| `GET` | `/v1/wms/products` | The client's products with their presentations and measures |
 
 Outlines are vertices in order (`lat`, `lng`), at least three, closed implicitly. Surface, perimeter, sides and the box that holds an outline are computed on every answer, never stored (`services/wms_geometry.py`, the same rules as `portal/wms/js/geo.js`). A warehouse may lean on the ground's border or share a wall with another warehouse, never floor.
 
@@ -64,6 +68,11 @@ Inside a warehouse everything is in metres on the warehouse's own plan: x along 
 | `wms_warehouse_vertices` | The vertices of its walls, in order |
 | `wms_layout_versions` | One save of a facility's plan: number, note, who, when |
 | `wms_layout_changes` | Each change of a version: entity, action, code before and after |
+| `wms_products` | A product of the client by its VENDER SKU: description, category, brand, lot and expiry control, base unit |
+| `wms_product_units` | Its presentations: factor to the base unit, barcode, outer measures in cm, weight |
+| `wms_lots` | Its lots with their dates |
+| `wms_inbound_requests` | A receipt from VENDER for a city: kind, reference, supplier, idempotency key and the hash of what arrived, status |
+| `wms_inbound_lines` | Its lines: product, presentation, quantity, lot |
 | `wms_warehouse_plans` | A warehouse's own plan: origin and angle, fixed once |
 | `wms_element_types` | The client's kinds of element: code, name, letter in the codes, levels or not, pivot area, colour |
 | `wms_aisles` | The aisles of a warehouse: number, name, strip of floor, module length |
