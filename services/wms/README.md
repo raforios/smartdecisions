@@ -32,6 +32,17 @@ All of them require `Authorization: Bearer <jwt>` unless stated otherwise.
 | `GET` | `/v1/wms/health` | Public healthcheck |
 | `GET` | `/v1/wms/health/tables` | State of every table (ADMIN) |
 | `GET` | `/v1/wms/docs` | Swagger UI |
+| `GET` | `/v1/wms/facilities` | The client's facilities, each with its ground and measures |
+| `POST` | `/v1/wms/facilities` | Register a facility with its closed ground (ADMIN, MANAGER) |
+| `GET` | `/v1/wms/facilities/{facility_id}` | One facility |
+| `PUT` | `/v1/wms/facilities/{facility_id}` | Correct a facility or reshape its ground; every warehouse must still fit (ADMIN, MANAGER) |
+| `GET` | `/v1/wms/facilities/{facility_id}/warehouses` | Its active warehouses, with code, walls and measures |
+| `POST` | `/v1/wms/facilities/{facility_id}/warehouses` | Add a warehouse inside the ground, sharing no floor (ADMIN, MANAGER) |
+| `PUT` | `/v1/wms/warehouses/{warehouse_id}` | Rename, change the height of or reshape a warehouse (ADMIN, MANAGER) |
+| `DELETE` | `/v1/wms/warehouses/{warehouse_id}` | Take a warehouse off the plan; its number is never reused (ADMIN, MANAGER) |
+| `GET` | `/v1/wms/facilities/{facility_id}/layout-versions` | The saved versions of the plan, latest first |
+
+Outlines are vertices in order (`lat`, `lng`), at least three, closed implicitly. Surface, perimeter, sides and the box that holds an outline are computed on every answer, never stored (`services/wms_geometry.py`, the same rules as `portal/wms/js/geo.js`). A warehouse may lean on the ground's border or share a wall with another warehouse, never floor.
 
 -----
 
@@ -40,6 +51,13 @@ All of them require `Authorization: Bearer <jwt>` unless stated otherwise.
 | Table | Holds |
 | :--- | :--- |
 | `wms_parameters` | The service's business values (`docs/parametros.md`) |
+| `wms_facilities` | A client's site: data, coordinates, city (VENDER routes by city) |
+| `wms_facility_vertices` | The vertices of its ground, in order |
+| `wms_warehouses` | A warehouse of a facility: number (code `A<n>`), name, height; inactive when removed |
+| `wms_warehouse_vertices` | The vertices of its walls, in order |
+| `wms_layout_versions` | One save of a facility's plan: number, note, who, when |
+| `wms_layout_changes` | Each change of a version: entity, action, code before and after |
+| `wms_version_warehouses`, `wms_version_warehouse_vertices` | The warehouses as they were in a version; the model's only redundancy, on purpose: the history is what the plan was then |
 
 -----
 

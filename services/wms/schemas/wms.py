@@ -1,10 +1,18 @@
 '''
-    WMS Schemas: the codes the service answers with.
+    WMS Schemas: what the layout endpoints receive and answer, and the codes
+    the service answers with.
 
     The service returns data and stable codes, never text: the portal and
-    VENDER translate them.
+    VENDER translate them. Measures derived from an outline (surface,
+    perimeter, sides) are never stored: they come with every answer.
 '''
+from datetime import datetime
 from enum import Enum
+
+from pydantic import BaseModel, Field
+
+# The portal asks for the number of vertices beforehand within these bounds.
+MAX_VERTICES = 50
 
 
 class ParameterType(str, Enum):
@@ -13,3 +21,150 @@ class ParameterType(str, Enum):
     '''
     NUMBER = 'NUMBER'
     TEXT = 'TEXT'
+
+
+class WmsError(str, Enum):
+    '''
+        Why a layout request was refused.
+    '''
+    FACILITY_NOT_FOUND = 'FACILITY_NOT_FOUND'
+    FACILITY_CODE_EXISTS = 'FACILITY_CODE_EXISTS'
+    WAREHOUSE_NOT_FOUND = 'WAREHOUSE_NOT_FOUND'
+    TOO_FEW_VERTICES = 'TOO_FEW_VERTICES'
+    OUTLINE_CROSSES_ITSELF = 'OUTLINE_CROSSES_ITSELF'
+    OUTLINE_WITHOUT_SURFACE = 'OUTLINE_WITHOUT_SURFACE'
+    WAREHOUSE_OUTSIDE_SITE = 'WAREHOUSE_OUTSIDE_SITE'
+    WAREHOUSES_OVERLAP = 'WAREHOUSES_OVERLAP'
+
+
+class LayoutEntity(str, Enum):
+    '''
+        What a change of the layout touched.
+    '''
+    WAREHOUSE = 'WAREHOUSE'
+
+
+class LayoutAction(str, Enum):
+    '''
+        What a change of the layout did.
+    '''
+    CREATE = 'CREATE'
+    UPDATE = 'UPDATE'
+    RESHAPE = 'RESHAPE'
+    DELETE = 'DELETE'
+
+
+class Vertex(BaseModel):
+    '''
+        One vertex of an outline, in order.
+    '''
+    lat: float = Field(..., ge = -90, le = 90, description = 'Latitude.')
+    lng: float = Field(..., ge = -180, le = 180, description = 'Longitude.')
+
+
+class FacilityIn(BaseModel):
+    '''
+        A facility: its data, where it is and its ground.
+    '''
+    code: str = Field(..., min_length = 1, max_length = 40, description = 'Unique per client.')
+    name: str = Field(..., min_length = 1, max_length = 120)
+    city: str = Field(..., min_length = 1, max_length = 80,
+                      description = 'As VENDER names it: receipts and orders come by city.')
+    address: str | None = Field(None, max_length = 200)
+    phone: str | None = Field(None, max_length = 40)
+    email: str | None = Field(None, max_length = 120)
+    lat: float = Field(..., ge = -90, le = 90, description = 'Where the facility is.')
+    lng: float = Field(..., ge = -180, le = 180)
+    boundary: list[Vertex] = Field(..., min_length = 3, max_length = MAX_VERTICES,
+                                   description = 'The ground, vertex by vertex, closed.')
+
+
+class OutlineMeasures(BaseModel):
+    '''
+        What is measured from an outline, in metres; never stored.
+    '''
+    area_m2: float
+    perimeter_m: float
+    sides_m: list[float]
+    width_m: float = Field(..., description = 'East to west across the outline.')
+    length_m: float = Field(..., description = 'North to south across the outline.')
+
+
+class FacilityOut(FacilityIn):
+    '''
+        A facility as stored, with its measures.
+    '''
+    facility_id: int
+    measures: OutlineMeasures
+    created_at: datetime
+
+
+class FacilitiesResponse(BaseModel):
+    '''
+        The client's facilities.
+    '''
+    items: list[FacilityOut]
+
+
+class WarehouseIn(BaseModel):
+    '''
+        A warehouse inside its facility's ground, outlined by its walls.
+    '''
+    name: str = Field(..., min_length = 1, max_length = 120)
+    height_m: float = Field(..., gt = 0, le = 100)
+    boundary: list[Vertex] = Field(..., min_length = 3, max_length = MAX_VERTICES)
+    note: str | None = Field(None, max_length = 200, description = 'Why the plan changed.')
+
+
+class WarehouseOut(BaseModel):
+    '''
+        A warehouse as stored, with its code (`A` and its number) and its
+        measures.
+    '''
+    warehouse_id: int
+    facility_id: int
+    number: int
+    code: str
+    name: str
+    height_m: float
+    boundary: list[Vertex]
+    measures: OutlineMeasures
+
+
+class WarehousesResponse(BaseModel):
+    '''
+        The active warehouses of a facility.
+    '''
+    items: list[WarehouseOut]
+
+
+class LayoutChangeOut(BaseModel):
+    '''
+        One change of a saved version.
+    '''
+    entity: LayoutEntity
+    entity_id: int
+    action: LayoutAction
+    old_code: str | None
+    new_code: str | None
+
+
+class LayoutVersionOut(BaseModel):
+    '''
+        One saved version of a facility's plan: who, when, why, what changed
+        one by one, and the warehouses as they were.
+    '''
+    version_id: int
+    number: int
+    note: str | None
+    created_by: str
+    created_at: datetime
+    changes: list[LayoutChangeOut]
+    warehouses: list[WarehouseOut]
+
+
+class LayoutVersionsResponse(BaseModel):
+    '''
+        The versions of a facility's plan, the latest first.
+    '''
+    items: list[LayoutVersionOut]
