@@ -44,6 +44,11 @@ export const ERRORS = {
     ORDER_LINE_NOT_FOUND: 'Ese producto no está en el pedido.',
     ORDER_CLOSED: 'Ese pedido ya está cerrado.',
     PICK_EXCEEDS_RESERVED: 'Se marca más de lo que quedaba apartado para ese producto.',
+    SAME_LOCATION: 'Es la misma ubicación.',
+    STOCK_NOT_HERE: 'Esa ubicación no tiene tanto de ese producto.',
+    STOCK_RESERVED: 'Parte de eso está apartado para un pedido: no se mueve.',
+    PIVOT_REQUIRED: 'El intercambio necesita un área pivote en el almacén.',
+    PRODUCT_NOT_FOUND: 'Ese producto no existe.',
     ROLE_NOT_ALLOWED: 'Tu rol no permite esta acción.'
 };
 
@@ -108,5 +113,9 @@ export const WmsService = {
 
     listOutbound: (city) => call(`/outbound?city=${encodeURIComponent(city)}`),
     sendOutbound: (body, key) => call('/outbound', { ...send('POST', body), headers: { 'Idempotency-Key': key } }),
-    pick: (orderId, body) => call(`/outbound/${orderId}/picks`, send('POST', body))
+    pick: (orderId, body) => call(`/outbound/${orderId}/picks`, send('POST', body)),
+
+    move: (body) => call('/movements', send('POST', body)),
+    swap: (body) => call('/movements/swap', send('POST', body)),
+    movements: (warehouseId) => call(`/warehouses/${warehouseId}/movements`)
 };

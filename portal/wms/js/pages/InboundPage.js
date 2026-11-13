@@ -39,9 +39,11 @@ function linesMarkup(receipt) {
         const pending = pendingOf(line);
         return `<div class="inbound-line${pending <= 0 ? ' is-done' : ''}" draggable="${pending > 0}"
                      data-line="${index + 1}">
-            <strong>${escapeHtml(line.sku)}</strong>${line.lot ? ` · lote ${escapeHtml(line.lot)}` : ''}
+            <strong>${escapeHtml(line.sku)}</strong> ${escapeHtml(line.description || '')}${line.lot ? ` · lote ${escapeHtml(line.lot)}` : ''}
             <span>${pending > 0 ? `${pending} ${escapeHtml(line.unit)} por ubicar de ${line.quantity}`
                 : `${line.quantity} ${escapeHtml(line.unit)} ubicados`}</span>
+            ${line.placements?.length ? `<p class="placed-in">Ubicado en: ${line.placements.map((part) =>
+                `<span class="code">${escapeHtml(part.code)}</span> ${part.quantity}`).join(' · ')}</p>` : ''}
             ${pending > 0 ? '<button type="button" class="btn btn-ghost btn-small propose" data-btn-icon="play">Proponer</button>' : ''}
         </div>`;
     }).join('')}</div>

@@ -1,0 +1,220 @@
+/**
+ * Moving products between locations, and the kárdex.
+ *
+ * Select an element to see what each level holds. A product is dragged from
+ * the panel onto another element of the plan to move it there (all or part,
+ * to the level chosen). «Intercambiar» exchanges two locations through the
+ * pivot area in three steps, all of them recorded. What an order set aside
+ * does not move.
+ */
+import { WmsService, errorText } from '../services/WmsService.js';
+import { elementTypes, listFacilities, listWarehouses, warehouseLayout } from '../store.js';
+import { escapeHtml, notify, selection, stamp } from '../ui.js';
+import { PlanEditor } from '../plan.js';
+
+const KINDS = { PUTAWAY: 'Ubicación', RELOCATE: 'Movimiento', PICK: 'Salida', ADJUST: 'Ajuste' };
+
+function kardexMarkup(movements) {
+    return movements.slice(0, 40).map((one) => `<tr>
+        <td>${stamp(one.created_at)}</td><td>${KINDS[one.kind] || escapeHtml(one.kind)}</td>
+        <td><strong>${escapeHtml(one.sku)}</strong>${one.lot ? ` · ${escapeHtml(one.lot)}` : ''}</td>
+        <td class="numeric">${one.quantity} ${escapeHtml(one.base_unit)}</td>
+        <td><span class="code">${escapeHtml(one.from_code || '—')}</span></td>
+        <td><span class="code">${escapeHtml(one.to_code || '—')}</span></td>
+        <td>${escapeHtml(one.created_by)}</td></tr>`).join('')
+        || '<tr class="empty-row"><td colspan="7">Todavía no hay movimientos en este almacén.</td></tr>';
+}
+
+export async function mountMovements(host, { go, view }) {
+    const facilities = await listFacilities();
+    const facility = facilities.find((one) => one.id === selection.facility) || facilities[0];
+    if (!facility) {
+        host.innerHTML = '<div class="card"><p>Primero crea una instalación.</p></div>';
+        return;
+    }
+    selection.facility = facility.id;
+    const warehouses = await listWarehouses(facility.id);
+    const current = warehouses.find((one) => one.id === selection.warehouse) || warehouses[0];
+    if (!current) {
+        host.innerHTML = '<div class="card"><p>Esta instalación todavía no tiene almacenes.</p></div>';
+        return;
+    }
+    selection.warehouse = current.id;
+    const [types, layout, stock, kardex] = await Promise.all([
+        elementTypes(), warehouseLayout(current), WmsService.warehouseStock(current.id),
+        WmsService.movements(current.id)]);
+    const warehouse = layout.warehouse;
+    const byLabel = new Map(stock.locations.map((one) => [one.label_id, one]));
+    const pivots = layout.elements.filter((one) => (types.find((type) => type.code === one.type) || {}).is_pivot);
+    // A swap being chosen: the first location, waiting for the second.
+    let swapping = null;
+
+    host.innerHTML = `
+        <header class="sd-page-head"><div>
+            <h1>Movimientos · ${escapeHtml(current.code)} ${escapeHtml(current.name)}</h1>
+            <p>Arrastra un producto desde el panel hasta otro elemento para moverlo. Para intercambiar dos posiciones,
+               el sistema usa el área pivote en tres pasos y los registra todos.</p>
+        </div>
+        <label class="field warehouse-pick"><span>Almacén</span>
+            <select id="warehousePick">${warehouses.map((one) => `<option value="${escapeHtml(one.id)}"
+                ${one.id === current.id ? 'selected' : ''}>${escapeHtml(one.code)} · ${escapeHtml(one.name)}</option>`).join('')}
+            </select></label>
+        </header>
+        <div class="plan-layout">
+            <section class="card plan-card"><div class="plan-host" id="planHost"></div></section>
+            <aside class="card plan-panel" id="movePanel"><p class="muted">Selecciona un elemento para ver qué guarda.</p></aside>
+        </div>
+        <section class="card">
+            <h3>Kárdex</h3>
+            <div class="table-wrapper"><table class="data-table">
+                <thead><tr><th>Fecha</th><th>Tipo</th><th>Producto</th><th class="numeric">Cantidad</th>
+                    <th>Desde</th><th>Hasta</th><th>Usuario</th></tr></thead>
+                <tbody>${kardexMarkup(kardex.items)}</tbody>
+            </table></div>
+        </section>`;
+
+    const panel = host.querySelector('#movePanel');
+    const reload = () => mountMovements(host, { go, view });
+    const typeOf = (element) => types.find((one) => one.code === element.type) || {};
+    const holds = (element) => element.locations.some((spot) => byLabel.has(spot.label_id));
+    const editor = new PlanEditor({
+        host: host.querySelector('#planHost'), width: warehouse.width_m, length: warehouse.length_m,
+        outline: warehouse.outline, locked: true,
+        look: (item) => (item.entity === 'AISLE'
+            ? { kind: 'aisle', fill: 'var(--plan-aisle)', stroke: 'var(--plan-aisle-line)', label: `P${item.number}` }
+            : { kind: 'element', fill: typeOf(item).color, stroke: holds(item) ? 'var(--plan-selected)' : 'var(--plan-element-line)',
+                label: `${item.locations[0]?.code.replace(`A${warehouse.number}`, '').replace(/N\d+$/, '') || ''}${holds(item) ? ' ●' : ''}`,
+                title: item.locations.map((spot) => spot.code).join(', ') }),
+        onSelect: (item) => (swapping ? chooseSecond(item) : contents(item))
+    });
+    editor.setItems([...layout.aisles.map((one) => ({ ...one, entity: 'AISLE' })),
+                     ...layout.elements.map((one) => ({ ...one, entity: 'ELEMENT' }))]);
+
+    function contents(item) {
+        if (!item || item.entity !== 'ELEMENT') {
+            panel.innerHTML = '<p class="muted">Selecciona un elemento para ver qué guarda.</p>';
+            return;
+        }
+        panel.innerHTML = `<h3>${escapeHtml(typeOf(item).name || '')}</h3>${item.locations.map((spot) => {
+            const held = byLabel.get(spot.label_id);
+            return `<div class="move-spot">
+                <p class="panel-label">${escapeHtml(spot.code)}${held ? ` · ${held.used_volume_pct}% lleno` : ''}</p>
+                ${held ? held.items.map((one, index) => `<div class="move-item" draggable="true"
+                        data-label="${escapeHtml(spot.label_id)}" data-index="${index}">
+                    <span class="drag-grip" aria-hidden="true">⠿</span>
+                    <strong>${escapeHtml(one.sku)}</strong>${one.lot ? ` lote ${escapeHtml(one.lot)}` : ''}
+                    · ${one.quantity} ${escapeHtml(one.base_unit)}</div>`).join('') : '<p class="muted small">Vacío.</p>'}
+                <button type="button" class="btn btn-ghost btn-small swap" data-label="${escapeHtml(spot.label_id)}"
+                    data-btn-icon="refresh">Intercambiar con…</button>
+            </div>`;
+        }).join('')}`;
+        panel.querySelectorAll('.move-item').forEach((row) => {
+            row.addEventListener('dragstart', (event) => event.dataTransfer.setData('application/x-wms-stock',
+                JSON.stringify({ label: row.dataset.label, index: Number(row.dataset.index) })));
+        });
+        panel.querySelectorAll('.swap').forEach((button) => {
+            button.addEventListener('click', () => {
+                if (!pivots.length) {
+                    notify('Este almacén no tiene área pivote: agrégala en su layout.', 'error');
+                    return;
+                }
+                swapping = { first: button.dataset.label };
+                notify('Elige en el plano el elemento con el que se intercambia.', 'info');
+            });
+        });
+    }
+
+    function codeOf(labelId) {
+        const spot = layout.elements.flatMap((one) => one.locations).find((one) => one.label_id === labelId);
+        return spot ? spot.code : labelId;
+    }
+
+    function chooseSecond(item) {
+        if (!item || item.entity !== 'ELEMENT') return;
+        const first = swapping.first;
+        swapping = null;
+        const pivot = pivots[0].locations[0];
+        panel.innerHTML = `
+            <form id="swapForm" class="panel-form" novalidate>
+                <h3>Intercambiar <span class="code">${escapeHtml(codeOf(first))}</span></h3>
+                <label class="field"><span>con</span><select name="second">${item.locations.map((spot) =>
+                    `<option value="${escapeHtml(spot.label_id)}">${escapeHtml(spot.code)}</option>`).join('')}</select></label>
+                <ol class="swap-steps">
+                    <li>Lo de <span class="code">${escapeHtml(codeOf(first))}</span> baja al área pivote <span class="code">${escapeHtml(pivot.code)}</span>.</li>
+                    <li>Lo de la segunda posición sube a <span class="code">${escapeHtml(codeOf(first))}</span>.</li>
+                    <li>Lo del área pivote va a la segunda posición.</li>
+                </ol>
+                <div class="form-actions">
+                    <button type="button" class="btn btn-cancel btn-small" data-btn-icon="close" id="swapCancel">Cancelar</button>
+                    <button type="submit" class="btn btn-save btn-small" data-btn-icon="check">Intercambiar</button>
+                </div>
+            </form>`;
+        const form = panel.querySelector('#swapForm');
+        form.querySelector('#swapCancel').addEventListener('click', () => contents(null));
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            try {
+                const made = await WmsService.swap({ first_label: first, second_label: form.elements.second.value,
+                                                     pivot_label: pivot.label_id });
+                notify(`Intercambio hecho en ${made.items.length} paso${made.items.length === 1 ? '' : 's'}.`, 'success');
+            } catch (error) {
+                notify(errorText(error, 'El servicio no respondió: nada se movió.'), 'error');
+                return;
+            }
+            await reload();
+        });
+    }
+
+    function moveForm(origin, item, target) {
+        panel.innerHTML = `
+            <form id="moveForm" class="panel-form" novalidate>
+                <h3>Mover <strong>${escapeHtml(item.sku)}</strong>${item.lot ? ` lote ${escapeHtml(item.lot)}` : ''}</h3>
+                <p>Desde <span class="code">${escapeHtml(codeOf(origin))}</span>, hay ${item.quantity} ${escapeHtml(item.base_unit)}.</p>
+                <label class="field"><span>Hasta</span><select name="to">${target.locations.map((spot) =>
+                    `<option value="${escapeHtml(spot.label_id)}">${escapeHtml(spot.code)}</option>`).join('')}</select></label>
+                <label class="field"><span>Cantidad (${escapeHtml(item.base_unit)})</span>
+                    <input type="number" name="quantity" min="1" step="1" value="${item.quantity}"></label>
+                <div class="form-actions">
+                    <button type="button" class="btn btn-cancel btn-small" data-btn-icon="close" id="moveCancel">Cancelar</button>
+                    <button type="submit" class="btn btn-save btn-small" data-btn-icon="check">Mover</button>
+                </div>
+            </form>`;
+        const form = panel.querySelector('#moveForm');
+        form.querySelector('#moveCancel').addEventListener('click', () => contents(null));
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const quantity = Number(String(form.elements.quantity.value).replace(',', '.'));
+            if (!(quantity > 0)) return;
+            try {
+                await WmsService.move({ from_label: origin, to_label: form.elements.to.value, sku: item.sku,
+                                        lot: item.lot, quantity });
+                notify('Movido.', 'success');
+            } catch (error) {
+                notify(errorText(error, 'El servicio no respondió: nada se movió.'), 'error');
+                return;
+            }
+            await reload();
+        });
+    }
+
+    const svg = host.querySelector('#planHost svg');
+    svg.addEventListener('dragover', (event) => event.preventDefault());
+    svg.addEventListener('drop', (event) => {
+        event.preventDefault();
+        const data = event.dataTransfer.getData('application/x-wms-stock');
+        if (!data) return;
+        const { label, index } = JSON.parse(data);
+        const at = editor.point(event);
+        const target = editor.itemAt(at.x, at.y);
+        if (!target || target.entity !== 'ELEMENT') {
+            notify('Suelta el producto sobre un rack, un estante, un palet o una zona de piso.', 'error');
+            return;
+        }
+        moveForm(label, byLabel.get(label).items[index], target);
+    });
+
+    host.querySelector('#warehousePick').addEventListener('change', (event) => {
+        selection.warehouse = event.target.value;
+        reload();
+    });
+}
