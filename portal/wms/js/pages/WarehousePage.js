@@ -8,14 +8,23 @@
  * and waits for the user to confirm.
  */
 import { assignAisles, DEFAULT_BAY_M, elementCode, locationCodes, runsAcross, sharedBays } from '../codes.js';
+import { liesWithin } from '../geo.js';
 import { freeSpot, overlaps, PlanEditor } from '../plan.js';
+import { errorText } from '../services/WmsService.js';
 import { elementTypes, listFacilities, listWarehouses, savePlan, warehouseLayout } from '../store.js';
 import {
-    currentUser, escapeHtml, guardLeave, metres, notify, numberOf, pendingCount, saveBar, selection
+    escapeHtml, guardLeave, metres, notify, numberOf, pendingCount, saveBar, selection
 } from '../ui.js';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const SHOWN_CHANGES = 12;
+const MAX_LEVELS = 12;
+/** The floor a rectangle of the plan covers, as its corners. */
+const corners = (item) => [
+    { x: item.pos_x_m, y: item.pos_y_m }, { x: item.pos_x_m + item.width_m, y: item.pos_y_m },
+    { x: item.pos_x_m + item.width_m, y: item.pos_y_m + item.length_m },
+    { x: item.pos_x_m, y: item.pos_y_m + item.length_m }];
+const totalHeight = (item) => item.level_heights.reduce((sum, height) => sum + height, 0);
 /**
  * An aisle on the plan: its number, which goes in the codes, and its name when
  * the warehouse calls it something else («Galletas», «Saldos»).
@@ -52,9 +61,10 @@ export async function mountWarehouse(host, { go, view }) {
     host.innerHTML = `
         <header class="sd-page-head"><div>
             <h1>${escapeHtml(warehouse.code)} · ${escapeHtml(warehouse.name)}</h1>
-            <p>${escapeHtml(facility.name)} · ${metres(warehouse.width_m)} × ${metres(warehouse.length_m)},
-               ${metres(warehouse.height_m)} de alto. Cada elemento toma el pasillo que tiene al lado y el número
-               del módulo donde está: impares de un lado, pares del otro.</p>
+            <p>${escapeHtml(facility.name)} · plano de ${metres(warehouse.width_m)} × ${metres(warehouse.length_m)}
+               a lo largo de su pared más larga, ${metres(warehouse.height_m)} de alto. Replica el almacén como está:
+               cada elemento toma el pasillo que tiene al lado y el número del módulo donde está, impares de un
+               lado y pares del otro.</p>
         </div>
         <label class="field warehouse-pick"><span>Almacén</span>
             <select id="warehousePick">${warehouses.map((one) => `<option value="${escapeHtml(one.id)}"
@@ -71,8 +81,8 @@ export async function mountWarehouse(host, { go, view }) {
                             <select name="type">${types.map((one) => `<option value="${one.code}">${escapeHtml(one.name)}</option>`).join('')}</select></label>
                         <label class="field"><span>Ancho (m)</span><input type="number" name="width_m" step="0.1" min="0.5" required></label>
                         <label class="field"><span>Fondo (m)</span><input type="number" name="length_m" step="0.1" min="0.5" required></label>
-                        <label class="field"><span>Alto (m)</span><input type="number" name="height_m" step="0.1" min="0"></label>
-                        <label class="field" data-levels><span>Niveles</span><input type="number" name="levels" min="1" max="12"></label>
+                        <label class="field" data-levels><span>Niveles</span><input type="number" name="levels" min="1" max="${MAX_LEVELS}"></label>
+                        <label class="field"><span id="levelHeightLabel">Alto por nivel (m)</span><input type="number" name="level_height" step="0.05" min="0.1" required></label>
                         <label class="field"><span id="palletsLabel">Palets por nivel</span><input type="number" name="capacity_pallets" min="0"></label>
                         <label class="field"><span>Peso máx. (kg)</span><input type="number" name="capacity_weight_kg" min="0"></label>
                         <button type="submit" class="btn btn-primary" data-btn-icon="plus">Agregar elemento</button>
@@ -97,11 +107,17 @@ export async function mountWarehouse(host, { go, view }) {
     let pending = null;
     const refreshBar = saveBar(host.querySelector('#saveBarHost'), {
         onSave: async (note) => {
-            const version = await savePlan({ scope: 'WAREHOUSE', scopeId: warehouse.id, items: draft,
-                                             codeOf: (item) => codeOf(item), note, user: currentUser() });
-            saved = clone(draft);
-            refresh();
-            notify(version ? `Versión ${version.version} del layout guardada.` : 'No había cambios.', 'success');
+            let version;
+            try {
+                version = await savePlan({ scopeId: warehouse.id, items: draft, note });
+            } catch (error) {
+                notify(errorText(error, 'El servicio no respondió: el layout no se guardó.'), 'error');
+                return;
+            }
+            notify(version ? `Versión ${version} del layout guardada.` : 'No había cambios.', 'success');
+            // Read again: the service gives the new aisles and elements their ids.
+            saved = draft;
+            await mountWarehouse(host, { go, view });
         },
         onDiscard: () => {
             draft = clone(saved);
@@ -114,6 +130,7 @@ export async function mountWarehouse(host, { go, view }) {
 
     const editor = new PlanEditor({
         host: host.querySelector('#planHost'), width: warehouse.width_m, length: warehouse.length_m,
+        outline: warehouse.outline, fits: (item) => insideWalls(item),
         look: (item) => {
             if (item.entity === 'AISLE') {
                 return { kind: 'aisle', fill: 'url(#aisleStripes)', stroke: 'var(--plan-aisle-line)',
@@ -123,7 +140,7 @@ export async function mountWarehouse(host, { go, view }) {
             const code = codeOf(item);
             return { kind: 'element', fill: type.color, stroke: 'var(--plan-element-line)',
                      label: code.replace(`A${warehouse.number}`, ''),
-                     title: `${code} · ${type.name}${type.has_levels ? ` · ${item.levels} niveles` : ''}` };
+                     title: `${code} · ${type.name}${type.has_levels ? ` · ${item.level_heights.length} niveles` : ''}` };
         },
         onSelect: (item) => paint(item),
         onDrop: (item, x, y) => propose(draft.map((one) => (one.id === item.id ? { ...one, pos_x_m: x, pos_y_m: y } : one)),
@@ -132,6 +149,11 @@ export async function mountWarehouse(host, { go, view }) {
         onOpen: () => {},
         defs: AISLE_STRIPES
     });
+
+    /** Whether a rectangle stands within the warehouse's walls. */
+    function insideWalls(item) {
+        return liesWithin(corners(item), warehouse.outline);
+    }
 
     /** Numbers the elements of a new arrangement by their aisles. */
     function arrange(items) {
@@ -201,11 +223,16 @@ export async function mountWarehouse(host, { go, view }) {
             <form id="itemForm" class="panel-form" novalidate>
                 <h3>${escapeHtml(codeOf(item))} <span class="badge badge-info">${escapeHtml(type.name)}</span></h3>
                 <div class="field-row">
-                    ${type.has_levels ? `<label class="field"><span>Niveles</span><input type="number" name="levels" min="1" max="12" value="${item.levels}"></label>` : ''}
+                    ${type.has_levels ? `<label class="field"><span>Niveles</span><input type="number" name="levels" min="1" max="${MAX_LEVELS}" value="${item.level_heights.length}"></label>` : ''}
                     <label class="field"><span>Ancho (m)</span><input type="number" name="width_m" step="0.1" min="0.5" value="${item.width_m}"></label>
                     <label class="field"><span>Fondo (m)</span><input type="number" name="length_m" step="0.1" min="0.5" value="${item.length_m}"></label>
-                    <label class="field"><span>Alto (m)</span><input type="number" name="height_m" step="0.1" min="0" value="${item.height_m}"></label>
                 </div>
+                <p class="panel-label">${type.has_levels ? 'Alto de cada nivel (m), desde el piso' : 'Alto (m)'}</p>
+                <div class="field-row">${item.level_heights.map((height, index) => `
+                    <label class="field"><span>${type.has_levels ? `N${index + 1}` : 'Alto'}</span>
+                        <input type="number" name="level_${index}" step="0.05" min="0.1" value="${height}"></label>`).join('')}
+                </div>
+                <p class="muted small">Alto total: ${metres(Math.round(totalHeight(item) * 100) / 100)}.</p>
                 <div class="field-row">
                     <label class="field"><span>Palets por ${type.has_levels ? 'nivel' : 'ubicación'}</span><input type="number" name="capacity_pallets" min="0" value="${item.capacity_pallets ?? ''}"></label>
                     <label class="field"><span>Peso máx. (kg)</span><input type="number" name="capacity_weight_kg" min="0" value="${item.capacity_weight_kg ?? ''}"></label>
@@ -243,10 +270,9 @@ export async function mountWarehouse(host, { go, view }) {
             </form>`;
     }
 
-    /** A change of size or position that still fits: inside the plan, on nobody. */
+    /** A change of size or position that still fits: within the walls, on nobody. */
     function fits(candidate) {
-        return candidate.pos_x_m + candidate.width_m <= warehouse.width_m &&
-            candidate.pos_y_m + candidate.length_m <= warehouse.length_m &&
+        return insideWalls(candidate) &&
             !draft.some((other) => other.id !== candidate.id && overlaps(candidate, other));
     }
 
@@ -270,7 +296,7 @@ export async function mountWarehouse(host, { go, view }) {
         const change = (changes, what) => {
             const candidate = { ...item, ...changes };
             if (!fits(candidate)) {
-                notify('Con esas medidas se sale del almacén o pisa otro elemento.', 'error');
+                notify('Con esas medidas se sale de las paredes del almacén o pisa otro elemento.', 'error');
                 return;
             }
             propose(draft.map((one) => (one.id === item.id ? candidate : one)), what);
@@ -291,9 +317,13 @@ export async function mountWarehouse(host, { go, view }) {
                        'Corregir el pasillo');
                 return;
             }
-            change({ levels: form.elements.levels ? numberOf(form, 'levels', item.levels) : item.levels,
+            // Each level keeps the height typed for it; new levels repeat the top one.
+            const heights = item.level_heights.map((height, index) => numberOf(form, `level_${index}`, height));
+            const count = form.elements.levels
+                ? Math.min(Math.max(numberOf(form, 'levels', heights.length), 1), MAX_LEVELS) : 1;
+            const levelHeights = Array.from({ length: count }, (_, index) => heights[index] ?? heights[heights.length - 1]);
+            change({ level_heights: levelHeights,
                      width_m: numberOf(form, 'width_m', item.width_m), length_m: numberOf(form, 'length_m', item.length_m),
-                     height_m: numberOf(form, 'height_m', item.height_m),
                      capacity_pallets: numberOf(form, 'capacity_pallets', null),
                      capacity_weight_kg: numberOf(form, 'capacity_weight_kg', null) }, 'Corregir el elemento');
         });
@@ -310,8 +340,8 @@ export async function mountWarehouse(host, { go, view }) {
         const half = (room) => Math.max(0, Math.round(room)) / 2;
         const centre = { ...item, pos_x_m: half(warehouse.width_m - item.width_m),
                          pos_y_m: half(warehouse.length_m - item.length_m) };
-        const spot = draft.some((other) => overlaps(centre, other))
-            ? freeSpot(item, draft, warehouse.width_m, warehouse.length_m)
+        const spot = draft.some((other) => overlaps(centre, other)) || !insideWalls(centre)
+            ? freeSpot(item, draft, warehouse.width_m, warehouse.length_m, insideWalls)
             : { x: centre.pos_x_m, y: centre.pos_y_m };
         if (!spot) {
             notify('No queda lugar libre de ese tamaño en el almacén.', 'error');
@@ -326,12 +356,14 @@ export async function mountWarehouse(host, { go, view }) {
     const suggest = () => {
         const type = types.find((one) => one.code === elementForm.elements.type.value);
         Object.entries({ ...type.default_size, levels: type.default_levels,
+                         level_height: type.default_level_height_m,
                          capacity_pallets: type.has_levels ? 2 : 1 }).forEach(([key, value]) => {
             elementForm.elements[key].value = value;
         });
         elementForm.elements.capacity_weight_kg.value = '';
         elementForm.querySelector('[data-levels]').hidden = !type.has_levels;
         host.querySelector('#palletsLabel').textContent = type.has_levels ? 'Palets por nivel' : 'Palets';
+        host.querySelector('#levelHeightLabel').textContent = type.has_levels ? 'Alto por nivel (m)' : 'Alto (m)';
     };
     elementForm.elements.type.addEventListener('change', suggest);
     suggest();
@@ -339,11 +371,13 @@ export async function mountWarehouse(host, { go, view }) {
         event.preventDefault();
         if (!elementForm.reportValidity()) return;
         const type = types.find((one) => one.code === elementForm.elements.type.value);
-        place({ id: crypto.randomUUID(), entity: 'ELEMENT', warehouse_id: warehouse.id, type: type.code,
+        const levels = type.has_levels
+            ? Math.min(Math.max(numberOf(elementForm, 'levels', type.default_levels), 1), MAX_LEVELS) : 1;
+        const levelHeight = numberOf(elementForm, 'level_height', type.default_level_height_m);
+        place({ id: crypto.randomUUID(), entity: 'ELEMENT', type: type.code,
                 width_m: numberOf(elementForm, 'width_m', type.default_size.width_m),
                 length_m: numberOf(elementForm, 'length_m', type.default_size.length_m),
-                height_m: numberOf(elementForm, 'height_m', 0),
-                levels: type.has_levels ? numberOf(elementForm, 'levels', type.default_levels) : 1,
+                level_heights: Array.from({ length: levels }, () => levelHeight),
                 capacity_pallets: numberOf(elementForm, 'capacity_pallets', null),
                 capacity_weight_kg: numberOf(elementForm, 'capacity_weight_kg', null), number: 0, aisle_id: null });
     });
@@ -352,7 +386,7 @@ export async function mountWarehouse(host, { go, view }) {
         const form = event.currentTarget;
         if (!form.reportValidity()) return;
         const number = Math.max(0, ...aislesOf(draft).map((one) => one.number)) + 1;
-        place({ id: crypto.randomUUID(), entity: 'AISLE', warehouse_id: warehouse.id, number,
+        place({ id: crypto.randomUUID(), entity: 'AISLE', number,
                 name: form.elements.name.value.trim() || `Pasillo ${number}`,
                 width_m: numberOf(form, 'aisle_length', 40), length_m: numberOf(form, 'aisle_width', 3.5),
                 bay_m: numberOf(form, 'bay_m', DEFAULT_BAY_M) });

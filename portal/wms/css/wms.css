@@ -63,6 +63,9 @@
 }
 .plan-svg { display: block; width: 100%; height: auto; touch-action: none; user-select: none; }
 .plan-floor { fill: var(--plan-floor); }
+/* A warehouse that is not a rectangle: outside its walls is not floor. */
+.plan-floor.is-outside { fill: var(--plan-grid); }
+.plan-walls { stroke: var(--plan-warehouse-line); stroke-width: 2px; vector-effect: non-scaling-stroke; }
 .plan-grid line { stroke: var(--plan-grid); stroke-width: 0.05; }
 .plan-grid line.is-major { stroke: var(--plan-grid-major); stroke-width: 0.1; }
 .plan-ruler line { stroke: var(--text); stroke-width: 0.15; }

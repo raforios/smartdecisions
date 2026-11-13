@@ -5,8 +5,9 @@
  * history.
  *
  * Rules the plan keeps while dragging: a rectangle snaps to half a metre,
- * stays inside the plan, and never lands on another one — while it overlaps
- * it turns red, and if it is dropped there it goes back to where it was.
+ * stays inside the plan (and inside the walls, when the plan has them), and
+ * never lands on another one — while it overlaps or leaves the walls it turns
+ * red, and if it is dropped there it goes back to where it was.
  */
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -18,12 +19,15 @@ export function overlaps(one, other) {
         one.pos_y_m < other.pos_y_m + other.length_m && other.pos_y_m < one.pos_y_m + one.length_m;
 }
 
-/** The first free spot for a new rectangle, scanning from the plan's top-left corner. */
-export function freeSpot(item, others, width, length) {
+/**
+ * The first free spot for a new rectangle, scanning from the plan's top-left
+ * corner; `inside` (when given) says whether a spot is within the walls.
+ */
+export function freeSpot(item, others, width, length, inside = () => true) {
     for (let y = 1; y + item.length_m <= length; y += 1) {
         for (let x = 1; x + item.width_m <= width; x += 1) {
             const probe = { ...item, pos_x_m: x, pos_y_m: y };
-            if (!others.some((other) => overlaps(probe, other))) return { x, y };
+            if (inside(probe) && !others.some((other) => overlaps(probe, other))) return { x, y };
         }
     }
     return null;
@@ -49,6 +53,8 @@ export class PlanEditor {
      * @param {Function} [options.onOpen] - item, on double click.
      * @param {Function} [options.onBlocked] - item, when a drop lands on another one.
      * @param {string} [options.defs] - SVG patterns the looks may name as fills.
+     * @param {{x: number, y: number}[]} [options.outline] - The walls, when the plan is not a rectangle.
+     * @param {Function} [options.fits] - item → whether it stands within the walls.
      */
     constructor(options) {
         Object.assign(this, { items: [], selectedId: null, drag: null }, options);
@@ -103,7 +109,7 @@ export class PlanEditor {
         item.pos_x_m = x;
         item.pos_y_m = y;
         this.drag.moved = true;
-        this.drag.blocked = this.items.some((other) => other.id !== item.id && overlaps(item, other));
+        this.drag.blocked = this.clashes(item);
         this.render();
     }
 
@@ -127,12 +133,23 @@ export class PlanEditor {
         if (this.onDrop) this.onDrop(item, x, y);
     }
 
+    /** Whether a rectangle lands on another one or out of the walls. */
+    clashes(item) {
+        return (this.fits && !this.fits(item)) ||
+            this.items.some((other) => other.id !== item.id && overlaps(item, other));
+    }
+
     render() {
         const { width, length } = this;
         // Redrawing replaces the shapes: keyboard focus goes back to the selected one.
         const hadFocus = this.svg.contains(document.activeElement);
         const minor = width > 80 ? 5 : 1;
-        this.svg.replaceChildren(node('rect', { class: 'plan-floor', x: 0, y: 0, width, height: length }));
+        this.svg.replaceChildren(node('rect', { class: `plan-floor${this.outline ? ' is-outside' : ''}`,
+                                                x: 0, y: 0, width, height: length }));
+        if (this.outline) {
+            this.svg.append(node('polygon', { class: 'plan-floor plan-walls',
+                                              points: this.outline.map((point) => `${point.x},${point.y}`).join(' ') }));
+        }
         if (this.defs) {
             const defs = node('defs');
             defs.innerHTML = this.defs;
@@ -214,7 +231,7 @@ export class PlanEditor {
         const x = Math.min(Math.max(item.pos_x_m + dx, 0), this.width - item.width_m);
         const y = Math.min(Math.max(item.pos_y_m + dy, 0), this.length - item.length_m);
         const probe = { ...item, pos_x_m: x, pos_y_m: y };
-        if (this.items.some((other) => other.id !== item.id && overlaps(probe, other))) {
+        if (this.clashes(probe)) {
             if (this.onBlocked) this.onBlocked(item);
             return;
         }

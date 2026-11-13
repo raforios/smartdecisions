@@ -5,7 +5,7 @@
 import { PlanEditor } from '../plan.js';
 import { mountSiteMap } from '../siteMap.js';
 import { aisleLabel } from './WarehousePage.js';
-import { elementTypes, listFacilities, listWarehouses, versions } from '../store.js';
+import { elementTypes, listFacilities, listWarehouses, versions, warehouseLayout } from '../store.js';
 import { escapeHtml, icon, metres, selection, stamp } from '../ui.js';
 
 const ACTIONS = {
@@ -69,7 +69,7 @@ export async function mountHistory(host) {
             '<tr class="empty-row"><td colspan="6">Este plano todavía no tiene versiones guardadas.</td></tr>';
     }
 
-    function show(version) {
+    async function show(version) {
         siteMap?.destroy();
         siteMap = null;
         detail.innerHTML = `
@@ -102,9 +102,12 @@ export async function mountHistory(host) {
             detail.scrollIntoView({ behavior: 'smooth', block: 'start' });
             return;
         }
+        // A warehouse's versions are drawn on its own plan, with its walls.
+        const inside = await warehouseLayout(warehouses.find((one) => one.id === plan.id));
         const typeColor = (code) => (types.find((one) => one.code === code) || {}).color || '#6b7590';
         const viewer = new PlanEditor({
-            host: detail.querySelector('#historyPlan'), width: plan.width, length: plan.length, readOnly: true,
+            host: detail.querySelector('#historyPlan'), width: inside.warehouse.width_m,
+            length: inside.warehouse.length_m, outline: inside.warehouse.outline, readOnly: true,
             look: (item) => {
                 if (plan.scope === 'FACILITY') {
                     return { kind: 'warehouse', fill: 'var(--plan-warehouse)', stroke: 'var(--plan-warehouse-line)',

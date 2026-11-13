@@ -21,6 +21,15 @@ export const ERRORS = {
     OUTLINE_WITHOUT_SURFACE: 'Los vértices no encierran una superficie.',
     WAREHOUSE_OUTSIDE_SITE: 'Un almacén quedaría fuera del terreno de la instalación.',
     WAREHOUSES_OVERLAP: 'El almacén pisa a otro: pueden compartir una pared, no el piso.',
+    ELEMENT_TYPE_NOT_FOUND: 'Ese tipo de elemento no existe.',
+    ELEMENT_TYPE_EXISTS: 'Ya hay un tipo de elemento con ese código o esa letra.',
+    AISLE_NUMBER_REPEATED: 'Dos pasillos tienen el mismo número.',
+    AISLE_NOT_IN_LAYOUT: 'Un elemento apunta a un pasillo que no está en el almacén.',
+    LOCATION_CODE_REPEATED: 'Dos elementos quedarían con el mismo código.',
+    LAYOUT_OUTSIDE_WAREHOUSE: 'Un pasillo o un elemento queda fuera de las paredes del almacén.',
+    ELEMENTS_OVERLAP: 'Dos elementos, o un elemento y un pasillo, ocupan el mismo lugar.',
+    LEVELS_WITHOUT_TYPE_LEVELS: 'Ese tipo de elemento no tiene niveles.',
+    WAREHOUSE_HAS_LAYOUT: 'Ese almacén tiene pasillos o elementos: vacíalo antes de quitarlo.',
     ROLE_NOT_ALLOWED: 'Tu rol no permite esta acción.'
 };
 
@@ -67,5 +76,11 @@ export const WmsService = {
     updateWarehouse: (id, body) => call(`/warehouses/${id}`, send('PUT', body)),
     removeWarehouse: (id) => call(`/warehouses/${id}`, { method: 'DELETE' }),
 
-    layoutVersions: (facilityId) => call(`/facilities/${facilityId}/layout-versions`)
+    layoutVersions: (facilityId) => call(`/facilities/${facilityId}/layout-versions`),
+
+    elementTypes: () => call('/element-types'),
+    createElementType: (body) => call('/element-types', send('POST', body)),
+    warehouseLayout: (warehouseId) => call(`/warehouses/${warehouseId}/layout`),
+    saveWarehouseLayout: (warehouseId, body) => call(`/warehouses/${warehouseId}/layout`, send('PUT', body)),
+    warehouseLayoutVersions: (warehouseId) => call(`/warehouses/${warehouseId}/layout-versions`)
 };

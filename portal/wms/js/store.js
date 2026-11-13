@@ -1,57 +1,31 @@
 /**
- * The WMS data the pages read and write.
+ * The WMS data the pages read and write, all of it on the `wms` service
+ * (`services/WmsService.js`), shaped here the way the pages read it: string
+ * ids, measures at the top, and an element's kind by its code.
  *
- * Facilities, warehouses and the history of a facility's plan come from the
- * `wms` service (`services/WmsService.js`), shaped here the way the pages
- * read them. The inside of a warehouse (aisles and elements) and its own
- * history stay in this browser until their step moves them to the service.
+ * Inside a warehouse the pages work on the warehouse's own plan, in metres;
+ * each element carries the height of each of its levels.
  */
 import { assignAisles } from './codes.js';
 import { fromPlane } from './geo.js';
 import { WmsService } from './services/WmsService.js';
 
-const STATE_KEY = 'wms_demo_state';
-
-/** The element catalog: adding a type here adds it to the editor. */
-const ELEMENT_TYPES = [
-    { code: 'RACK', name: 'Rack', code_letter: 'R', has_levels: true, color: '#2f6fb5',
-      default_size: { width_m: 6, length_m: 1.2, height_m: 6 }, default_levels: 4 },
-    { code: 'SHELF', name: 'Estante', code_letter: 'E', has_levels: true, color: '#12796f',
-      default_size: { width_m: 3, length_m: 0.6, height_m: 2.2 }, default_levels: 5 },
-    { code: 'PALLET', name: 'Palet en piso', code_letter: 'T', has_levels: false, color: '#a06a12',
-      default_size: { width_m: 1.2, length_m: 1, height_m: 1.5 }, default_levels: 1 },
-    { code: 'FLOOR', name: 'Piso', code_letter: 'Z', has_levels: false, color: '#6b7590',
-      default_size: { width_m: 6, length_m: 4, height_m: 0 }, default_levels: 1 }
-];
+/**
+ * What the editor proposes when an element of a kind is added; each element
+ * is then entered with its own measures. A kind of the client's own gets
+ * the generic proposal.
+ */
+const PROPOSED = {
+    RACK: { width_m: 6, length_m: 1.2, level_height_m: 1.5, levels: 4 },
+    SHELF: { width_m: 3, length_m: 0.6, level_height_m: 0.45, levels: 5 },
+    PALLET: { width_m: 1.2, length_m: 1, level_height_m: 1.5, levels: 1 },
+    FLOOR: { width_m: 6, length_m: 4, level_height_m: 1.5, levels: 1 },
+    PIVOT: { width_m: 8, length_m: 6, level_height_m: 3, levels: 1 }
+};
+const GENERIC = { width_m: 2, length_m: 1, level_height_m: 1.5, levels: 1 };
 
 const newId = () => (crypto.randomUUID ? crypto.randomUUID()
     : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`);
-
-/** A sample warehouse: four aisles across, racks on both sides of each. */
-function sampleWarehouseLayout(warehouseId) {
-    const aisles = [];
-    const elements = [];
-    for (let index = 0; index < 4; index += 1) {
-        const top = 4 + index * 7.4;
-        const aisle = { id: newId(), warehouse_id: warehouseId, number: index + 1, name: `Pasillo ${index + 1}`,
-                        pos_x_m: 4, pos_y_m: top + 1.2, width_m: 48, length_m: 3.5, bay_m: 6 };
-        aisles.push(aisle);
-        for (let slot = 0; slot < 8; slot += 1) {
-            [top, top + 4.7].forEach((y) => elements.push({
-                id: newId(), warehouse_id: warehouseId, type: 'RACK', levels: 4,
-                pos_x_m: 4 + slot * 6, pos_y_m: y, width_m: 6, length_m: 1.2, height_m: 6,
-                capacity_pallets: 2, capacity_weight_kg: 2000
-            }));
-        }
-    }
-    for (let slot = 0; slot < 6; slot += 1) {
-        elements.push({ id: newId(), warehouse_id: warehouseId, type: 'FLOOR', levels: 1,
-                        pos_x_m: 4 + slot * 8, pos_y_m: 35, width_m: 6, length_m: 4, height_m: 0,
-                        capacity_pallets: 12, capacity_weight_kg: 12000 });
-    }
-    // Numbered as the editor numbers them: by aisle and bay.
-    return { aisles, elements: assignAisles(elements, aisles) };
-}
 
 /** The sample site: an irregular plot of about 130 × 90 m around its pin. */
 const SAMPLE_PIN = { lat: -17.39, lng: -66.16 };
@@ -68,30 +42,42 @@ const SAMPLE_WAREHOUSES = [
       outline: [{ x: 7, y: 3 }, { x: 37, y: 3 }, { x: 37, y: 13 }, { x: 27, y: 21 }, { x: 7, y: 21 }] }
 ];
 
-/** What stays in the browser: the inside of each warehouse and its versions. */
-function read() {
-    try {
-        const stored = JSON.parse(localStorage.getItem(STATE_KEY) || 'null');
-        if (stored && stored.layouts) return { layouts: stored.layouts, versions: (stored.versions || [])
-            .filter((one) => one.scope === 'WAREHOUSE') };
-    } catch (error) {
-        // Unreadable or blocked storage: start with empty warehouses.
+/** The sample inside of a 56 × 42 m warehouse: four aisles, racks on both sides, floor areas. */
+function sampleWarehouseLayout() {
+    const aisles = [];
+    const elements = [];
+    const rack = (x, y) => ({ id: newId(), type: 'RACK', pos_x_m: x, pos_y_m: y, width_m: 6,
+                              length_m: 1.2, level_heights: [1.5, 1.5, 1.5, 1.5],
+                              capacity_pallets: 2, capacity_weight_kg: 2000 });
+    for (let index = 0; index < 4; index += 1) {
+        const top = 4 + index * 7.4;
+        aisles.push({ id: newId(), number: index + 1, name: `Pasillo ${index + 1}`,
+                      pos_x_m: 4, pos_y_m: top + 1.2, width_m: 48, length_m: 3.5, bay_m: 6 });
+        for (let slot = 0; slot < 8; slot += 1) {
+            elements.push(rack(4 + slot * 6, top), rack(4 + slot * 6, top + 4.7));
+        }
     }
-    return { layouts: {}, versions: [] };
+    for (let slot = 0; slot < 5; slot += 1) {
+        elements.push({ id: newId(), type: 'FLOOR', pos_x_m: 4 + slot * 8, pos_y_m: 35, width_m: 6,
+                        length_m: 4, level_heights: [1.5], capacity_pallets: 12,
+                        capacity_weight_kg: 12000 });
+    }
+    elements.push({ id: newId(), type: 'PIVOT', pos_x_m: 44, pos_y_m: 35, width_m: 8, length_m: 4,
+                    level_heights: [3], capacity_pallets: 8, capacity_weight_kg: null });
+    // Numbered as the editor numbers them: by aisle and bay.
+    return { aisles, elements: assignAisles(elements.map((one) => ({ ...one, number: 0 })), aisles) };
 }
 
-function write(state) {
-    try {
-        localStorage.setItem(STATE_KEY, JSON.stringify(state));
-    } catch (error) {
-        // Storage blocked: the session keeps working, it just is not remembered.
-    }
+/** A kind of element the way the pages read it, with what the editor proposes. */
+function typeOf(api) {
+    const proposed = PROPOSED[api.code] || GENERIC;
+    return { ...api, default_size: { width_m: proposed.width_m, length_m: proposed.length_m },
+             default_level_height_m: proposed.level_height_m,
+             default_levels: api.has_levels ? proposed.levels : 1 };
 }
-
-const clone = (value) => JSON.parse(JSON.stringify(value));
 
 export async function elementTypes() {
-    return clone(ELEMENT_TYPES);
+    return (await WmsService.elementTypes()).items.map(typeOf);
 }
 
 /** A facility the way the pages read it: string ids, measures at the top. */
@@ -152,105 +138,125 @@ export async function removeWarehouse(warehouseId) {
     return warehouseOf(await WmsService.removeWarehouse(warehouseId));
 }
 
-/** The inside of a warehouse, kept in this browser until its step. */
-export async function warehouseLayout(warehouse) {
-    const layout = read().layouts[warehouse.id] || { aisles: [], elements: [] };
-    return clone({ warehouse, ...layout });
+// Aisles and elements come from different tables and may share a number:
+// the pages key every item of a plan by its id, so each kind gets a prefix.
+const aisleId = (id) => `a${id}`;
+const elementId = (id) => `e${id}`;
+
+/** An aisle the way the pages read it. */
+function aisleOf(api) {
+    return { id: aisleId(api.aisle_id), number: api.number, name: api.name || `Pasillo ${api.number}`,
+             pos_x_m: api.pos_x_m, pos_y_m: api.pos_y_m, width_m: api.width_m,
+             length_m: api.length_m, bay_m: api.bay_m };
 }
 
-/** What a plan holds, as one list of items: the warehouses, or aisles and elements. */
-function planItems(state, scopeId) {
-    const layout = state.layouts[scopeId] || { aisles: [], elements: [] };
-    return [...layout.aisles.map((one) => ({ ...one, entity: 'AISLE' })),
-            ...layout.elements.map((one) => ({ ...one, entity: 'ELEMENT' }))];
-}
-
-const POSITION = ['pos_x_m', 'pos_y_m'];
-const SIZE = ['width_m', 'length_m', 'height_m', 'levels', 'boundary'];
-
-/** One change per item, named by what moved most: its code, its place, its size. */
-function diff(before, after, codeOf) {
-    const changes = [];
-    const old = new Map(before.map((item) => [item.id, item]));
-    after.forEach((item) => {
-        const previous = old.get(item.id);
-        const entity = item.entity || 'WAREHOUSE';
-        old.delete(item.id);
-        if (!previous) {
-            changes.push({ entity, entity_id: item.id, action: 'CREATE', before: null, after: item,
-                           old_code: null, new_code: codeOf(item) });
-            return;
-        }
-        const [oldCode, newCode] = [codeOf(previous), codeOf(item)];
-        // By value: an outline is a list of points.
-        const differs = (key) => JSON.stringify(previous[key]) !== JSON.stringify(item[key]);
-        const moved = POSITION.some(differs);
-        const resized = SIZE.some(differs);
-        const touched = JSON.stringify(previous) !== JSON.stringify(item);
-        const action = oldCode !== newCode ? 'RECODE' : moved ? 'MOVE' : resized ? 'RESIZE' : touched ? 'UPDATE' : null;
-        if (action) {
-            changes.push({ entity, entity_id: item.id, action, before: previous, after: item,
-                           old_code: oldCode, new_code: newCode });
-        }
-    });
-    old.forEach((item) => changes.push({ entity: item.entity || 'WAREHOUSE', entity_id: item.id,
-        action: 'DELETE', before: item, after: null, old_code: codeOf(item), new_code: null }));
-    return changes;
+/** An element the way the pages read it: its kind by code, the height of each level. */
+function elementOf(api, types) {
+    const first = api.locations[0] || {};
+    const kind = types.find((one) => one.element_type_id === api.element_type_id) || {};
+    return {
+        id: elementId(api.element_id), type: kind.code,
+        aisle_id: api.aisle_id === null ? null : aisleId(api.aisle_id), number: api.number,
+        pos_x_m: api.pos_x_m, pos_y_m: api.pos_y_m, width_m: api.width_m, length_m: api.length_m,
+        height_m: api.height_m, level_heights: api.locations.map((one) => one.height_m),
+        capacity_pallets: first.capacity_pallets ?? null,
+        capacity_weight_kg: first.capacity_weight_kg ?? null, locations: api.locations
+    };
 }
 
 /**
- * Saves the inside of a warehouse and records it, in this browser: a full
- * copy (even for one small change) and each change one by one. Nothing is
- * recorded when nothing changed.
+ * The inside of a warehouse on its own plan: the walls in metres, the
+ * aisles and the elements.
+ */
+export async function warehouseLayout(warehouse) {
+    const [layout, types] = await Promise.all([WmsService.warehouseLayout(warehouse.id), elementTypes()]);
+    return {
+        warehouse: { ...warehouse, width_m: layout.plan.width_m, length_m: layout.plan.length_m,
+                     outline: layout.plan.outline },
+        aisles: layout.aisles.map(aisleOf),
+        elements: layout.elements.map((one) => elementOf(one, types))
+    };
+}
+
+/** The id the service gave an element, or null for one made in the browser. */
+const storedId = (id) => {
+    const match = /^e(\d+)$/.exec(String(id));
+    return match ? Number(match[1]) : null;
+};
+
+/** An aisle's key for the service: its id for one it gave (`a12` → `12`), else the browser's. */
+const aisleKey = (id) => {
+    const match = /^a(\d+)$/.exec(String(id));
+    return match ? match[1] : String(id);
+};
+
+/** The body of a layout save: the whole inside, as the service receives it. */
+function layoutBody(items, types, note) {
+    const aisles = items.filter((one) => one.entity === 'AISLE');
+    const elements = items.filter((one) => one.entity === 'ELEMENT');
+    return {
+        note: note || null,
+        aisles: aisles.map((one) => ({ key: aisleKey(one.id), number: one.number, name: one.name || null,
+                                       pos_x_m: one.pos_x_m, pos_y_m: one.pos_y_m, width_m: one.width_m,
+                                       length_m: one.length_m, bay_m: one.bay_m })),
+        elements: elements.map((one) => ({
+            element_id: storedId(one.id),
+            element_type_id: types.find((type) => type.code === one.type).element_type_id,
+            aisle_key: one.aisle_id ? aisleKey(one.aisle_id) : null, number: one.number,
+            pos_x_m: one.pos_x_m, pos_y_m: one.pos_y_m, width_m: one.width_m, length_m: one.length_m,
+            levels: one.level_heights.map((height) => ({
+                height_m: height, capacity_pallets: one.capacity_pallets ?? null,
+                capacity_weight_kg: one.capacity_weight_kg ?? null
+            }))
+        }))
+    };
+}
+
+/**
+ * Saves the whole inside of a warehouse on the service; it writes a version
+ * when something changed.
  *
  * @param {object} save
  * @param {string} save.scopeId - The warehouse.
  * @param {object[]} save.items - Aisles and elements (with `entity`).
- * @param {Function} save.codeOf - The code of an item, to record recodings.
  * @param {string} save.note - Why, in the user's words.
- * @param {string} save.user - Who.
- * @returns {Promise<object|null>} The version written, or null.
+ * @returns {Promise<number|null>} The number of the version written, or null.
  */
 export async function savePlan(save) {
-    const state = read();
-    const changes = diff(planItems(state, save.scopeId), save.items, save.codeOf);
-    if (!changes.length) return null;
-    const strip = ({ entity, ...item }) => item;
-    state.layouts[save.scopeId] = {
-        aisles: save.items.filter((one) => one.entity === 'AISLE').map(strip),
-        elements: save.items.filter((one) => one.entity === 'ELEMENT').map(strip)
-    };
-    const previous = state.versions.filter((one) => one.scope_id === save.scopeId);
-    const version = {
-        id: newId(), scope: 'WAREHOUSE', scope_id: save.scopeId, version: previous.length + 1,
-        snapshot: clone(save.items), note: save.note || '', created_by: save.user,
-        created_at: new Date().toISOString(), changes
-    };
-    state.versions.push(version);
-    write(state);
-    return clone(version);
+    const types = await elementTypes();
+    const before = (await WmsService.warehouseLayoutVersions(save.scopeId)).items[0];
+    await WmsService.saveWarehouseLayout(save.scopeId, layoutBody(save.items, types, save.note));
+    const after = (await WmsService.warehouseLayoutVersions(save.scopeId)).items[0];
+    return after && after.number !== before?.number ? after.number : null;
 }
 
+/** One change as the history page reads it. */
+const changeOf = (change) => ({ ...change, entity_id: String(change.entity_id) });
+
 /**
- * The versions of a plan, the latest first: a facility's from the service,
- * a warehouse's from this browser.
+ * The versions of a plan, the latest first: a facility's (its warehouses)
+ * or a warehouse's (its aisles and elements).
  */
 export async function versions(scope, scopeId) {
     if (scope === 'FACILITY') {
         return (await WmsService.layoutVersions(scopeId)).items.map((one) => ({
             id: String(one.version_id), version: one.number, note: one.note || '',
             created_by: one.created_by, created_at: one.created_at,
-            changes: one.changes.map((change) => ({ ...change, entity_id: String(change.entity_id) })),
-            snapshot: one.warehouses.map(warehouseOf)
+            changes: one.changes.map(changeOf), snapshot: one.warehouses.map(warehouseOf)
         }));
     }
-    return clone(read().versions.filter((one) => one.scope_id === scopeId)
-        .sort((one, other) => other.version - one.version));
+    const [list, types] = await Promise.all([WmsService.warehouseLayoutVersions(scopeId), elementTypes()]);
+    return list.items.map((one) => ({
+        id: String(one.version_id), version: one.number, note: one.note || '',
+        created_by: one.created_by, created_at: one.created_at, changes: one.changes.map(changeOf),
+        snapshot: [...one.aisles.map((aisle) => ({ ...aisleOf(aisle), entity: 'AISLE' })),
+                   ...one.elements.map((element) => ({ ...elementOf(element, types), entity: 'ELEMENT' }))]
+    }));
 }
 
 /**
  * The sample facility on the service, for the demo: created once with its
- * three warehouses; the first one gets a sample inside in this browser.
+ * three warehouses, the first one with its inside.
  *
  * @returns {Promise<boolean>} Whether it was created now (false: it was there).
  */
@@ -266,8 +272,9 @@ export async function createSample() {
             name: sample.name, height_m: sample.height_m, boundary: fromPlane(SAMPLE_PIN, sample.outline)
         }, 'Ejemplo'));
     }
-    const state = read();
-    state.layouts[created[0].id] = sampleWarehouseLayout(created[0].id);
-    write(state);
+    const inside = sampleWarehouseLayout();
+    const items = [...inside.aisles.map((one) => ({ ...one, entity: 'AISLE' })),
+                   ...inside.elements.map((one) => ({ ...one, entity: 'ELEMENT' }))];
+    await WmsService.saveWarehouseLayout(created[0].id, layoutBody(items, await elementTypes(), 'Ejemplo'));
     return true;
 }

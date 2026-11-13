@@ -116,5 +116,5 @@ export function locationCodes(warehouse, aisles, types, element) {
     const code = elementCode(warehouse, aisles, types, element);
     const type = types.find((one) => one.code === element.type);
     if (!type || !type.has_levels) return [code];
-    return Array.from({ length: element.levels }, (_, index) => `${code}N${index + 1}`);
+    return Array.from({ length: element.level_heights.length }, (_, index) => `${code}N${index + 1}`);
 }

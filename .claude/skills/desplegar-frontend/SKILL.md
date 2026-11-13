@@ -56,7 +56,8 @@ aws cloudfront create-invalidation --distribution-id EWVWU4A03ZZ4Z \
 ## Portal del WMS — `portal/wms`
 
 Bucket `bearsoft-wms-portal`, distribución `E3DFC400U5HW7L`
-(`https://d79wksn0qih5l.cloudfront.net`, sin dominio propio todavía), perfil
+(`https://wms.bearsoft.com.bo` desde el 12-nov-2026, certificado de ACM propio;
+`https://d79wksn0qih5l.cloudfront.net` sigue respondiendo), perfil
 `deploy_ml`. Igual que SmartBilling: módulos ES con `--cache-control no-cache`.
 El symlink `common` se sube como carpeta (`aws s3 sync` sigue symlinks).
 
