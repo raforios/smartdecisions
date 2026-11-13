@@ -4,8 +4,9 @@
  * A line is dragged onto a rack, a shelf, a pallet or a floor area; the
  * service says how much of it fits there and proposes where the rest would
  * go (the same rack first, then the nearest). The person placing it edits
- * the proposal and confirms: the decision is theirs. «Proponer» does the
- * same without a place, starting where the product already is.
+ * the proposal and confirms: the decision is theirs. A product already in
+ * the warehouse gets its proposal beside itself without dragging;
+ * «Proponer» asks for it on any line.
  */
 import { WmsService, errorText } from '../services/WmsService.js';
 import { elementTypes, listFacilities, listWarehouses, warehouseLayout } from '../store.js';
@@ -218,7 +219,20 @@ export async function mountInbound(host, { go, view }) {
             card.querySelector('.propose')?.addEventListener('click', () => propose(Number(card.dataset.line), null));
         });
     }
+    /**
+     * A product that is already in the warehouse is placed beside itself by
+     * default (Rafael, 13-nov-2026): its proposal shows on its own, to
+     * confirm or correct.
+     */
+    function autoPropose() {
+        if (!receipt) return;
+        const stored = new Set(stock.locations.flatMap((one) => one.items.map((item) => item.sku)));
+        const index = receipt.lines.findIndex((line) => pendingOf(line) > 0 && stored.has(line.sku));
+        if (index >= 0) propose(index + 1, null);
+    }
+
     wireLines();
+    autoPropose();
 
     host.querySelector('#receiptRows').addEventListener('click', (event) => {
         const row = event.target.closest('tr[data-id]');
@@ -229,6 +243,7 @@ export async function mountInbound(host, { go, view }) {
         host.querySelector('#receiptRows').innerHTML = receiptsMarkup(receipts, selectedId);
         host.querySelector('#receiptLines').innerHTML = linesMarkup(receipt);
         wireLines();
+        autoPropose();
     });
     host.querySelector('#simulate').addEventListener('click', async (event) => {
         const done = window.SD_UI.setButtonBusy(event.currentTarget, 'Enviando…');

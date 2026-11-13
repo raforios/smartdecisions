@@ -93,7 +93,7 @@ def test_the_next_message_updates_the_product(db):
 
 
 def test_a_receipt_that_cannot_be_placed_is_refused(db):
-    '''No key, no facility in the city, an unknown presentation, no lot, no expiry.'''
+    '''No key, no facility in the city, an unknown presentation: nothing is recorded.'''
     with pytest.raises(InvalidInputError) as no_key:
         wms_inbound.receive_inbound(db, CLIENT, receipt(), ' ', VENDER)
     assert no_key.value.detail == InboundError.IDEMPOTENCY_KEY_REQUIRED.value
@@ -101,11 +101,18 @@ def test_a_receipt_that_cannot_be_placed_is_refused(db):
         wms_inbound.receive_inbound(db, CLIENT, receipt(), 'K-1', VENDER)
     assert no_city.value.detail == InboundError.CITY_NOT_FOUND.value
     wms.create_facility(db, CLIENT, facility_in(), MANAGER)
-    cases = [(receipt(unit = 'CAJA'), InboundError.UNKNOWN_UNIT),
-             (receipt(lot = None), InboundError.LOT_REQUIRED),
-             (receipt(expiry_date = None), InboundError.EXPIRY_REQUIRED)]
-    for index, (message, error) in enumerate(cases):
-        with pytest.raises(InvalidInputError) as refused:
-            wms_inbound.receive_inbound(db, CLIENT, message, f'K-{index + 2}', VENDER)
-        assert refused.value.detail == error.value
+    with pytest.raises(InvalidInputError) as unknown:
+        wms_inbound.receive_inbound(db, CLIENT, receipt(unit = 'CAJA'), 'K-2', VENDER)
+    assert unknown.value.detail == InboundError.UNKNOWN_UNIT.value
     assert not wms_inbound.list_inbound(db, CLIENT, None).items
+
+
+def test_real_inventory_is_accepted_without_what_it_lacks(db):
+    '''No lot, no expiry, the base named wrong: accepted; the base is the sack of factor 1.'''
+    wms.create_facility(db, CLIENT, facility_in(), MANAGER)
+    message = receipt(lot = None, expiry_date = None)
+    message.lines[0].product.base_unit = 'PALET'
+    accepted = wms_inbound.receive_inbound(db, CLIENT, message, 'NI-000300', VENDER)
+    status = wms_inbound.inbound_status(db, CLIENT, int(accepted.request_id))
+    assert [(one.lot, one.quantity) for one in status.lines] == [(None, 320)]
+    assert wms_inbound.list_products(db, CLIENT).items[0].base_unit == 'SACO'

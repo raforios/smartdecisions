@@ -53,30 +53,39 @@ def same_city(
 
 def _check_line(line: InboundLineIn) -> None:
     '''
-        Refuses a line whose product or lot does not say what it must.
+        Refuses a line that cannot be placed: its presentation is not one of
+        its product's. Anything else VENDER sends is real inventory and is
+        accepted (Rafael, 13-nov-2026).
 
         Args:
             line (InboundLineIn): The line received.
 
         Raises:
-            InvalidInputError: Its InboundError.
+            InvalidInputError: UNKNOWN_UNIT.
     '''
-    product = line.product
-    units = [presentation.unit for presentation in product.presentations]
-    base = next((one for one in product.presentations if one.unit == product.base_unit), None)
-    problem = None
-    if len(set(units)) != len(units):
-        problem = InboundError.UNIT_REPEATED
-    elif base is None or base.factor != 1:
-        problem = InboundError.BASE_UNIT_MISSING
-    elif line.unit not in units:
-        problem = InboundError.UNKNOWN_UNIT
-    elif product.tracks_lot and not line.lot:
-        problem = InboundError.LOT_REQUIRED
-    elif product.tracks_expiry and line.expiry_date is None:
-        problem = InboundError.EXPIRY_REQUIRED
-    if problem:
-        raise InvalidInputError(detail = problem.value)
+    if line.unit not in {presentation.unit for presentation in line.product.presentations}:
+        raise InvalidInputError(detail = InboundError.UNKNOWN_UNIT.value)
+
+
+def base_presentation(data: ProductIn) -> str:
+    '''
+        The presentation the product's stock is kept in: the one of factor 1;
+        without it, the one VENDER names as base if it sent it, else the
+        smallest.
+
+        Args:
+            data (ProductIn): The product as VENDER describes it.
+
+        Returns:
+            str: The presentation's name.
+    '''
+    units = {presentation.unit: presentation for presentation in data.presentations}
+    single = next((name for name, one in units.items() if one.factor == 1), None)
+    if single:
+        return single
+    if data.base_unit in units:
+        return data.base_unit
+    return min(units.values(), key = lambda one: one.factor).unit
 
 
 def save_product(
@@ -87,7 +96,7 @@ def save_product(
     '''
         Creates the product or takes the data of the message: its
         presentations are added or corrected, never dropped (a stock line
-        may still name one).
+        may still name one); its base is the presentation of factor 1.
 
         Args:
             db (Session): The database session.
@@ -103,10 +112,12 @@ def save_product(
         db.add(product)
     else:
         product.updated_at = get_current_time_gmt()
-    for field in ('description', 'category', 'brand', 'tracks_lot', 'tracks_expiry', 'base_unit'):
+    for field in ('description', 'category', 'brand', 'tracks_lot', 'tracks_expiry'):
         setattr(product, field, getattr(data, field))
+    product.base_unit = base_presentation(data)
     units = {unit.unit: unit for unit in product.units}
-    for presentation in data.presentations:
+    # A presentation sent twice counts once: the last one says it.
+    for presentation in {one.unit: one for one in data.presentations}.values():
         unit = units.get(presentation.unit)
         if unit is None:
             unit = ProductUnit(unit = presentation.unit)
