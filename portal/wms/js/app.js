@@ -77,6 +77,11 @@ async function show(name) {
         // staying on «Cargando…». The console keeps the cause for whoever
         // looks into it.
         console.error(error);
+        // An expired session answers 401: back to sign in, not «the service did not answer».
+        if (error.status === 401) {
+            logout();
+            return;
+        }
         container.innerHTML = `<div class="card"><p>${escapeHtml(errorText(error,
             'El servicio del WMS no respondió. Intenta de nuevo en unos segundos.'))}</p></div>`;
     }

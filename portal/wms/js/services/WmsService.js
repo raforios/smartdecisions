@@ -49,6 +49,7 @@ export const ERRORS = {
 
 /** The sentence for an error, or the fallback when the code is unknown. */
 export function errorText(error, fallback) {
+    if (error?.status === 401) return 'Tu sesión venció: vuelve a iniciar sesión.';
     if (error?.status === 403) return ERRORS.ROLE_NOT_ALLOWED;
     return ERRORS[error?.code] || fallback;
 }
