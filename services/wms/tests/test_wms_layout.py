@@ -151,3 +151,36 @@ def test_the_warehouse_keeps_its_layout(db):
     with pytest.raises(InvalidInputError) as kept:
         wms_warehouses.remove_warehouse(db, CLIENT, warehouse_id, MANAGER)
     assert kept.value.detail == LayoutError.WAREHOUSE_HAS_LAYOUT.value
+
+
+def test_elements_turn_to_any_angle_within_the_walls(db):
+    '''A turned rack fits in the middle, leaves the walls at the edge, and two in an X overlap.'''
+    warehouse_id = _warehouse(db)
+    types = _types(db)
+
+    def turned(
+        number: int,
+        corner: tuple[float, float],
+        angle: float
+    ) -> ElementIn:
+        return ElementIn(element_type_id = types['PALLET'], number = number, pos_x_m = corner[0],
+                         pos_y_m = corner[1], width_m = 6, length_m = 1.2, rotation_deg = angle,
+                         levels = [LevelIn(height_m = 1.5)])
+
+    saved = wms_layout.save_layout(db, CLIENT, warehouse_id, LayoutIn(
+        elements = [turned(1, (20, 30), 33.5)]), MANAGER)
+    assert saved.elements[0].rotation_deg == pytest.approx(33.5)
+    for layout, error in [
+            (LayoutIn(elements = [turned(1, (0.5, 0.2), 45)]),
+             LayoutError.LAYOUT_OUTSIDE_WAREHOUSE),
+            (LayoutIn(elements = [turned(1, (20, 30), 45), turned(2, (20, 30), -45)]),
+             LayoutError.ELEMENTS_OVERLAP)]:
+        with pytest.raises(InvalidInputError) as refused:
+            wms_layout.save_layout(db, CLIENT, warehouse_id, layout, MANAGER)
+        assert refused.value.detail == error.value
+    element_id = saved.elements[0].element_id
+    turned_again = turned(1, (20, 30), 60)
+    turned_again.element_id = element_id
+    wms_layout.save_layout(db, CLIENT, warehouse_id, LayoutIn(elements = [turned_again]), MANAGER)
+    latest = wms_layout_history.list_layout_versions(db, CLIENT, warehouse_id).items[0]
+    assert [(one.action, one.new_code) for one in latest.changes] == [(ItemAction.MOVE, 'A1T1')]

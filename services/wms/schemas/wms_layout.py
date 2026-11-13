@@ -100,11 +100,13 @@ class AisleIn(BaseModel):
                      description = 'Its id when it exists; any text for a new one.')
     number: int = Field(..., ge = 1, le = 999)
     name: str | None = Field(None, max_length = 60)
-    pos_x_m: float = Field(..., ge = 0)
-    pos_y_m: float = Field(..., ge = 0)
-    width_m: float = Field(..., gt = 0, description = 'Along the plan x.')
-    length_m: float = Field(..., gt = 0, description = 'Along the plan y.')
+    pos_x_m: float = Field(..., description = 'Top-left corner before turning.')
+    pos_y_m: float
+    width_m: float = Field(..., gt = 0, description = 'Along the aisle, before turning.')
+    length_m: float = Field(..., gt = 0, description = 'Across the aisle, before turning.')
     bay_m: float = Field(..., gt = 0, description = 'Length of a module along the aisle.')
+    rotation_deg: float = Field(0, ge = -360, le = 360,
+                                description = 'Turn around its centre, clockwise on the plan.')
 
 
 class LevelIn(BaseModel):
@@ -125,10 +127,12 @@ class ElementIn(BaseModel):
     element_type_id: int
     aisle_key: str | None = Field(None, description = 'The key of the aisle it belongs to.')
     number: int = Field(..., ge = 1, le = 999)
-    pos_x_m: float = Field(..., ge = 0)
-    pos_y_m: float = Field(..., ge = 0)
+    pos_x_m: float = Field(..., description = 'Top-left corner before turning.')
+    pos_y_m: float
     width_m: float = Field(..., gt = 0)
     length_m: float = Field(..., gt = 0)
+    rotation_deg: float = Field(0, ge = -360, le = 360,
+                                description = 'Turn around its centre, clockwise on the plan.')
     levels: list[LevelIn] = Field(..., min_length = 1, max_length = MAX_LEVELS)
 
 
@@ -153,6 +157,7 @@ class AisleOut(BaseModel):
     width_m: float
     length_m: float
     bay_m: float
+    rotation_deg: float
 
 
 class LocationOut(BaseModel):
@@ -181,6 +186,7 @@ class ElementOut(BaseModel):
     pos_y_m: float
     width_m: float
     length_m: float
+    rotation_deg: float
     height_m: float = Field(..., description = 'The sum of its levels.')
     locations: list[LocationOut]
 

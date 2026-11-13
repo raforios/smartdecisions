@@ -19,7 +19,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import relationship
 
 from core.db_connection import Base
-from models.wms_columns import coordinate, created_stamp, metres, parent, user
+from models.wms_columns import coordinate, created_stamp, degrees, metres, parent, user
 
 
 def capacity() -> Column:
@@ -66,33 +66,35 @@ class ElementType(Base):  # pylint: disable=too-few-public-methods
     created_at = created_stamp()
 
 
-class AisleColumns:  # pylint: disable=too-few-public-methods
+class PlacedColumns:  # pylint: disable=too-few-public-methods
     '''
-        What describes an aisle, live or as it was in a version: its number
-        (P3 in the codes), a free name, its strip of floor and the length of
-        its modules.
+        Where an aisle or element stands on the plan, live or as it was in a
+        version: its top-left corner and size before turning, and its turn.
     '''
-    number = Column(Integer, nullable = False)
-    name = Column(String(60), nullable = True)
     pos_x_m = metres()
     pos_y_m = metres()
     width_m = metres()
     length_m = metres()
-    bay_m = metres()
+    rotation_deg = degrees()
 
 
-class Aisle(AisleColumns, Base):  # pylint: disable=too-few-public-methods
+class Aisle(PlacedColumns, Base):  # pylint: disable=too-few-public-methods
     '''
-        An aisle of a warehouse, on its plan.
+        An aisle of a warehouse, on its plan: its number (P3 in the codes), a
+        free name and the length of its modules, entered by the user (one
+        side may be full and the other have gaps).
     '''
     __tablename__ = 'wms_aisles'
     __table_args__ = (UniqueConstraint('warehouse_id', 'number'),)
 
     id = Column(Integer, primary_key = True, index = True)
     warehouse_id = parent('wms_warehouses', cascade = True)
+    number = Column(Integer, nullable = False)
+    name = Column(String(60), nullable = True)
+    bay_m = metres()
 
 
-class Element(Base):  # pylint: disable=too-few-public-methods
+class Element(PlacedColumns, Base):  # pylint: disable=too-few-public-methods
     '''
         A rack, shelf, pallet, floor area or pivot area, placed on the
         warehouse's plan, with the aisle it belongs to and its number there.
@@ -105,10 +107,6 @@ class Element(Base):  # pylint: disable=too-few-public-methods
     element_type_id = parent('wms_element_types')
     aisle_id = parent('wms_aisles', nullable = True)
     number = Column(Integer, nullable = False)
-    pos_x_m = metres()
-    pos_y_m = metres()
-    width_m = metres()
-    length_m = metres()
     created_by = user()
     created_at = created_stamp()
 

@@ -60,6 +60,12 @@ Le gusta que respetes los archivos "md" que se crearon y configuraron para el en
 **Alembic** se incluye cuando haga falta un cambio de esquema sobre tablas
 que ya existen (Rafael, 11-nov-2026: «si hay que incluir ALEMBIC lo
 incluimos»); mientras tanto, las tablas las crea SQLAlchemy al arrancar.
+El **WMS lo incluye desde el 13-nov-2026** (Rafael: «incluye Alembic»), con
+su carpeta `migrations/` dentro del servicio: el servicio aplica las
+migraciones al arrancar; una base vacía se crea con `create_all` y queda
+sellada en la última versión, y una base anterior a Alembic se sella en la
+versión base y se migra desde ahí. Todo cambio sobre una tabla existente es
+una migración nueva.
 
 **No inventar librerías ni funciones.** Si una dependencia no está en
 `requirements.txt`, se dice antes de usarla.

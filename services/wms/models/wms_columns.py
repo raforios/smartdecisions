@@ -74,3 +74,11 @@ def metres() -> Column:
         centimetres on a presentation; the column's name says which.
     '''
     return Column(Numeric(8, 2), nullable = False)
+
+
+def degrees() -> Column:
+    '''
+        A rotation in degrees around the item's own centre, 0 when drawn
+        straight; any angle, to follow walls that are not at right angles.
+    '''
+    return Column(Numeric(7, 3), nullable = False, default = 0, server_default = '0')

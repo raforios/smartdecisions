@@ -17,7 +17,8 @@ The **warehouse management** service of BearSoft. It knows where each product ph
   * **Language:** Python 3.14 🐍
   * **Web Framework:** FastAPI ✨
   * **ASGI Server:** Uvicorn 🚀
-  * **Database:** PostgreSQL (shared RDS instance, own database `wms` and user; SQLAlchemy). One transaction per request (`GET_DB_TRANSACTION`). Tables are created on startup (`create_all` in the lifespan).
+  * **Database:** PostgreSQL (shared RDS instance, own database `wms` and user; SQLAlchemy). One transaction per request (`GET_DB_TRANSACTION`).
+  * **Migrations:** Alembic (`migrations/`, version table `wms_alembic_version`), applied on startup by `prepare_database` in `main.py`: an empty database is created from the models and sealed at the last revision; one made before Alembic gets its missing tables, is sealed at `0001_baseline` and migrated. Every change to an existing table is a new revision.
   * **Data Validation:** Pydantic V2
   * **Cloud Platform:** AWS Lambda (`Mangum`) behind `api.bearsoft.com.bo`, inside the private network
 
@@ -58,7 +59,7 @@ How much of a presentation fits in a location is the smallest of: how many its l
 
 Outlines are vertices in order (`lat`, `lng`), at least three, closed implicitly. Surface, perimeter, sides and the box that holds an outline are computed on every answer, never stored (`services/wms_geometry.py`, the same rules as `portal/wms/js/geo.js`). A warehouse may lean on the ground's border or share a wall with another warehouse, never floor.
 
-Inside a warehouse everything is in metres on the warehouse's own plan: x along its longest wall, y across it, from the corner of the box that holds its walls. The plan is fixed the first time the layout is read (`wms_warehouse_plans`), so reshaping the walls never moves what stands inside; a reshape that would leave an aisle or element outside is refused, and a warehouse with a layout cannot be removed. Elements share no floor with each other nor with an aisle; aisles may cross. Each level of an element is a location: its code (`A1P3R5N2`, or `A1X1` for an element without levels) is computed from where the element stands, its `label_id` never changes while the element exists.
+Inside a warehouse everything is in metres on the warehouse's own plan: x along its longest wall, y across it, from the corner of the box that holds its walls. The plan is fixed the first time the layout is read (`wms_warehouse_plans`), so reshaping the walls never moves what stands inside; a reshape that would leave an aisle or element outside is refused, and a warehouse with a layout cannot be removed. Elements share no floor with each other nor with an aisle; aisles may cross. Aisles and elements turn to any angle around their own centre (`rotation_deg`, clockwise on the plan), to follow walls that are not at right angles; the walls and overlap checks use the turned rectangle. An aisle's module length is entered by the user: one side may be full and the other have gaps. Each level of an element is a location: its code (`A1P3R5N2`, or `A1X1` for an element without levels) is computed from where the element stands, its `label_id` never changes while the element exists.
 
 -----
 

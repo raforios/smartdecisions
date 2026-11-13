@@ -28,6 +28,7 @@ from services.wms_layout_records import (
     element_code,
     element_out,
     find_type,
+    footprint,
     plan_of,
     plan_out,
     walls_on_plan,
@@ -59,11 +60,11 @@ def _state(
     codes = codes_of(warehouse, types)
     return LayoutState(
         aisles = {row.id: (f'{warehouse_code(warehouse.number)}P{row.number}', row.name,
-                           (float(row.pos_x_m), float(row.pos_y_m)),
+                           (float(row.pos_x_m), float(row.pos_y_m), float(row.rotation_deg or 0)),
                            (float(row.width_m), float(row.length_m), float(row.bay_m)))
                   for row in _aisles(warehouse)},
         elements = {row.id: (codes[row.id], row.element_type_id,
-                             (float(row.pos_x_m), float(row.pos_y_m)),
+                             (float(row.pos_x_m), float(row.pos_y_m), float(row.rotation_deg or 0)),
                              (float(row.width_m), float(row.length_m),
                               tuple((float(level.height_m), level.capacity_pallets,
                                      level.capacity_weight_kg) for level in row.levels)))
@@ -127,16 +128,6 @@ def _refuse(error: LayoutError) -> None:
     raise InvalidInputError(detail = error.value)
 
 
-def _footprint(item: AisleIn | ElementIn) -> list[wms_geometry.Point]:
-    '''
-        The floor an aisle or element covers on the plan.
-
-        Args:
-            item (AisleIn | ElementIn): The aisle or element received.
-    '''
-    return wms_geometry.rectangle((item.pos_x_m, item.pos_y_m), (item.width_m, item.length_m))
-
-
 def _check(
     warehouse: Warehouse,
     data: LayoutIn,
@@ -170,7 +161,7 @@ def _check(
                                numbers.get(element.aisle_key)))
     if len(codes) != len(data.elements):
         _refuse(LayoutError.LOCATION_CODE_REPEATED)
-    footprints = [_footprint(item) for item in [*data.aisles, *data.elements]]
+    footprints = [footprint(item) for item in [*data.aisles, *data.elements]]
     if not all(wms_geometry.lies_within(footprint, walls) for footprint in footprints):
         _refuse(LayoutError.LAYOUT_OUTSIDE_WAREHOUSE)
     aisles, elements = footprints[:len(data.aisles)], footprints[len(data.aisles):]
@@ -192,6 +183,7 @@ def _place(
     '''
     row.pos_x_m, row.pos_y_m = item.pos_x_m, item.pos_y_m
     row.width_m, row.length_m = item.width_m, item.length_m
+    row.rotation_deg = item.rotation_deg
 
 
 def _save_aisles(

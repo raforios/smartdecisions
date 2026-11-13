@@ -13,7 +13,9 @@ from core.logger_config import custom_logger as logger
 from models.wms import Warehouse
 from models.wms_layout import Aisle, Element, ElementLevel, ElementType, WarehousePlan
 from schemas.wms_layout import (
+    AisleIn,
     AisleOut,
+    ElementIn,
     ElementOut,
     ElementTypeIn,
     ElementTypeOut,
@@ -226,7 +228,7 @@ def aisle_out(row: Aisle) -> AisleOut:
     return AisleOut(aisle_id = getattr(row, 'aisle_id', None) or row.id, number = row.number,
                     name = row.name, pos_x_m = float(row.pos_x_m), pos_y_m = float(row.pos_y_m),
                     width_m = float(row.width_m), length_m = float(row.length_m),
-                    bay_m = float(row.bay_m))
+                    bay_m = float(row.bay_m), rotation_deg = float(row.rotation_deg or 0))
 
 
 def element_out(
@@ -248,6 +250,7 @@ def element_out(
         element_type_id = row.element_type_id, aisle_id = row.aisle_id, number = row.number,
         code = code, pos_x_m = float(row.pos_x_m), pos_y_m = float(row.pos_y_m),
         width_m = float(row.width_m), length_m = float(row.length_m),
+        rotation_deg = float(row.rotation_deg or 0),
         height_m = round(sum(float(level.height_m) for level in levels), 2),
         locations = [LocationOut(
             level = level.level, code = location_code(code, has_levels, level.level),
@@ -338,9 +341,19 @@ def layout_fits(
     if not rows:
         return True
     walls = wms_geometry.to_plan(outline, plan_of(db, warehouse))
-    return all(wms_geometry.lies_within(wms_geometry.rectangle(
-        (float(row.pos_x_m), float(row.pos_y_m)), (float(row.width_m), float(row.length_m))), walls)
-        for row in rows)
+    return all(wms_geometry.lies_within(footprint(row), walls) for row in rows)
+
+
+def footprint(item: Aisle | Element | AisleIn | ElementIn) -> list[wms_geometry.Point]:
+    '''
+        The floor an aisle or element covers on the plan, turned as it stands.
+
+        Args:
+            item (Aisle | Element | AisleIn | ElementIn): A row or what was received.
+    '''
+    return wms_geometry.rectangle((float(item.pos_x_m), float(item.pos_y_m)),
+                                  (float(item.width_m), float(item.length_m)),
+                                  float(item.rotation_deg or 0))
 
 
 def has_layout(warehouse: Warehouse) -> bool:

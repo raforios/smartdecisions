@@ -123,12 +123,14 @@ def record_version(
         changes = [WarehouseLayoutChange(**change.model_dump()) for change in changes],
         aisles = [VersionAisle(aisle_id = row.id, number = row.number, name = row.name,
                                pos_x_m = row.pos_x_m, pos_y_m = row.pos_y_m, width_m = row.width_m,
-                               length_m = row.length_m, bay_m = row.bay_m)
+                               length_m = row.length_m, bay_m = row.bay_m,
+                               rotation_deg = row.rotation_deg)
                   for row in warehouse_rows(warehouse, Aisle)],
         elements = [VersionElement(
             element_id = row.id, element_type_id = row.element_type_id, aisle_id = row.aisle_id,
             number = row.number, code = codes[row.id], pos_x_m = row.pos_x_m,
             pos_y_m = row.pos_y_m, width_m = row.width_m, length_m = row.length_m,
+            rotation_deg = row.rotation_deg,
             levels = [VersionElementLevel(level = level.level, height_m = level.height_m,
                                           capacity_pallets = level.capacity_pallets,
                                           capacity_weight_kg = level.capacity_weight_kg,

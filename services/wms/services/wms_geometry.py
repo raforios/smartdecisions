@@ -442,14 +442,21 @@ def to_plan(
 
 def rectangle(
     corner: Point,
-    size: Point
+    size: Point,
+    angle_deg: float = 0
 ) -> list[Point]:
     '''
-        A rectangle of the plan as its four corners.
+        A rectangle of the plan as its four corners, turned around its centre.
 
         Args:
-            corner (Point): Its top-left corner.
-            size (Point): Its width along x and length along y.
+            corner (Point): Its top-left corner before turning.
+            size (Point): Its width along x and length along y before turning.
+            angle_deg (float): Its turn, clockwise on the plan (y grows downwards).
     '''
     (x, y), (width, length) = corner, size
-    return [(x, y), (x + width, y), (x + width, y + length), (x, y + length)]
+    corners = [(x, y), (x + width, y), (x + width, y + length), (x, y + length)]
+    if not angle_deg:
+        return corners
+    centre = (x + width / 2, y + length / 2)
+    turned = [_rotate((px - centre[0], py - centre[1]), angle_deg) for px, py in corners]
+    return [(centre[0] + px, centre[1] + py) for px, py in turned]

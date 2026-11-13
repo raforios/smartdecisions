@@ -12,7 +12,7 @@ from sqlalchemy.orm import relationship
 
 from core.db_connection import Base
 from models.wms_columns import created_stamp, enum_of, metres, parent, user
-from models.wms_layout import AisleColumns, capacity
+from models.wms_layout import PlacedColumns, capacity
 from schemas.wms_layout import ItemAction, LayoutItem
 
 
@@ -54,7 +54,7 @@ class WarehouseLayoutChange(Base):  # pylint: disable=too-few-public-methods
     new_code = Column(String(40), nullable = True)
 
 
-class VersionAisle(AisleColumns, Base):  # pylint: disable=too-few-public-methods
+class VersionAisle(PlacedColumns, Base):  # pylint: disable=too-few-public-methods
     '''
         An aisle as it was in a version.
     '''
@@ -63,9 +63,12 @@ class VersionAisle(AisleColumns, Base):  # pylint: disable=too-few-public-method
     id = Column(Integer, primary_key = True)
     version_id = parent('wms_warehouse_layout_versions', cascade = True)
     aisle_id = Column(Integer, nullable = False)
+    number = Column(Integer, nullable = False)
+    name = Column(String(60), nullable = True)
+    bay_m = metres()
 
 
-class VersionElement(Base):  # pylint: disable=too-few-public-methods
+class VersionElement(PlacedColumns, Base):  # pylint: disable=too-few-public-methods
     '''
         An element as it was in a version, with its code then.
     '''
@@ -78,10 +81,6 @@ class VersionElement(Base):  # pylint: disable=too-few-public-methods
     aisle_id = Column(Integer, nullable = True)
     number = Column(Integer, nullable = False)
     code = Column(String(40), nullable = False)
-    pos_x_m = metres()
-    pos_y_m = metres()
-    width_m = metres()
-    length_m = metres()
 
     levels = relationship('VersionElementLevel', order_by = 'VersionElementLevel.level',
                           cascade = 'all, delete-orphan')

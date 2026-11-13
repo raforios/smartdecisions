@@ -7,6 +7,7 @@
     Wires the router and exposes the Lambda-friendly ASGI handler via Mangum.
 '''
 from collections.abc import AsyncGenerator
+from pathlib import Path
 import socket
 from datetime import date, datetime, timezone
 from typing import Any
@@ -17,6 +18,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import HTMLResponse
 
+from alembic import command
+from alembic.config import Config as AlembicConfig
 from mangum import Mangum
 from sqlalchemy import Table, func, inspect, select
 from sqlalchemy.engine import Engine
@@ -59,24 +62,59 @@ DOCS_BASE = '/v1/wms'
 OPENAPI_URL = f'{DOCS_BASE}/openapi.json'
 
 
+# The service's migrations (CLAUDE.md §2: the WMS includes Alembic since
+# 13-nov-2026) and the revision a database made before them is sealed at.
+MIGRATIONS = Path(__file__).resolve().parent / 'migrations'
+BASELINE = '0001_baseline'
+VERSION_TABLE = 'wms_alembic_version'
+
+
+def prepare_database(engine: Engine) -> str:
+    '''
+        Brings the database to the last migration. An empty database is
+        created from the models and sealed at the last revision; one made
+        before Alembic gets its missing tables, is sealed at the base
+        revision and migrated forward; any other is migrated.
+
+        Args:
+            engine (Engine): The service's database.
+
+        Returns:
+            str: What was done: CREATED, ADOPTED or MIGRATED.
+    '''
+    config = AlembicConfig()
+    config.set_main_option('script_location', str(MIGRATIONS))
+    with engine.begin() as connection:
+        config.attributes['connection'] = connection
+        tables = set(inspect(connection).get_table_names())
+        if VERSION_TABLE in tables:
+            command.upgrade(config, 'head')
+            return 'MIGRATED'
+        Base.metadata.create_all(bind = connection, tables = MODEL_TABLES)
+        if tables & {table.name for table in MODEL_TABLES}:
+            command.stamp(config, BASELINE)
+            command.upgrade(config, 'head')
+            return 'ADOPTED'
+        command.stamp(config, 'head')
+        return 'CREATED'
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
     '''
-        Creates the tables that are missing when the service starts, as
-        LOCALIZATION and TRADE do: SQLAlchemy builds them from the models,
-        and a table that exists is left as it is.
+        Brings the database to the last migration when the service starts.
 
         Raises:
             RuntimeError: The database could not be prepared; the service
                 does not start on half a schema.
     '''
     try:
-        Base.metadata.create_all(bind = ENGINE, tables = MODEL_TABLES)
+        done = prepare_database(ENGINE)
     except SQLAlchemyError as error:
         error_msg = f'Database initialization failed on startup: {error}'
         logger.critical(error_msg, exc_info = True)
         raise RuntimeError('Database initialization failed during application startup.') from error
-    message = 'Application startup: wms tables created or verified.'
+    message = f'Application startup: wms database {done}.'
     logger.info(message)
     yield
 
