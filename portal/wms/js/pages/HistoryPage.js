@@ -9,7 +9,7 @@ import { elementTypes, listFacilities, listWarehouses, versions } from '../store
 import { escapeHtml, icon, metres, selection, stamp } from '../ui.js';
 
 const ACTIONS = {
-    CREATE: 'Agregado', MOVE: 'Movido', RESIZE: 'Medidas', RECODE: 'Código nuevo',
+    CREATE: 'Agregado', MOVE: 'Movido', RESIZE: 'Medidas', RESHAPE: 'Contorno', RECODE: 'Código nuevo',
     UPDATE: 'Corregido', DELETE: 'Quitado'
 };
 const ENTITIES = { WAREHOUSE: 'Almacén', AISLE: 'Pasillo', ELEMENT: 'Elemento' };

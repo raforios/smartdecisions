@@ -38,7 +38,7 @@ export async function mountWarehouse(host, { go, view }) {
     }
     selection.warehouse = current.id;
     const types = await elementTypes();
-    const layout = await warehouseLayout(current.id);
+    const layout = await warehouseLayout(current);
     const warehouse = layout.warehouse;
     const tag = (entity) => (item) => ({ ...item, entity });
     let saved = [...layout.aisles.map(tag('AISLE')), ...layout.elements.map(tag('ELEMENT'))];

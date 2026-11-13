@@ -3,10 +3,12 @@
 Static UI of the warehouse management system, signing in against AUTH.
 No framework: HTML5, Vanilla JS (ES modules) and CSS3, on `portal/common/`.
 
-Until the `wms` service exists, `js/store.js` keeps the data in the browser
-(`localStorage`) behind async functions shaped like the future API, and seeds
-a sample facility. Replacing that file with calls to `/v1/wms/*` is the only
-change the pages need.
+Facilities, warehouses and the history of a facility's plan come from the
+`wms` service (`js/services/WmsService.js`, under `/v1/wms`); `js/store.js`
+shapes its answers for the pages. The inside of a warehouse (aisles and
+elements) and its own history still live in the browser (`localStorage`)
+until their step moves them to the service. «Crear el ejemplo» creates the
+sample facility and its three warehouses on the service.
 
 Leaflet 1.9.4 comes from cdnjs (`index.html`): satellite imagery from Esri
 to mark the ground, OpenStreetMap as the other base layer.
@@ -27,7 +29,9 @@ portal/wms/
     ├── outlineForm.js    vertex count, marking status and measures, shared by the outline forms
     ├── plan.js           SVG plan in metres: drag, snap, no overlaps
     ├── siteMap.js        Leaflet map: pin, fixed shapes, one outline marked vertex by vertex
-    ├── store.js          data until the service exists
+    ├── store.js          the service's answers shaped for the pages; warehouse insides local
+    ├── services/
+    │   └── WmsService.js  every call to /v1/wms and the wording of its codes
     ├── ui.js             page helpers and the save bar
     └── pages/
         ├── FacilitiesPage.js    facilities: data, pin, outline and its measures

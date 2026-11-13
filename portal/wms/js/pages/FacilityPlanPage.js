@@ -11,9 +11,12 @@ import {
     isComplete, measuresMarkup, OUTLINE_PROBLEMS, statusText, verticesMarkup, wireVertexControls
 } from '../outlineForm.js';
 import { mountSiteMap } from '../siteMap.js';
-import { listFacilities, listWarehouses, savePlan, warehouseLayout } from '../store.js';
+import { errorText } from '../services/WmsService.js';
 import {
-    currentUser, escapeHtml, guardLeave, icon, metres, notify, numberOf, selection, squareMetres
+    listFacilities, listWarehouses, removeWarehouse, saveWarehouse, warehouseLayout
+} from '../store.js';
+import {
+    escapeHtml, guardLeave, metres, notify, numberOf, selection, squareMetres
 } from '../ui.js';
 
 const shapesOf = (facility, warehouses, selectedId) => [
@@ -146,21 +149,29 @@ export async function mountFacilityPlan(host, { go, view }) {
         panel.querySelector('#removeWarehouse').addEventListener('click', () => remove(item));
     }
 
-    async function save(items, note, message) {
-        const version = await savePlan({ scope: 'FACILITY', scopeId: facility.id, items,
-                                         codeOf: (one) => one.code, note, user: currentUser() });
-        warehouses = await listWarehouses(facility.id);
-        notify(version ? `${message} Versión ${version.version} del plano.` : 'No había cambios.', 'success');
+    /** Runs a change on the service; the list is read again either way. */
+    async function change(action, fallback) {
+        try {
+            return await action();
+        } catch (error) {
+            notify(errorText(error, fallback), 'error');
+            return null;
+        } finally {
+            warehouses = await listWarehouses(facility.id);
+        }
     }
 
     async function remove(item) {
-        const layout = await warehouseLayout(item.id);
-        if (layout && (layout.aisles.length || layout.elements.length)) {
+        const layout = await warehouseLayout(item);
+        if (layout.aisles.length || layout.elements.length) {
             notify('Ese almacén tiene pasillos o elementos: vacíalo antes de quitarlo.', 'error');
             return;
         }
-        await save(warehouses.filter((one) => one.id !== item.id), '', `${item.code} quitado.`);
-        selectedId = null;
+        const removed = await change(() => removeWarehouse(item.id), 'El servicio no respondió: el almacén sigue.');
+        if (removed) {
+            notify(`${item.code} quitado del plano.`, 'success');
+            selectedId = null;
+        }
         paint();
     }
 
@@ -202,14 +213,14 @@ export async function mountFacilityPlan(host, { go, view }) {
                 notify(OUTLINE_PROBLEMS[problem], 'error');
                 return;
             }
-            const number = item ? item.number : Math.max(0, ...warehouses.map((one) => one.number)) + 1;
-            const saved = {
-                ...(item || { id: crypto.randomUUID(), facility_id: facility.id, number, code: `A${number}` }),
-                name: form.elements.name.value.trim(), height_m: numberOf(form, 'height_m', 1),
-                boundary: outline.points
-            };
-            const items = item ? warehouses.map((one) => (one.id === item.id ? saved : one)) : [...warehouses, saved];
-            await save(items, form.elements.note.value.trim(), `${saved.code} guardado.`);
+            const done = window.SD_UI.setButtonBusy(form.querySelector('[type="submit"]'), 'Guardando…');
+            const saved = await change(() => saveWarehouse(facility.id, {
+                id: item?.id, name: form.elements.name.value.trim(),
+                height_m: numberOf(form, 'height_m', 1), boundary: outline.points
+            }, form.elements.note.value.trim()), 'El servicio no respondió: el almacén no se guardó.');
+            done();
+            if (!saved) return;
+            notify(`${saved.code} guardado: queda una versión nueva del plano.`, 'success');
             selectedId = saved.id;
             selection.warehouse = saved.id;
             finish();

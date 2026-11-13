@@ -10,7 +10,8 @@ import {
     isComplete, measuresMarkup, OUTLINE_PROBLEMS, statusText, verticesMarkup, wireVertexControls
 } from '../outlineForm.js';
 import { mountSiteMap } from '../siteMap.js';
-import { listFacilities, listWarehouses, resetSample, saveFacility } from '../store.js';
+import { errorText } from '../services/WmsService.js';
+import { createSample, listFacilities, listWarehouses, saveFacility } from '../store.js';
 import { escapeHtml, icon, notify, selection, squareMetres } from '../ui.js';
 
 const FIELDS = [
@@ -88,7 +89,7 @@ export async function mountFacilities(host, { go }) {
         <section class="card">
             <div class="form-actions">
                 <button type="button" class="btn btn-primary" data-btn-icon="plus" id="facilityNew">Nueva instalación</button>
-                <button type="button" class="btn btn-ghost" data-btn-icon="refresh" id="facilityReset">Restaurar el ejemplo</button>
+                <button type="button" class="btn btn-ghost" data-btn-icon="refresh" id="facilitySample">Crear el ejemplo</button>
             </div>
             <div class="table-wrapper"><table class="data-table">
                 <thead><tr><th>Código</th><th>Nombre</th><th>Ciudad</th><th class="numeric">Almacenes</th>
@@ -182,7 +183,15 @@ export async function mountFacilities(host, { go }) {
             }
             const data = Object.fromEntries(FIELDS.map(([key, , type]) =>
                 [key, type === 'coordinate' ? coordinateOf(form.elements[key].value) : form.elements[key].value.trim()]));
-            await saveFacility({ ...(facility || {}), ...data, boundary: outline.points });
+            const done = window.SD_UI.setButtonBusy(form.querySelector('#facilitySave'), 'Guardando…');
+            try {
+                await saveFacility({ ...(facility || {}), ...data, boundary: outline.points });
+            } catch (error) {
+                notify(errorText(error, 'El servicio no respondió: la instalación no se guardó.'), 'error');
+                return;
+            } finally {
+                done();
+            }
             notify('Instalación guardada.', 'success');
             closeEditor();
             await mountFacilities(host, { go });
@@ -192,10 +201,19 @@ export async function mountFacilities(host, { go }) {
     };
 
     host.querySelector('#facilityNew').addEventListener('click', () => openEditor(null));
-    host.querySelector('#facilityReset').addEventListener('click', async () => {
+    host.querySelector('#facilitySample').addEventListener('click', async (event) => {
         closeEditor();
-        await resetSample();
-        notify('Se restauró la instalación de ejemplo.', 'success');
+        const done = window.SD_UI.setButtonBusy(event.currentTarget, 'Creando…');
+        try {
+            const created = await createSample();
+            notify(created ? 'Se creó la instalación de ejemplo con sus tres almacenes.'
+                : 'La instalación de ejemplo ya existe.', created ? 'success' : 'info');
+        } catch (error) {
+            notify(errorText(error, 'El servicio no respondió: el ejemplo no se creó.'), 'error');
+            return;
+        } finally {
+            done();
+        }
         await mountFacilities(host, { go });
     });
     host.querySelector('tbody').addEventListener('click', (event) => {

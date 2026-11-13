@@ -7,6 +7,7 @@
 import { clearSession, getEmail, getRole, isTokenExpired } from '../common/js/session/auth.js';
 import { LOGIN_PATH } from './config.js';
 import { escapeHtml } from './ui.js';
+import { errorText } from './services/WmsService.js';
 import { mountFacilities } from './pages/FacilitiesPage.js';
 import { mountFacilityPlan } from './pages/FacilityPlanPage.js';
 import { mountWarehouse } from './pages/WarehousePage.js';
@@ -65,7 +66,14 @@ async function show(name) {
     view.replaceChildren(container);
     view.wmsLeave = null;
     view.wmsSection = found.item.id;
-    await found.item.mount(container, { go: (section) => { location.hash = section; }, view });
+    try {
+        await found.item.mount(container, { go: (section) => { location.hash = section; }, view });
+    } catch (error) {
+        // The service did not answer (or refused): the page says so instead of
+        // staying on «Cargando…».
+        container.innerHTML = `<div class="card"><p>${escapeHtml(errorText(error,
+            'El servicio del WMS no respondió. Intenta de nuevo en unos segundos.'))}</p></div>`;
+    }
 }
 
 function logout() {

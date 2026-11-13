@@ -1,15 +1,14 @@
 /**
- * The WMS data, kept in this browser until the `wms` service exists.
+ * The WMS data the pages read and write.
  *
- * Every function is async and returns what the API will return, so the pages
- * do not change when this file is replaced by calls to `/v1/wms/*`. Shapes
- * follow the data model (`docs/wms/modelo_datos_tecnico.md`).
- *
- * The first visit seeds a sample facility so the editor opens with a real
- * looking plan, marked as an example.
+ * Facilities, warehouses and the history of a facility's plan come from the
+ * `wms` service (`services/WmsService.js`), shaped here the way the pages
+ * read them. The inside of a warehouse (aisles and elements) and its own
+ * history stay in this browser until their step moves them to the service.
  */
 import { assignAisles } from './codes.js';
-import { fromPlane, measure } from './geo.js';
+import { fromPlane } from './geo.js';
+import { WmsService } from './services/WmsService.js';
 
 const STATE_KEY = 'wms_demo_state';
 
@@ -56,48 +55,29 @@ function sampleWarehouseLayout(warehouseId) {
 
 /** The sample site: an irregular plot of about 130 × 90 m around its pin. */
 const SAMPLE_PIN = { lat: -17.39, lng: -66.16 };
+const SAMPLE_CODE = 'PLANTA-01';
 const SAMPLE_OUTLINE_M = [{ x: -65, y: -45 }, { x: 60, y: -45 }, { x: 65, y: 10 },
                           { x: 40, y: 45 }, { x: -65, y: 45 }];
+// Outlines in metres around the pin; the third one is not a rectangle.
+const SAMPLE_WAREHOUSES = [
+    { name: 'Producto terminado', height_m: 9,
+      outline: [{ x: -57, y: -37 }, { x: -1, y: -37 }, { x: -1, y: 5 }, { x: -57, y: 5 }] },
+    { name: 'Materia prima', height_m: 8,
+      outline: [{ x: 7, y: -37 }, { x: 43, y: -37 }, { x: 43, y: -7 }, { x: 7, y: -7 }] },
+    { name: 'Despacho', height_m: 6,
+      outline: [{ x: 7, y: 3 }, { x: 37, y: 3 }, { x: 37, y: 13 }, { x: 27, y: 21 }, { x: 7, y: 21 }] }
+];
 
-function seed() {
-    const facilityId = newId();
-    // Outlines in metres around the pin; the third one is not a rectangle.
-    const warehouses = [
-        { number: 1, code: 'A1', name: 'Producto terminado', height_m: 9,
-          outline: [{ x: -57, y: -37 }, { x: -1, y: -37 }, { x: -1, y: 5 }, { x: -57, y: 5 }] },
-        { number: 2, code: 'A2', name: 'Materia prima', height_m: 8,
-          outline: [{ x: 7, y: -37 }, { x: 43, y: -37 }, { x: 43, y: -7 }, { x: 7, y: -7 }] },
-        { number: 3, code: 'A3', name: 'Despacho', height_m: 6,
-          outline: [{ x: 7, y: 3 }, { x: 37, y: 3 }, { x: 37, y: 13 }, { x: 27, y: 21 }, { x: 7, y: 21 }] }
-    ].map(({ outline, ...item }) => ({ id: newId(), facility_id: facilityId, ...item,
-                                       boundary: fromPlane(SAMPLE_PIN, outline) }));
-    const layouts = {};
-    warehouses.forEach((warehouse) => {
-        layouts[warehouse.id] = warehouse.number === 1 ? sampleWarehouseLayout(warehouse.id)
-            : { aisles: [], elements: [] };
-    });
-    return {
-        facilities: [{
-            id: facilityId, code: 'PLANTA-01', name: 'Planta Central (ejemplo)', city: 'Cochabamba',
-            address: 'Av. Ejemplo 1234', phone: '', email: '', ...SAMPLE_PIN,
-            boundary: fromPlane(SAMPLE_PIN, SAMPLE_OUTLINE_M), is_sample: true
-        }],
-        warehouses,
-        layouts,
-        versions: []
-    };
-}
-
+/** What stays in the browser: the inside of each warehouse and its versions. */
 function read() {
     try {
         const stored = JSON.parse(localStorage.getItem(STATE_KEY) || 'null');
-        if (stored) return stored;
+        if (stored && stored.layouts) return { layouts: stored.layouts, versions: (stored.versions || [])
+            .filter((one) => one.scope === 'WAREHOUSE') };
     } catch (error) {
-        // Unreadable or blocked storage: start again from the sample.
+        // Unreadable or blocked storage: start with empty warehouses.
     }
-    const fresh = seed();
-    write(fresh);
-    return fresh;
+    return { layouts: {}, versions: [] };
 }
 
 function write(state) {
@@ -114,69 +94,72 @@ export async function elementTypes() {
     return clone(ELEMENT_TYPES);
 }
 
-/**
- * A facility as the API returns it: its outline, and what is measured from it
- * (never stored). The plan the warehouses are drawn on spans the outline.
- * A facility saved before outlines existed keeps the plan size it had.
- */
-const MEASURED = ['area_m2', 'perimeter_m', 'sides_m', 'plan_width_m', 'plan_length_m'];
+/** A facility the way the pages read it: string ids, measures at the top. */
+function facilityOf(api) {
+    return {
+        id: String(api.facility_id), code: api.code, name: api.name, city: api.city,
+        address: api.address || '', phone: api.phone || '', email: api.email || '',
+        lat: api.lat, lng: api.lng, boundary: api.boundary,
+        area_m2: api.measures.area_m2, perimeter_m: api.measures.perimeter_m,
+        sides_m: api.measures.sides_m, plan_width_m: api.measures.width_m,
+        plan_length_m: api.measures.length_m, is_sample: api.code === SAMPLE_CODE
+    };
+}
 
-function withMeasures(facility) {
-    const measures = measure(facility.boundary);
-    if (!measures.valid) return { ...facility, area_m2: null, perimeter_m: null, sides_m: [] };
-    return { ...facility, area_m2: measures.area_m2, perimeter_m: measures.perimeter_m,
-             sides_m: measures.sides_m, plan_width_m: measures.width_m, plan_length_m: measures.length_m };
+/** A warehouse the way the pages read it. */
+function warehouseOf(api) {
+    return {
+        id: String(api.warehouse_id), facility_id: String(api.facility_id), number: api.number,
+        code: api.code, name: api.name, height_m: api.height_m, boundary: api.boundary,
+        area_m2: api.measures.area_m2, perimeter_m: api.measures.perimeter_m,
+        sides_m: api.measures.sides_m, width_m: api.measures.width_m, length_m: api.measures.length_m
+    };
 }
 
 export async function listFacilities() {
-    return clone(read().facilities.map(withMeasures));
+    return (await WmsService.listFacilities()).items.map(facilityOf);
 }
 
+/** Creates the facility or corrects it, with its data and its ground. */
 export async function saveFacility(facility) {
-    const state = read();
-    const stored = { ...facility, id: facility.id || newId() };
-    MEASURED.forEach((key) => delete stored[key]);
-    const index = state.facilities.findIndex((one) => one.id === stored.id);
-    if (index >= 0) state.facilities[index] = { ...state.facilities[index], ...stored };
-    else state.facilities.push(stored);
-    write(state);
-    return clone(withMeasures(stored));
-}
-
-/**
- * A warehouse as the API returns it: its outline and what is measured from
- * it. Its layout is drawn, for now, on the rectangle that holds the outline.
- */
-function warehouseWithMeasures(warehouse) {
-    const measures = measure(warehouse.boundary);
-    if (!measures.valid) return { ...warehouse, area_m2: null, perimeter_m: null, sides_m: [] };
-    return { ...warehouse, area_m2: measures.area_m2, perimeter_m: measures.perimeter_m,
-             sides_m: measures.sides_m, width_m: measures.width_m, length_m: measures.length_m };
-}
-
-const WAREHOUSE_MEASURED = ['area_m2', 'perimeter_m', 'sides_m', 'width_m', 'length_m'];
-
-/** What is kept of a warehouse: never what is measured from its outline. */
-function storedWarehouse(warehouse) {
-    const stored = { ...warehouse };
-    if (stored.boundary) WAREHOUSE_MEASURED.forEach((key) => delete stored[key]);
-    return stored;
+    const body = {
+        code: facility.code, name: facility.name, city: facility.city,
+        address: facility.address || null, phone: facility.phone || null, email: facility.email || null,
+        lat: facility.lat, lng: facility.lng, boundary: facility.boundary
+    };
+    const saved = facility.id ? await WmsService.updateFacility(facility.id, body)
+        : await WmsService.createFacility(body);
+    return facilityOf(saved);
 }
 
 export async function listWarehouses(facilityId) {
-    return clone(read().warehouses.filter((one) => one.facility_id === facilityId).map(warehouseWithMeasures));
+    return (await WmsService.listWarehouses(facilityId)).items.map(warehouseOf);
 }
 
-export async function warehouseLayout(warehouseId) {
-    const state = read();
-    const warehouse = state.warehouses.find((one) => one.id === warehouseId);
-    if (!warehouse) return null;
-    return clone({ warehouse: warehouseWithMeasures(warehouse), ...(state.layouts[warehouseId] || { aisles: [], elements: [] }) });
+/**
+ * Adds a warehouse to the facility's plan or changes it; every save is a
+ * version of the plan on the service.
+ */
+export async function saveWarehouse(facilityId, warehouse, note) {
+    const body = { name: warehouse.name, height_m: warehouse.height_m,
+                   boundary: warehouse.boundary, note: note || null };
+    const saved = warehouse.id ? await WmsService.updateWarehouse(warehouse.id, body)
+        : await WmsService.createWarehouse(facilityId, body);
+    return warehouseOf(saved);
+}
+
+export async function removeWarehouse(warehouseId) {
+    return warehouseOf(await WmsService.removeWarehouse(warehouseId));
+}
+
+/** The inside of a warehouse, kept in this browser until its step. */
+export async function warehouseLayout(warehouse) {
+    const layout = read().layouts[warehouse.id] || { aisles: [], elements: [] };
+    return clone({ warehouse, ...layout });
 }
 
 /** What a plan holds, as one list of items: the warehouses, or aisles and elements. */
-function planItems(state, scope, scopeId) {
-    if (scope === 'FACILITY') return state.warehouses.filter((one) => one.facility_id === scopeId).map(storedWarehouse);
+function planItems(state, scopeId) {
     const layout = state.layouts[scopeId] || { aisles: [], elements: [] };
     return [...layout.aisles.map((one) => ({ ...one, entity: 'AISLE' })),
             ...layout.elements.map((one) => ({ ...one, entity: 'ELEMENT' }))];
@@ -216,13 +199,13 @@ function diff(before, after, codeOf) {
 }
 
 /**
- * Saves a whole plan and records it: a full snapshot (even for one small
- * change) and each change one by one. Nothing is recorded when nothing changed.
+ * Saves the inside of a warehouse and records it, in this browser: a full
+ * copy (even for one small change) and each change one by one. Nothing is
+ * recorded when nothing changed.
  *
  * @param {object} save
- * @param {'FACILITY'|'WAREHOUSE'} save.scope
- * @param {string} save.scopeId - The facility or the warehouse.
- * @param {object[]} save.items - Warehouses, or aisles and elements (with `entity`).
+ * @param {string} save.scopeId - The warehouse.
+ * @param {object[]} save.items - Aisles and elements (with `entity`).
  * @param {Function} save.codeOf - The code of an item, to record recodings.
  * @param {string} save.note - Why, in the user's words.
  * @param {string} save.user - Who.
@@ -230,27 +213,17 @@ function diff(before, after, codeOf) {
  */
 export async function savePlan(save) {
     const state = read();
-    const before = planItems(state, save.scope, save.scopeId);
-    const items = save.scope === 'FACILITY' ? save.items.map(storedWarehouse) : save.items;
-    const changes = diff(before, items, save.codeOf);
+    const changes = diff(planItems(state, save.scopeId), save.items, save.codeOf);
     if (!changes.length) return null;
-    if (save.scope === 'FACILITY') {
-        state.warehouses = [...state.warehouses.filter((one) => one.facility_id !== save.scopeId),
-                            ...items.map(({ entity, ...item }) => item)];
-        items.forEach((item) => {
-            if (!state.layouts[item.id]) state.layouts[item.id] = { aisles: [], elements: [] };
-        });
-    } else {
-        const strip = ({ entity, ...item }) => item;
-        state.layouts[save.scopeId] = {
-            aisles: save.items.filter((one) => one.entity === 'AISLE').map(strip),
-            elements: save.items.filter((one) => one.entity === 'ELEMENT').map(strip)
-        };
-    }
-    const previous = state.versions.filter((one) => one.scope === save.scope && one.scope_id === save.scopeId);
+    const strip = ({ entity, ...item }) => item;
+    state.layouts[save.scopeId] = {
+        aisles: save.items.filter((one) => one.entity === 'AISLE').map(strip),
+        elements: save.items.filter((one) => one.entity === 'ELEMENT').map(strip)
+    };
+    const previous = state.versions.filter((one) => one.scope_id === save.scopeId);
     const version = {
-        id: newId(), scope: save.scope, scope_id: save.scopeId, version: previous.length + 1,
-        snapshot: clone(items), note: save.note || '', created_by: save.user,
+        id: newId(), scope: 'WAREHOUSE', scope_id: save.scopeId, version: previous.length + 1,
+        snapshot: clone(save.items), note: save.note || '', created_by: save.user,
         created_at: new Date().toISOString(), changes
     };
     state.versions.push(version);
@@ -258,14 +231,43 @@ export async function savePlan(save) {
     return clone(version);
 }
 
+/**
+ * The versions of a plan, the latest first: a facility's from the service,
+ * a warehouse's from this browser.
+ */
 export async function versions(scope, scopeId) {
-    return clone(read().versions.filter((one) => one.scope === scope && one.scope_id === scopeId)
+    if (scope === 'FACILITY') {
+        return (await WmsService.layoutVersions(scopeId)).items.map((one) => ({
+            id: String(one.version_id), version: one.number, note: one.note || '',
+            created_by: one.created_by, created_at: one.created_at,
+            changes: one.changes.map((change) => ({ ...change, entity_id: String(change.entity_id) })),
+            snapshot: one.warehouses.map(warehouseOf)
+        }));
+    }
+    return clone(read().versions.filter((one) => one.scope_id === scopeId)
         .sort((one, other) => other.version - one.version));
 }
 
-/** Back to the sample: only for the demo, from the facilities page. */
-export async function resetSample() {
-    const fresh = seed();
-    write(fresh);
-    return clone(fresh.facilities);
+/**
+ * The sample facility on the service, for the demo: created once with its
+ * three warehouses; the first one gets a sample inside in this browser.
+ *
+ * @returns {Promise<boolean>} Whether it was created now (false: it was there).
+ */
+export async function createSample() {
+    if ((await listFacilities()).some((one) => one.code === SAMPLE_CODE)) return false;
+    const facility = await saveFacility({
+        code: SAMPLE_CODE, name: 'Planta Central (ejemplo)', city: 'Cochabamba',
+        address: 'Av. Ejemplo 1234', ...SAMPLE_PIN, boundary: fromPlane(SAMPLE_PIN, SAMPLE_OUTLINE_M)
+    });
+    const created = [];
+    for (const sample of SAMPLE_WAREHOUSES) {
+        created.push(await saveWarehouse(facility.id, {
+            name: sample.name, height_m: sample.height_m, boundary: fromPlane(SAMPLE_PIN, sample.outline)
+        }, 'Ejemplo'));
+    }
+    const state = read();
+    state.layouts[created[0].id] = sampleWarehouseLayout(created[0].id);
+    write(state);
+    return true;
 }
