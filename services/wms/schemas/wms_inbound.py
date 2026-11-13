@@ -110,15 +110,22 @@ class InboundAccepted(BaseModel):
     lines_received: int
 
 
-class InboundLineStatus(BaseModel):
+class LineProgress(BaseModel):
     '''
-        One line of a receipt and how much of it was placed.
+        One line of a receipt or an order, in its presentation, and how much
+        of it was done (placed or picked).
     '''
     sku: str
     lot: str | None
     unit: str
     quantity: float
     quantity_done: float
+
+
+class InboundLineStatus(LineProgress):
+    '''
+        One line of a receipt and how much of it was placed.
+    '''
 
 
 class InboundStatusOut(BaseModel):

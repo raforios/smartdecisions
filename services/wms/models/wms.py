@@ -127,7 +127,8 @@ class WarehouseVertex(Base):  # pylint: disable=too-few-public-methods
 # The complements register their tables on import: every table of the model
 # exists once this module is loaded, whichever of them a caller imports.
 # pylint: disable=wrong-import-position,cyclic-import,unused-import,ungrouped-imports
-from models import wms_history, wms_inbound, wms_layout, wms_layout_history, wms_stock
+from models import wms_history, wms_inbound, wms_layout, wms_layout_history, wms_outbound
+from models import wms_stock
 # pylint: enable=wrong-import-position,cyclic-import,unused-import,ungrouped-imports
 
 MODEL_TABLES = [table for table in Base.metadata.sorted_tables

@@ -35,6 +35,7 @@ class Movement(Base):  # pylint: disable=too-few-public-methods
     to_level_id = parent('wms_element_levels', nullable = True)
     quantity = Column(Numeric(14, 3), nullable = False)
     inbound_line_id = parent('wms_inbound_lines', nullable = True)
+    reservation_id = parent('wms_outbound_reservations', nullable = True)
     created_by = user()
     created_at = created_stamp()
 

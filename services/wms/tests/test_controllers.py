@@ -14,6 +14,7 @@ from core import utils
 from controllers import wms as controllers
 from controllers import wms_inbound as inbound_controllers
 from controllers import wms_layout as layout_controllers
+from controllers import wms_outbound as outbound_controllers
 from controllers import wms_stock as stock_controllers
 from schemas.wms import (
     FacilitiesResponse,
@@ -37,8 +38,10 @@ from schemas.wms_layout import (
     LayoutOut,
     WarehouseLayoutVersionsResponse
 )
+from schemas.wms_outbound import OutboundAccepted, OutboundListResponse, OutboundStatusOut, PickIn
 from schemas.wms_stock import Allocation, PlacementIn, PlacementProposal, WarehouseStockOut
 from tests.test_wms_inbound import receipt
+from tests.test_wms_outbound import order
 from tests.test_wms_placement import _warehouse
 from tests.layout_fixtures import (  # pylint: disable=unused-import
     A1,
@@ -188,3 +191,26 @@ def test_the_stock_endpoints_return_their_models(
     assert isinstance(proposal, PlacementProposal) and isinstance(placed, InboundStatusOut)
     assert isinstance(stock, WarehouseStockOut) and len(stock.locations) == 1
     assert audited[-1] == ('Placement', 'CREATE')
+
+
+def test_the_outbound_endpoints_return_their_models(
+    db,
+    audited
+):
+    '''An order, its status, the city's orders and a pick, through the controllers.'''
+    common = {'db': db, 'owner': CLIENT, 'request': None, 'current_user': MANAGER}
+    _warehouse(db)
+    accepted = asyncio.run(outbound_controllers.receive_outbound_controller(
+        target = (order('PD-1', 5), 'PD-1'), **common))
+    order_id = int(accepted.order_id)
+    status = asyncio.run(outbound_controllers.order_status_controller(
+        order_id = order_id, **common))
+    listed = asyncio.run(outbound_controllers.list_outbound_controller(
+        city = 'Cochabamba', **common))
+    picked = asyncio.run(outbound_controllers.pick_controller(
+        target = (order_id, PickIn(line_number = 1)), **common))
+
+    assert isinstance(accepted, OutboundAccepted) and isinstance(status, OutboundStatusOut)
+    assert isinstance(listed, OutboundListResponse) and listed.items[0].inventory_break
+    assert isinstance(picked, OutboundStatusOut)
+    assert audited[-2:] == [('OutboundOrder', 'CREATE'), ('Pick', 'CREATE')]

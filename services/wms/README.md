@@ -53,6 +53,10 @@ All of them require `Authorization: Bearer <jwt>` unless stated otherwise.
 | `GET` | `/v1/wms/products` | The client's products with their presentations and measures |
 | `GET` | `/v1/wms/inbound/{request_id}/lines/{line_number}/proposal?label_id=` | How much of a line fits where it was dropped and where the rest would go, nearest first (the same rack, then its warehouse by distance); without a location, the locations already holding the product first. The pivot area is never proposed |
 | `POST` | `/v1/wms/inbound/{request_id}/placements` | Place part or all of a line where the warehouse decided; refused beyond what is pending or what fits; the receipt completes when every line is placed |
+| `POST` | `/v1/wms/outbound` | VENDER sends a dispatch order by city; header `Idempotency-Key`; always accepted (202) and set aside at once, oldest expiry first |
+| `GET` | `/v1/wms/outbound/{order_id}` | Where an order stands for VENDER: per line done and short; `reason: INVENTORY_BREAK` when it fell short |
+| `GET` | `/v1/wms/outbound?city=` | The orders to pick, each line with the locations set aside (code, lot, expiry, quantity) |
+| `POST` | `/v1/wms/outbound/{order_id}/picks` | A product of the order taken out, like a shopping list (all set aside, or less); the order ends COMPLETED or SHORT |
 | `GET` | `/v1/wms/warehouses/{warehouse_id}/stock` | The locations that hold something: products, lots, quantities, how full by volume |
 
 How much of a presentation fits in a location is the smallest of: how many its level's floor (turned either way) and height take when empty, how many its free volume takes, and how many its free weight takes when the level has a limit. Stock is never stored: it is what the movements brought into a location minus what they took out.
@@ -80,6 +84,8 @@ Inside a warehouse everything is in metres on the warehouse's own plan: x along 
 | `wms_inbound_requests` | A receipt from VENDER for a city: kind, reference, supplier, idempotency key and the hash of what arrived, status |
 | `wms_inbound_lines` | Its lines: product, presentation, quantity, lot |
 | `wms_movements` | The kárdex: each quantity of a product and lot, in base units, from a location, to one, or both; what it came from (a receipt line), who and when |
+| `wms_outbound_orders`, `wms_outbound_lines` | A dispatch order from VENDER for a city and its lines as sent (SKU, presentation, lot), with the product when known |
+| `wms_outbound_reservations` | What was set aside for a line in a location; still set aside is it minus its picks (`wms_movements.reservation_id`) |
 | `wms_warehouse_plans` | A warehouse's own plan: origin and angle, fixed once |
 | `wms_element_types` | The client's kinds of element: code, name, letter in the codes, levels or not, pivot area, colour |
 | `wms_aisles` | The aisles of a warehouse: number, name, strip of floor, module length |

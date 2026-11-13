@@ -1,0 +1,107 @@
+'''
+    Dispatch orders from VENDER.
+
+    What they protect: an order is always accepted and set aside at once,
+    oldest expiry first, never counting twice on the same stock; what cannot
+    be set aside is an inventory break that VENDER reads; the pick is
+    recorded product by product out of the locations set aside, and the
+    order ends completed or short.
+'''
+from datetime import date
+
+import pytest
+
+from core.exceptions import InvalidInputError
+from schemas.wms_outbound import INVENTORY_BREAK, OutboundError, OutboundIn, OutboundStatus
+from schemas.wms_outbound import PickIn
+from schemas.wms_stock import Allocation, PlacementIn
+from services import wms_inbound, wms_outbound, wms_outbound_records, wms_placement, wms_stock
+from tests.layout_fixtures import CLIENT, MANAGER, _database  # pylint: disable=unused-import
+from tests.test_wms_inbound import VENDER, receipt
+from tests.test_wms_placement import _warehouse
+
+
+def _stock(db) -> tuple[int, list]:
+    '''Lot L-1 (expires May): 49 on R1 N1 and N2; lot L-2 (expires January): 20 on R3 N1.'''
+    warehouse_id, elements = _warehouse(db)
+    first = int(wms_inbound.receive_inbound(db, CLIENT, receipt('NI-1', 98, lot = 'L-1'),
+                                            'NI-1', VENDER).request_id)
+    second = int(wms_inbound.receive_inbound(
+        db, CLIENT, receipt('NI-2', 20, lot = 'L-2', expiry_date = date(2027, 1, 10)),
+        'NI-2', VENDER).request_id)
+    rack1, rack3 = elements[0].locations, elements[1].locations
+    wms_placement.place(db, CLIENT, first, PlacementIn(line_number = 1, allocations = [
+        Allocation(label_id = rack1[0].label_id, quantity = 49),
+        Allocation(label_id = rack1[1].label_id, quantity = 49)]), MANAGER)
+    wms_placement.place(db, CLIENT, second, PlacementIn(line_number = 1, allocations = [
+        Allocation(label_id = rack3[0].label_id, quantity = 20)]), MANAGER)
+    return warehouse_id, elements
+
+
+def order(
+    number: str,
+    quantity: float,
+    sku: str = 'NUT-GALL-40'
+) -> OutboundIn:
+    '''An order of sacks for Cochabamba.'''
+    return OutboundIn.model_validate({
+        'city': 'Cochabamba', 'order_number': number, 'document_date': date(2026, 11, 13),
+        'customer': {'code': 'C-0091', 'name': 'Agropecuaria San Juan'}, 'route_code': 'R-07',
+        'lines': [{'sku': sku, 'unit': 'SACO', 'quantity': quantity}]})
+
+
+def test_an_order_is_set_aside_oldest_expiry_first(db):
+    '''60 sacks: the 20 of January first, then 40 of May from the location holding least.'''
+    _stock(db)
+    accepted = wms_outbound.receive_outbound(db, CLIENT, order('PD-1', 60), 'PD-1', VENDER)
+    listed = wms_outbound_records.list_outbound(db, CLIENT, 'Cochabamba').items[0]
+
+    assert accepted.status is OutboundStatus.RECEIVED and not listed.inventory_break
+    assert [(one.code, one.lot, one.quantity) for one in listed.lines[0].locations] == [
+        ('A1P1R3N1', 'L-2', 20), ('A1P1R1N1', 'L-1', 40)]
+    again = wms_outbound.receive_outbound(db, CLIENT, order('PD-1', 60), 'PD-1', VENDER)
+    assert again.order_id == accepted.order_id
+
+
+def test_what_cannot_be_set_aside_is_an_inventory_break(db):
+    '''After 60, 100 more find 58: 42 short; an unknown SKU is short whole; both accepted.'''
+    _stock(db)
+    wms_outbound.receive_outbound(db, CLIENT, order('PD-1', 60), 'PD-1', VENDER)
+    second = wms_outbound.receive_outbound(db, CLIENT, order('PD-2', 100), 'PD-2', VENDER)
+    unknown = wms_outbound.receive_outbound(db, CLIENT, order('PD-3', 5, 'NO-EXISTE'), 'PD-3',
+                                            VENDER)
+
+    status = wms_outbound.order_status(db, CLIENT, int(second.order_id))
+    assert (status.reason, status.lines[0].shortage) == (INVENTORY_BREAK, 42)
+    lost = wms_outbound.order_status(db, CLIENT, int(unknown.order_id))
+    assert (lost.reason, lost.lines[0].shortage) == (INVENTORY_BREAK, 5)
+
+
+def test_the_pick_takes_out_what_was_set_aside(db):
+    '''PD-1 picked whole: COMPLETED, R3 N1 empty, R1 N1 with 9 left.'''
+    warehouse_id, _ = _stock(db)
+    accepted = wms_outbound.receive_outbound(db, CLIENT, order('PD-1', 60), 'PD-1', VENDER)
+    done = wms_outbound.pick(db, CLIENT, int(accepted.order_id), PickIn(line_number = 1), MANAGER)
+
+    assert done.status is OutboundStatus.COMPLETED and done.lines[0].quantity_done == 60
+    left = {one.code: one.items[0].quantity
+            for one in wms_stock.warehouse_stock(db, CLIENT, warehouse_id).locations}
+    assert left == {'A1P1R1N1': 9, 'A1P1R1N2': 49}
+    with pytest.raises(InvalidInputError) as closed:
+        wms_outbound.pick(db, CLIENT, int(accepted.order_id), PickIn(line_number = 1), MANAGER)
+    assert closed.value.detail == OutboundError.ORDER_CLOSED.value
+
+
+def test_a_short_order_is_picked_in_parts_and_ends_short(db):
+    '''130 asked, 118 in stock: 12 short; picked in two parts, the order ends SHORT.'''
+    _stock(db)
+    accepted = wms_outbound.receive_outbound(db, CLIENT, order('PD-4', 130), 'PD-4', VENDER)
+    order_id = int(accepted.order_id)
+    part = wms_outbound.pick(db, CLIENT, order_id, PickIn(line_number = 1, quantity = 10), MANAGER)
+    assert part.status is OutboundStatus.IN_PROGRESS and part.lines[0].quantity_done == 10
+    with pytest.raises(InvalidInputError) as beyond:
+        wms_outbound.pick(db, CLIENT, order_id, PickIn(line_number = 1, quantity = 109), MANAGER)
+    assert beyond.value.detail == OutboundError.PICK_EXCEEDS_RESERVED.value
+    short = wms_outbound.pick(db, CLIENT, order_id, PickIn(line_number = 1), MANAGER)
+    assert (short.status, short.reason, short.lines[0].shortage) == (
+        OutboundStatus.SHORT, INVENTORY_BREAK, 12)
