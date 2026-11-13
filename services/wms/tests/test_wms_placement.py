@@ -157,3 +157,17 @@ def test_the_receipt_detail_says_where_each_part_went(db):
         'Alimento balanceado gallinas ponedoras 40 kg', 69)
     assert [(one.code, one.quantity) for one in line.placements] == [('A1P1R1N1', 49),
                                                                     ('A1P1R3N1', 20)]
+
+
+def test_a_new_product_is_proposed_in_empty_locations_first(db):
+    '''R1 holds sacks: a product never stored goes first to an empty level, not beside the sacks.'''
+    _, elements = _warehouse(db)
+    sacks = _receipt(db)
+    rack1 = elements[0].locations
+    wms_placement.place(db, CLIENT, sacks, PlacementIn(line_number = 1, allocations = [
+        Allocation(label_id = rack1[0].label_id, quantity = 40)]), MANAGER)
+    other = receipt('NI-777', 10)
+    other.lines[0].product.sku = 'SAL-MIN-25'
+    request_id = int(wms_inbound.receive_inbound(db, CLIENT, other, 'NI-777', VENDER).request_id)
+    proposal = wms_placement.propose(db, CLIENT, (request_id, 1), None)
+    assert proposal.proposal[0].label_id == rack1[1].label_id

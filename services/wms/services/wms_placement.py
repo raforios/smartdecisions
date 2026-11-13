@@ -115,7 +115,9 @@ def _holders_first(
 ) -> list[Spot]:
     '''
         The locations that already hold the product first (its lot first),
-        then the rest by how near they are to it, then by code.
+        then the rest by how near they are to it; at the same distance (and
+        always for a product not yet stored) the empty ones before those
+        another product fills, then by code.
 
         Args:
             spots (list[Spot]): Every location.
@@ -131,7 +133,9 @@ def _holders_first(
                        for one in items)
         same_product = any(one.product_id == line.product_id for one in items)
         beside = min((math.dist(_centre(spot), where) for where in holders), default = 0)
-        return (not same_lot, not same_product, beside, code_order(spot.code))
+        # Without the product nearby, an empty location before one another product fills.
+        taken_by_others = bool(items) and not same_product
+        return (not same_lot, not same_product, beside, taken_by_others, code_order(spot.code))
 
     return sorted(spots, key = rank)
 
