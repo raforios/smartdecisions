@@ -8,7 +8,7 @@
  * and waits for the user to confirm.
  */
 import { assignAisles, DEFAULT_BAY_M, elementCode, locationCodes, runsAcross, sharedBays } from '../codes.js';
-import { liesWithin } from '../geo.js';
+import { corners, liesWithin } from '../geo.js';
 import { freeSpot, overlaps, PlanEditor } from '../plan.js';
 import { errorText } from '../services/WmsService.js';
 import { elementTypes, listFacilities, listWarehouses, savePlan, warehouseLayout } from '../store.js';
@@ -19,11 +19,11 @@ import {
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const SHOWN_CHANGES = 12;
 const MAX_LEVELS = 12;
-/** The floor a rectangle of the plan covers, as its corners. */
-const corners = (item) => [
-    { x: item.pos_x_m, y: item.pos_y_m }, { x: item.pos_x_m + item.width_m, y: item.pos_y_m },
-    { x: item.pos_x_m + item.width_m, y: item.pos_y_m + item.length_m },
-    { x: item.pos_x_m, y: item.pos_y_m + item.length_m }];
+/** An angle between -180 and 180 degrees. */
+const normalAngle = (angle) => ((((angle + 180) % 360) + 360) % 360) - 180;
+/** The turn field of an element or aisle panel. */
+const turnField = (item) => `<label class="field"><span>Giro (°)</span><input type="number" name="rotation_deg"
+    step="0.5" min="-180" max="180" value="${Math.round((item.rotation_deg || 0) * 10) / 10}"></label>`;
 const totalHeight = (item) => item.level_heights.reduce((sum, height) => sum + height, 0);
 /**
  * An aisle on the plan: its number, which goes in the codes, and its name when
@@ -90,10 +90,10 @@ export async function mountWarehouse(host, { go, view }) {
                     <form id="addAisle" class="tool-group" novalidate>
                         <p class="tool-title">Nuevo pasillo</p>
                         <label class="field"><span>Nombre</span><input name="name" maxlength="40" placeholder="Galletas, Saldos…"></label>
-                        <label class="field"><span>Largo (m)</span><input type="number" name="aisle_length" step="0.5" min="2" value="40" required></label>
-                        <label class="field"><span>Ancho (m)</span><input type="number" name="aisle_width" step="0.5" min="1" value="3.5" required></label>
-                        <label class="field"><span>Módulo (m)</span><input type="number" name="bay_m" step="0.5" min="0.5" value="${DEFAULT_BAY_M}" required></label>
-                        <button type="submit" class="btn btn-secondary" data-btn-icon="plus">Agregar pasillo</button>
+                        <label class="field"><span>Módulo (m)</span><input type="number" name="bay_m" step="0.1" min="0.5" value="${DEFAULT_BAY_M}" required></label>
+                        <button type="submit" class="btn btn-secondary" data-btn-icon="plus">Dibujar pasillo</button>
+                        <p class="muted small" id="drawHint">Presiona donde empieza el pasillo y arrastra a lo largo de él; suelta,
+                           abre el ancho moviendo el mouse y haz clic. Esc cancela.</p>
                     </form>
                 </div>
                 <div class="plan-legend">${types.map((one) => `<span><i style="background:${one.color}"></i>${escapeHtml(one.name)}</span>`).join('')}
@@ -130,7 +130,9 @@ export async function mountWarehouse(host, { go, view }) {
 
     const editor = new PlanEditor({
         host: host.querySelector('#planHost'), width: warehouse.width_m, length: warehouse.length_m,
-        outline: warehouse.outline, fits: (item) => insideWalls(item),
+        outline: warehouse.outline, fits: (item) => insideWalls(item), rotatable: () => true,
+        onRotate: (item, angle) => propose(draft.map((one) => (one.id === item.id
+            ? { ...one, rotation_deg: angle } : one)), 'Girar'),
         look: (item) => {
             if (item.entity === 'AISLE') {
                 return { kind: 'aisle', fill: 'url(#aisleStripes)', stroke: 'var(--plan-aisle-line)',
@@ -226,6 +228,7 @@ export async function mountWarehouse(host, { go, view }) {
                     ${type.has_levels ? `<label class="field"><span>Niveles</span><input type="number" name="levels" min="1" max="${MAX_LEVELS}" value="${item.level_heights.length}"></label>` : ''}
                     <label class="field"><span>Ancho (m)</span><input type="number" name="width_m" step="0.1" min="0.5" value="${item.width_m}"></label>
                     <label class="field"><span>Fondo (m)</span><input type="number" name="length_m" step="0.1" min="0.5" value="${item.length_m}"></label>
+                    ${turnField(item)}
                 </div>
                 <p class="panel-label">${type.has_levels ? 'Alto de cada nivel (m), desde el piso' : 'Alto (m)'}</p>
                 <div class="field-row">${item.level_heights.map((height, index) => `
@@ -256,12 +259,13 @@ export async function mountWarehouse(host, { go, view }) {
                     <label class="field"><span>Nombre</span><input name="name" value="${escapeHtml(item.name)}"></label>
                 </div>
                 <div class="field-row">
-                    <label class="field"><span>Largo (m)</span><input type="number" name="span" step="0.5" min="2" value="${runsAcross(item) ? item.width_m : item.length_m}"></label>
-                    <label class="field"><span>Ancho (m)</span><input type="number" name="breadth" step="0.5" min="1" value="${runsAcross(item) ? item.length_m : item.width_m}"></label>
-                    <label class="field"><span>Módulo (m)</span><input type="number" name="bay_m" step="0.5" min="0.5" value="${item.bay_m || DEFAULT_BAY_M}"></label>
+                    <label class="field"><span>Largo (m)</span><input type="number" name="span" step="0.1" min="0.5" value="${runsAcross(item) ? item.width_m : item.length_m}"></label>
+                    <label class="field"><span>Ancho (m)</span><input type="number" name="breadth" step="0.1" min="0.5" value="${runsAcross(item) ? item.length_m : item.width_m}"></label>
+                    <label class="field"><span>Módulo (m)</span><input type="number" name="bay_m" step="0.1" min="0.5" value="${item.bay_m || DEFAULT_BAY_M}"></label>
+                    ${turnField(item)}
                 </div>
-                <p class="muted small">Corre ${runsAcross(item) ? 'de izquierda a derecha' : 'de arriba abajo'}. Cada
-                   módulo es una posición: impares de un lado, pares del otro. Mover un elemento sólo cambia su código.</p>
+                <p class="muted small">Cada módulo es una posición a lo largo del pasillo: impares de un lado, pares del
+                   otro. Un lado con puertas o cruces simplemente salta números. Mover un elemento sólo cambia su código.</p>
                 <div class="form-actions">
                     <button type="submit" class="btn btn-secondary btn-small" data-btn-icon="check">Aplicar</button>
                     <button type="button" class="btn btn-ghost btn-small" data-btn-icon="refresh" id="rotate">Girar 90°</button>
@@ -313,6 +317,7 @@ export async function mountWarehouse(host, { go, view }) {
                 const breadth = numberOf(form, 'breadth', item.length_m);
                 change({ number, name: form.elements.name.value.trim() || `Pasillo ${number}`,
                          bay_m: numberOf(form, 'bay_m', item.bay_m || DEFAULT_BAY_M),
+                     rotation_deg: normalAngle(numberOf(form, 'rotation_deg', item.rotation_deg || 0)),
                          ...(runsAcross(item) ? { width_m: span, length_m: breadth } : { width_m: breadth, length_m: span }) },
                        'Corregir el pasillo');
                 return;
@@ -324,11 +329,12 @@ export async function mountWarehouse(host, { go, view }) {
             const levelHeights = Array.from({ length: count }, (_, index) => heights[index] ?? heights[heights.length - 1]);
             change({ level_heights: levelHeights,
                      width_m: numberOf(form, 'width_m', item.width_m), length_m: numberOf(form, 'length_m', item.length_m),
+                     rotation_deg: normalAngle(numberOf(form, 'rotation_deg', item.rotation_deg || 0)),
                      capacity_pallets: numberOf(form, 'capacity_pallets', null),
                      capacity_weight_kg: numberOf(form, 'capacity_weight_kg', null) }, 'Corregir el elemento');
         });
         panel.querySelector('#rotate').addEventListener('click', () =>
-            change({ width_m: item.length_m, length_m: item.width_m }, 'Girar'));
+            change({ rotation_deg: normalAngle((item.rotation_deg || 0) + 90) }, 'Girar'));
         panel.querySelector('#removeItem').addEventListener('click', () => {
             editor.selectedId = null;
             propose(draft.filter((one) => one.id !== item.id), 'Quitar');
@@ -385,12 +391,21 @@ export async function mountWarehouse(host, { go, view }) {
         event.preventDefault();
         const form = event.currentTarget;
         if (!form.reportValidity()) return;
-        const number = Math.max(0, ...aislesOf(draft).map((one) => one.number)) + 1;
-        place({ id: crypto.randomUUID(), entity: 'AISLE', number,
-                name: form.elements.name.value.trim() || `Pasillo ${number}`,
-                width_m: numberOf(form, 'aisle_length', 40), length_m: numberOf(form, 'aisle_width', 3.5),
-                bay_m: numberOf(form, 'bay_m', DEFAULT_BAY_M) });
-        form.elements.name.value = '';
+        // The aisle is drawn on the plan: its length, width and turn come from the mouse.
+        notify('Dibuja el pasillo en el plano: presiona donde empieza y arrastra a lo largo de él.', 'info');
+        editor.startDrawing((shape) => {
+            const number = Math.max(0, ...aislesOf(draft).map((one) => one.number)) + 1;
+            const aisle = { id: crypto.randomUUID(), entity: 'AISLE', number,
+                            name: form.elements.name.value.trim() || `Pasillo ${number}`,
+                            bay_m: numberOf(form, 'bay_m', DEFAULT_BAY_M), ...shape };
+            if (!fits(aisle)) {
+                notify('Ese pasillo se sale de las paredes o pisa un elemento: dibújalo de nuevo.', 'error');
+                return;
+            }
+            form.elements.name.value = '';
+            editor.selectedId = aisle.id;
+            propose([...draft, aisle], 'Agregar');
+        });
     });
     host.querySelector('#warehousePick').addEventListener('change', (event) => {
         selection.warehouse = event.target.value;

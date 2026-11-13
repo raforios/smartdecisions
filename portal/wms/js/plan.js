@@ -10,14 +10,23 @@
  * red, and if it is dropped there it goes back to where it was.
  */
 
+import { corners, covers, overlap } from './geo.js';
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const SNAP_M = 0.5;
+// A turn snaps to one degree, or to fifteen with Shift held.
+const SNAP_DEG = 1;
+const SNAP_DEG_SHIFT = 15;
+// What a drawn aisle needs at least, along and across, in metres.
+const MIN_DRAWN_M = 0.5;
 
-/** Whether two rectangles share any area (touching edges do not). */
+/** Whether two rectangles share any area, turned as they stand (touching edges do not). */
 export function overlaps(one, other) {
-    return one.pos_x_m < other.pos_x_m + other.width_m && other.pos_x_m < one.pos_x_m + one.width_m &&
-        one.pos_y_m < other.pos_y_m + other.length_m && other.pos_y_m < one.pos_y_m + one.length_m;
+    return overlap(corners(one), corners(other));
 }
+
+const centreOf = (item) => ({ x: item.pos_x_m + item.width_m / 2, y: item.pos_y_m + item.length_m / 2 });
+const round = (value, step) => Math.round(value / step) * step;
 
 /**
  * The first free spot for a new rectangle, scanning from the plan's top-left
@@ -56,6 +65,8 @@ export class PlanEditor {
      * @param {{x: number, y: number}[]} [options.outline] - The walls, when the plan is not a rectangle.
      * @param {Function} [options.fits] - item → whether it stands within the walls.
      * @param {boolean} [options.locked] - Items are selected but never moved (placing stock).
+     * @param {Function} [options.rotatable] - item → whether it shows the handle that turns it.
+     * @param {Function} [options.onRotate] - (item, angle) after a valid turn.
      */
     constructor(options) {
         Object.assign(this, { items: [], selectedId: null, drag: null }, options);
@@ -66,7 +77,14 @@ export class PlanEditor {
             this.svg.addEventListener('pointermove', (event) => this.move(event));
             this.svg.addEventListener('pointerup', (event) => this.release(event));
             this.svg.addEventListener('pointerdown', (event) => {
+                if (this.drawing) {
+                    this.drawStep(event);
+                    return;
+                }
                 if (event.target === this.svg || event.target.classList.contains('plan-floor')) this.select(null);
+            });
+            window.addEventListener('keydown', (event) => {
+                if (event.key === 'Escape' && this.drawing) this.stopDrawing();
             });
         }
     }
@@ -104,12 +122,36 @@ export class PlanEditor {
         if (this.selectedId !== item.id) this.select(item.id);
     }
 
+    /** Starts turning the selected item with its handle. */
+    grabHandle(event, item) {
+        event.stopPropagation();
+        this.drag = { id: item.id, rotating: true, from: item.rotation_deg || 0, moved: false };
+        this.svg.setPointerCapture(event.pointerId);
+    }
+
     move(event) {
+        if (this.drawing) {
+            this.drawMove(event);
+            return;
+        }
         if (!this.drag) return;
         const item = this.items.find((one) => one.id === this.drag.id);
         const at = this.point(event);
-        const x = Math.min(Math.max(snap(at.x - this.drag.dx), 0), this.width - item.width_m);
-        const y = Math.min(Math.max(snap(at.y - this.drag.dy), 0), this.length - item.length_m);
+        if (this.drag.rotating) {
+            const centre = centreOf(item);
+            const step = event.shiftKey ? SNAP_DEG_SHIFT : SNAP_DEG;
+            let angle = round((Math.atan2(at.y - centre.y, at.x - centre.x) * 180) / Math.PI + 90, step);
+            if (angle > 180) angle -= 360;
+            if (angle === (item.rotation_deg || 0)) return;
+            item.rotation_deg = angle;
+            this.drag.moved = true;
+            this.drag.blocked = this.clashes(item);
+            this.render();
+            return;
+        }
+        // The centre stays on the plan; whether it fits is the walls' to say.
+        const x = Math.min(Math.max(snap(at.x - this.drag.dx), -item.width_m / 2), this.width - item.width_m / 2);
+        const y = Math.min(Math.max(snap(at.y - this.drag.dy), -item.length_m / 2), this.length - item.length_m / 2);
         if (x === item.pos_x_m && y === item.pos_y_m) return;
         item.pos_x_m = x;
         item.pos_y_m = y;
@@ -119,12 +161,27 @@ export class PlanEditor {
     }
 
     release(event) {
+        if (this.drawing) {
+            this.drawRelease(event);
+            return;
+        }
         if (!this.drag) return;
-        const { id, from, moved, blocked } = this.drag;
+        const { id, from, moved, blocked, rotating } = this.drag;
         this.drag = null;
         if (this.svg.hasPointerCapture(event.pointerId)) this.svg.releasePointerCapture(event.pointerId);
         const item = this.items.find((one) => one.id === id);
         if (!moved) return;
+        if (rotating) {
+            const angle = item.rotation_deg;
+            item.rotation_deg = from;
+            this.render();
+            if (blocked) {
+                if (this.onBlocked) this.onBlocked(item);
+                return;
+            }
+            if (this.onRotate) this.onRotate(item, angle);
+            return;
+        }
         const { pos_x_m: x, pos_y_m: y } = item;
         // The drop is offered to the page from where it started: the page
         // decides (and may ask the user) before anything changes.
@@ -140,8 +197,7 @@ export class PlanEditor {
 
     /** The item under a point of the plan (aisles last), or null. */
     itemAt(x, y) {
-        const under = this.items.filter((item) => x >= item.pos_x_m && x <= item.pos_x_m + item.width_m &&
-            y >= item.pos_y_m && y <= item.pos_y_m + item.length_m);
+        const under = this.items.filter((item) => covers(item, { x, y }));
         return under.find((item) => this.look(item).kind !== 'aisle') || under[0] || null;
     }
 
@@ -179,6 +235,7 @@ export class PlanEditor {
         const ordered = [...this.items].sort((one, other) =>
             (this.look(one).kind === 'aisle' ? 0 : 1) - (this.look(other).kind === 'aisle' ? 0 : 1));
         ordered.forEach((item) => this.svg.append(this.shape(item)));
+        if (this.drawing && this.drawing.phase !== 'start') this.svg.append(this.drawingShape());
         if (hadFocus && this.selectedId) {
             const selected = this.svg.querySelector(`[data-id="${this.selectedId}"]`);
             if (selected) selected.focus();
@@ -203,8 +260,10 @@ export class PlanEditor {
         const classes = ['plan-item', `is-${look.kind}`];
         if (item.id === this.selectedId) classes.push('is-selected');
         if (blocked) classes.push('is-blocked');
+        const centre = centreOf(item);
         const group = node('g', { class: classes.join(' '), tabindex: this.readOnly ? -1 : 0,
-                                  'data-id': item.id });
+                                  'data-id': item.id,
+                                  transform: `rotate(${item.rotation_deg || 0} ${centre.x} ${centre.y})` });
         group.append(node('rect', { x: item.pos_x_m, y: item.pos_y_m, width: item.width_m, height: item.length_m,
                                     rx: look.kind === 'warehouse' ? 0.6 : 0.15, fill: look.fill, stroke: look.stroke }));
         const size = Math.max(0.5, Math.min(item.width_m, item.length_m) * (look.kind === 'warehouse' ? 0.12 : 0.55));
@@ -227,7 +286,105 @@ export class PlanEditor {
             group.addEventListener('dblclick', () => this.onOpen && this.onOpen(item));
             group.addEventListener('keydown', (event) => this.nudge(event, item));
         }
+        if (item.id === this.selectedId && !this.readOnly && !this.locked && this.rotatable && this.rotatable(item)) {
+            group.append(this.handle(item));
+        }
         return group;
+    }
+
+    /** The handle above a selected item that turns it with the mouse. */
+    handle(item) {
+        const centre = centreOf(item);
+        const top = item.pos_y_m;
+        const reach = Math.max(0.8, Math.min(2, item.width_m / 4));
+        const handle = node('g', { class: 'plan-rotate' });
+        handle.append(node('line', { x1: centre.x, y1: top, x2: centre.x, y2: top - reach }),
+                      node('circle', { cx: centre.x, cy: top - reach, r: 0.45 }));
+        const title = node('title');
+        title.textContent = 'Arrastra para girar (Mayús: de 15 en 15°)';
+        handle.append(title);
+        handle.addEventListener('pointerdown', (event) => this.grabHandle(event, item));
+        return handle;
+    }
+
+    /**
+     * Draws an aisle with the mouse: press where it starts and drag along it
+     * (its length and direction), release, then move across to open its
+     * width and click. Escape stops.
+     *
+     * @param {Function} onDone - rectangle {pos_x_m, pos_y_m, width_m, length_m, rotation_deg}.
+     */
+    startDrawing(onDone) {
+        this.drawing = { phase: 'start', onDone };
+        this.svg.classList.add('is-drawing');
+    }
+
+    stopDrawing() {
+        this.drawing = null;
+        this.svg.classList.remove('is-drawing');
+        this.render();
+    }
+
+    /** The rectangle being drawn: its first side from start to end, opened to the pointer. */
+    drawnRectangle() {
+        const { start, end, across = 0 } = this.drawing;
+        const along = Math.hypot(end.x - start.x, end.y - start.y);
+        const angle = Math.atan2(end.y - start.y, end.x - start.x);
+        const normal = { x: -Math.sin(angle), y: Math.cos(angle) };
+        const centre = { x: (start.x + end.x) / 2 + (normal.x * across) / 2,
+                         y: (start.y + end.y) / 2 + (normal.y * across) / 2 };
+        const width = round(along, 0.1);
+        const length = round(Math.abs(across), 0.1);
+        return { pos_x_m: centre.x - width / 2, pos_y_m: centre.y - length / 2, width_m: width,
+                 length_m: length, rotation_deg: round((angle * 180) / Math.PI, 0.1) };
+    }
+
+    drawStep(event) {
+        const at = this.point(event);
+        if (this.drawing.phase === 'start') {
+            Object.assign(this.drawing, { phase: 'along', start: at, end: at });
+            this.svg.setPointerCapture(event.pointerId);
+            return;
+        }
+        if (this.drawing.phase === 'across') {
+            const shape = this.drawnRectangle();
+            const { onDone } = this.drawing;
+            this.stopDrawing();
+            if (shape.length_m >= MIN_DRAWN_M) onDone(shape);
+        }
+    }
+
+    drawMove(event) {
+        const at = this.point(event);
+        const { phase, start, end } = this.drawing;
+        if (phase === 'along') this.drawing.end = at;
+        if (phase === 'across') {
+            const along = Math.hypot(end.x - start.x, end.y - start.y) || 1;
+            // Signed distance from the first side: the side the pointer is on.
+            this.drawing.across = ((end.x - start.x) * (at.y - start.y) - (end.y - start.y) * (at.x - start.x)) / along;
+        }
+        if (phase !== 'start') this.render();
+    }
+
+    drawRelease(event) {
+        if (this.drawing.phase !== 'along') return;
+        if (this.svg.hasPointerCapture(event.pointerId)) this.svg.releasePointerCapture(event.pointerId);
+        const { start, end } = this.drawing;
+        if (Math.hypot(end.x - start.x, end.y - start.y) < MIN_DRAWN_M) {
+            this.stopDrawing();
+            return;
+        }
+        this.drawing.phase = 'across';
+    }
+
+    /** What is being drawn, over the plan. */
+    drawingShape() {
+        const { start, end, phase } = this.drawing;
+        if (phase === 'along') {
+            return node('line', { class: 'plan-drawing', x1: start.x, y1: start.y, x2: end.x, y2: end.y });
+        }
+        const points = corners(this.drawnRectangle()).map((point) => `${point.x},${point.y}`).join(' ');
+        return node('polygon', { class: 'plan-drawing', points });
     }
 
     /** Arrow keys move the selected rectangle half a metre: dragging without a mouse. */

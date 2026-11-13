@@ -147,7 +147,7 @@ const elementId = (id) => `e${id}`;
 function aisleOf(api) {
     return { id: aisleId(api.aisle_id), number: api.number, name: api.name || `Pasillo ${api.number}`,
              pos_x_m: api.pos_x_m, pos_y_m: api.pos_y_m, width_m: api.width_m,
-             length_m: api.length_m, bay_m: api.bay_m };
+             length_m: api.length_m, bay_m: api.bay_m, rotation_deg: api.rotation_deg || 0 };
 }
 
 /** An element the way the pages read it: its kind by code, the height of each level. */
@@ -158,7 +158,7 @@ function elementOf(api, types) {
         id: elementId(api.element_id), type: kind.code,
         aisle_id: api.aisle_id === null ? null : aisleId(api.aisle_id), number: api.number,
         pos_x_m: api.pos_x_m, pos_y_m: api.pos_y_m, width_m: api.width_m, length_m: api.length_m,
-        height_m: api.height_m, level_heights: api.locations.map((one) => one.height_m),
+        rotation_deg: api.rotation_deg || 0, height_m: api.height_m, level_heights: api.locations.map((one) => one.height_m),
         capacity_pallets: first.capacity_pallets ?? null,
         capacity_weight_kg: first.capacity_weight_kg ?? null, locations: api.locations
     };
@@ -198,12 +198,14 @@ function layoutBody(items, types, note) {
         note: note || null,
         aisles: aisles.map((one) => ({ key: aisleKey(one.id), number: one.number, name: one.name || null,
                                        pos_x_m: one.pos_x_m, pos_y_m: one.pos_y_m, width_m: one.width_m,
-                                       length_m: one.length_m, bay_m: one.bay_m })),
+                                       length_m: one.length_m, bay_m: one.bay_m,
+                                       rotation_deg: one.rotation_deg || 0 })),
         elements: elements.map((one) => ({
             element_id: storedId(one.id),
             element_type_id: types.find((type) => type.code === one.type).element_type_id,
             aisle_key: one.aisle_id ? aisleKey(one.aisle_id) : null, number: one.number,
             pos_x_m: one.pos_x_m, pos_y_m: one.pos_y_m, width_m: one.width_m, length_m: one.length_m,
+            rotation_deg: one.rotation_deg || 0,
             levels: one.level_heights.map((height) => ({
                 height_m: height, capacity_pallets: one.capacity_pallets ?? null,
                 capacity_weight_kg: one.capacity_weight_kg ?? null

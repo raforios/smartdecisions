@@ -16,18 +16,42 @@ export const DEFAULT_BAY_M = 6;
 /** How far from an aisle an element still belongs to it, in metres. */
 const AISLE_REACH_M = 2.5;
 
-/** Whether an aisle runs across the plan (true) or down it (false). */
+/** Whether an aisle runs along its own width (true) or along its length (false), before turning. */
 export function runsAcross(aisle) {
     return aisle.width_m >= aisle.length_m;
 }
 
-/** The empty gap between two rectangles, 0 when they touch or overlap. */
-function gap(one, other) {
-    const dx = Math.max(other.pos_x_m - (one.pos_x_m + one.width_m),
-                        one.pos_x_m - (other.pos_x_m + other.width_m), 0);
-    const dy = Math.max(other.pos_y_m - (one.pos_y_m + one.length_m),
-                        one.pos_y_m - (other.pos_y_m + other.length_m), 0);
-    return Math.hypot(dx, dy);
+/**
+ * An aisle's own axis: where it starts, which way it runs (turned as it
+ * stands), how long and how wide it is. Modules are counted along it.
+ */
+function axisOf(aisle) {
+    const across = runsAcross(aisle);
+    const angle = (((aisle.rotation_deg || 0) + (across ? 0 : 90)) * Math.PI) / 180;
+    const length = across ? aisle.width_m : aisle.length_m;
+    const breadth = across ? aisle.length_m : aisle.width_m;
+    const centre = { x: aisle.pos_x_m + aisle.width_m / 2, y: aisle.pos_y_m + aisle.length_m / 2 };
+    const direction = { x: Math.cos(angle), y: Math.sin(angle) };
+    return { centre, direction, length, breadth,
+             start: { x: centre.x - (direction.x * length) / 2, y: centre.y - (direction.y * length) / 2 } };
+}
+
+/** A point on an aisle's axis: how far along it from its start, and to which side of it. */
+function alongAisle(aisle, point) {
+    const axis = axisOf(aisle);
+    const along = (point.x - axis.start.x) * axis.direction.x + (point.y - axis.start.y) * axis.direction.y;
+    const side = -(point.x - axis.centre.x) * axis.direction.y + (point.y - axis.centre.y) * axis.direction.x;
+    return { along, side, axis };
+}
+
+const centreOf = (item) => ({ x: item.pos_x_m + item.width_m / 2, y: item.pos_y_m + item.length_m / 2 });
+
+/** How far an element stands from an aisle: the gap between its near face and the aisle's strip. */
+function gap(element, aisle) {
+    const { along, side, axis } = alongAisle(aisle, centreOf(element));
+    const beyondEnds = Math.max(-along, along - axis.length, 0);
+    const beyondSides = Math.max(Math.abs(side) - axis.breadth / 2, 0);
+    return Math.max(Math.hypot(beyondEnds, beyondSides) - Math.min(element.width_m, element.length_m) / 2, 0);
 }
 
 /** The aisle an element sits beside, or null when it is away from all of them. */
@@ -44,15 +68,18 @@ export function nearestAisle(element, aisles) {
     return best;
 }
 
-/** The bay and side of an element along its aisle: its number there. */
+/**
+ * The module and side of an element along its aisle: its number there. The
+ * module length is the one the user entered, so a side with gaps (a door, a
+ * crossing aisle) simply skips numbers.
+ */
 function bayNumber(element, aisle) {
-    const across = runsAcross(aisle);
-    const centre = across ? element.pos_x_m + element.width_m / 2 : element.pos_y_m + element.length_m / 2;
-    const start = across ? aisle.pos_x_m : aisle.pos_y_m;
-    const bay = Math.max(0, Math.floor((centre - start) / (aisle.bay_m || DEFAULT_BAY_M)));
-    const middle = across ? aisle.pos_y_m + aisle.length_m / 2 : aisle.pos_x_m + aisle.width_m / 2;
-    const side = (across ? element.pos_y_m + element.length_m / 2 : element.pos_x_m + element.width_m / 2) < middle ? 0 : 1;
-    return bay * 2 + 1 + side;
+    const { along, side } = alongAisle(aisle, centreOf(element));
+    const bay = Math.max(0, Math.floor(along / (aisle.bay_m || DEFAULT_BAY_M)));
+    // Odd numbers on the side the plans have always used: above an aisle that
+    // runs across, left of one that runs down (codes already printed stay).
+    const odd = runsAcross(aisle) ? side < 0 : side > 0;
+    return bay * 2 + (odd ? 1 : 2);
 }
 
 /**

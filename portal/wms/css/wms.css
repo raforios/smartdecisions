@@ -92,6 +92,14 @@
 .plan-item.is-selected rect { stroke: var(--plan-selected); stroke-width: 3px; stroke-dasharray: none; }
 .plan-item.is-blocked rect { stroke: var(--plan-blocked); stroke-width: 3px; fill-opacity: 0.6; }
 
+/* The handle that turns the selected item, and the aisle being drawn. */
+.plan-rotate { cursor: grab; }
+.plan-rotate line { stroke: var(--plan-selected); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+.plan-rotate circle { fill: #ffffff; stroke: var(--plan-selected); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.plan-svg.is-drawing { cursor: crosshair; }
+.plan-drawing { fill: var(--plan-aisle); fill-opacity: 0.7; stroke: var(--plan-aisle-line); stroke-width: 2px;
+                stroke-dasharray: 5 3; vector-effect: non-scaling-stroke; pointer-events: none; }
+
 /* -------------------------------------------------------------- Panel -- */
 
 .panel-form { display: grid; gap: 0.8rem; }

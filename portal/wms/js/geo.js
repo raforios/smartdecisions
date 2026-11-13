@@ -207,3 +207,25 @@ export function placementProblem(outline, site, others) {
     if (others.some((other) => overlap(flat, toPlane(other, centre)))) return 'OVERLAPS';
     return null;
 }
+
+/**
+ * The corners of an aisle or element of a plan, turned around its centre by
+ * `rotation_deg` (clockwise on the plan, where y grows downwards).
+ */
+export function corners(item) {
+    const angle = ((item.rotation_deg || 0) * Math.PI) / 180;
+    const cx = item.pos_x_m + item.width_m / 2;
+    const cy = item.pos_y_m + item.length_m / 2;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => {
+        const dx = (sx * item.width_m) / 2;
+        const dy = (sy * item.length_m) / 2;
+        return { x: cx + dx * cos - dy * sin, y: cy + dx * sin + dy * cos };
+    });
+}
+
+/** Whether a point of a plan falls on an aisle or element, turned as it stands. */
+export function covers(item, point) {
+    return containsPoint(corners(item), point);
+}
