@@ -1,0 +1,325 @@
+'''
+    The inside of a warehouse: its aisles and elements on its own plan.
+
+    The designer saves the whole layout at once, as the warehouse already
+    stands. Every aisle and element must lie within the walls; elements share
+    no floor with each other nor with an aisle (aisles may cross, as a
+    transversal aisle does); no two locations get the same code. Each level
+    keeps its label id while the element exists, so labels already printed
+    still lead to it after it moves. Every save that changes something
+    writes a version of the layout.
+'''
+import uuid
+
+from sqlalchemy.orm import Session
+
+from core.exceptions import InvalidInputError
+from core.logger_config import custom_logger as logger
+from models.wms import Warehouse
+from models.wms_layout import Aisle, Element, ElementLevel, ElementType
+from schemas.wms_layout import AisleIn, ElementIn, LayoutError, LayoutIn, LayoutOut
+from services import wms_geometry, wms_layout_history
+from services.wms import find_warehouse, warehouse_code
+from services.wms_layout_records import (
+    LayoutState,
+    aisle_out,
+    client_types,
+    codes_of,
+    element_code,
+    element_out,
+    find_type,
+    plan_of,
+    plan_out,
+    walls_on_plan,
+    warehouse_rows
+)
+
+
+def _aisles(warehouse: Warehouse) -> list[Aisle]:
+    '''
+        The warehouse's aisles, by number.
+
+        Args:
+            warehouse (Warehouse): The warehouse.
+    '''
+    return sorted(warehouse_rows(warehouse, Aisle), key = lambda row: row.number)
+
+
+def _state(
+    warehouse: Warehouse,
+    types: dict[int, ElementType]
+) -> LayoutState:
+    '''
+        What the layout holds now, to compare after a save.
+
+        Args:
+            warehouse (Warehouse): The warehouse.
+            types (dict[int, ElementType]): The client's kinds by id.
+    '''
+    codes = codes_of(warehouse, types)
+    return LayoutState(
+        aisles = {row.id: (f'{warehouse_code(warehouse.number)}P{row.number}', row.name,
+                           (float(row.pos_x_m), float(row.pos_y_m)),
+                           (float(row.width_m), float(row.length_m), float(row.bay_m)))
+                  for row in _aisles(warehouse)},
+        elements = {row.id: (codes[row.id], row.element_type_id,
+                             (float(row.pos_x_m), float(row.pos_y_m)),
+                             (float(row.width_m), float(row.length_m),
+                              tuple((float(level.height_m), level.capacity_pallets,
+                                     level.capacity_weight_kg) for level in row.levels)))
+                    for row in warehouse_rows(warehouse, Element)}
+    )
+
+
+def layout_out(
+    db: Session,
+    warehouse: Warehouse,
+    types: dict[int, ElementType]
+) -> LayoutOut:
+    '''
+        The inside of a warehouse as the API answers it.
+
+        Args:
+            db (Session): The database session.
+            warehouse (Warehouse): The warehouse.
+            types (dict[int, ElementType]): The client's kinds by id.
+    '''
+    walls = walls_on_plan(warehouse, plan_of(db, warehouse))
+    codes = codes_of(warehouse, types)
+    elements = sorted(warehouse_rows(warehouse, Element), key = lambda row: codes[row.id])
+    return LayoutOut(
+        warehouse_id = warehouse.id, code = warehouse_code(warehouse.number),
+        plan = plan_out(walls), aisles = [aisle_out(row) for row in _aisles(warehouse)],
+        elements = [element_out(row, codes[row.id], types[row.element_type_id].has_levels)
+                    for row in elements])
+
+
+def get_layout(
+    db: Session,
+    client: str,
+    warehouse_id: int
+) -> LayoutOut:
+    '''
+        The inside of one of the client's warehouses.
+
+        Args:
+            db (Session): The database session.
+            client (str): The company the token names.
+            warehouse_id (int): The warehouse.
+
+        Returns:
+            LayoutOut: Its plan, aisles and elements.
+    '''
+    warehouse = find_warehouse(db, client, warehouse_id)
+    return layout_out(db, warehouse, client_types(db, client))
+
+
+def _refuse(error: LayoutError) -> None:
+    '''
+        Stops the save with the layout's reason.
+
+        Args:
+            error (LayoutError): Why.
+
+        Raises:
+            InvalidInputError: Always.
+    '''
+    raise InvalidInputError(detail = error.value)
+
+
+def _footprint(item: AisleIn | ElementIn) -> list[wms_geometry.Point]:
+    '''
+        The floor an aisle or element covers on the plan.
+
+        Args:
+            item (AisleIn | ElementIn): The aisle or element received.
+    '''
+    return wms_geometry.rectangle((item.pos_x_m, item.pos_y_m), (item.width_m, item.length_m))
+
+
+def _check(
+    warehouse: Warehouse,
+    data: LayoutIn,
+    walls: list[wms_geometry.Point],
+    types: dict[int, ElementType]
+) -> None:
+    '''
+        Refuses a layout that does not fit the warehouse as it stands.
+
+        Args:
+            warehouse (Warehouse): The warehouse.
+            data (LayoutIn): The layout received.
+            walls (list[Point]): The walls on the plan.
+            types (dict[int, ElementType]): The client's kinds by id.
+
+        Raises:
+            InvalidInputError: Its LayoutError.
+            RegisterNotFoundError: ELEMENT_TYPE_NOT_FOUND.
+    '''
+    numbers = {aisle.key: aisle.number for aisle in data.aisles}
+    if len(numbers) != len(data.aisles) or len(set(numbers.values())) != len(numbers):
+        _refuse(LayoutError.AISLE_NUMBER_REPEATED)
+    codes = set()
+    for element in data.elements:
+        kind = find_type(types, element.element_type_id)
+        if element.aisle_key is not None and element.aisle_key not in numbers:
+            _refuse(LayoutError.AISLE_NOT_IN_LAYOUT)
+        if not kind.has_levels and len(element.levels) > 1:
+            _refuse(LayoutError.LEVELS_WITHOUT_TYPE_LEVELS)
+        codes.add(element_code(warehouse.number, kind.code_letter, element.number,
+                               numbers.get(element.aisle_key)))
+    if len(codes) != len(data.elements):
+        _refuse(LayoutError.LOCATION_CODE_REPEATED)
+    footprints = [_footprint(item) for item in [*data.aisles, *data.elements]]
+    if not all(wms_geometry.lies_within(footprint, walls) for footprint in footprints):
+        _refuse(LayoutError.LAYOUT_OUTSIDE_WAREHOUSE)
+    aisles, elements = footprints[:len(data.aisles)], footprints[len(data.aisles):]
+    for index, element in enumerate(elements):
+        if any(wms_geometry.overlap(element, other) for other in [*elements[index + 1:], *aisles]):
+            _refuse(LayoutError.ELEMENTS_OVERLAP)
+
+
+def _place(
+    row: Aisle | Element,
+    item: AisleIn | ElementIn
+) -> None:
+    '''
+        Writes where an aisle or element stands and its size.
+
+        Args:
+            row (Aisle | Element): The row.
+            item (AisleIn | ElementIn): What was received.
+    '''
+    row.pos_x_m, row.pos_y_m = item.pos_x_m, item.pos_y_m
+    row.width_m, row.length_m = item.width_m, item.length_m
+
+
+def _save_aisles(
+    db: Session,
+    warehouse: Warehouse,
+    data: LayoutIn
+) -> dict[str, Aisle]:
+    '''
+        Writes the aisles received; those left out are removed afterwards.
+
+        Args:
+            db (Session): The database session.
+            warehouse (Warehouse): The warehouse.
+            data (LayoutIn): The layout received.
+
+        Returns:
+            dict[str, Aisle]: Each aisle by the key it was received with.
+    '''
+    existing = {str(row.id): row for row in _aisles(warehouse)}
+    # Numbers out of the way first: two aisles may swap them in one save.
+    for index, row in enumerate(existing.values()):
+        row.number = -(index + 1)
+    db.flush()
+    by_key = {}
+    for item in data.aisles:
+        row = existing.get(item.key) or Aisle(warehouse_id = warehouse.id)
+        row.number, row.name, row.bay_m = item.number, item.name, item.bay_m
+        _place(row, item)
+        db.add(row)
+        by_key[item.key] = row
+    db.flush()
+    return by_key
+
+
+def _save_levels(
+    db: Session,
+    row: Element,
+    item: ElementIn
+) -> None:
+    '''
+        Writes the levels of an element: level n keeps the label it had.
+
+        Args:
+            db (Session): The database session.
+            row (Element): The element.
+            item (ElementIn): What was received.
+    '''
+    labels = {level.level: level.label_id for level in row.levels}
+    row.levels.clear()
+    db.flush()
+    row.levels = [ElementLevel(level = index + 1, height_m = level.height_m,
+                               capacity_pallets = level.capacity_pallets,
+                               capacity_weight_kg = level.capacity_weight_kg,
+                               label_id = labels.get(index + 1) or str(uuid.uuid4()))
+                  for index, level in enumerate(item.levels)]
+
+
+def _save_elements(
+    db: Session,
+    warehouse: Warehouse,
+    data: LayoutIn,
+    aisles: dict[str, Aisle],
+    user: str
+) -> None:
+    '''
+        Writes the elements received and removes those left out.
+
+        Args:
+            db (Session): The database session.
+            warehouse (Warehouse): The warehouse.
+            data (LayoutIn): The layout received.
+            aisles (dict[str, Aisle]): The aisles by key.
+            user (str): Who saves.
+    '''
+    existing = {row.id: row for row in warehouse_rows(warehouse, Element)}
+    kept = set()
+    for item in data.elements:
+        row = existing.get(item.element_id) or Element(warehouse_id = warehouse.id,
+                                                       created_by = user)
+        row.element_type_id, row.number = item.element_type_id, item.number
+        row.aisle = aisles.get(item.aisle_key) if item.aisle_key else None
+        _place(row, item)
+        db.add(row)
+        db.flush()
+        _save_levels(db, row, item)
+        kept.add(row.id)
+    for element_id, row in existing.items():
+        if element_id not in kept:
+            db.delete(row)
+    db.flush()
+
+
+def save_layout(
+    db: Session,
+    client: str,
+    warehouse_id: int,
+    data: LayoutIn,
+    user: str
+) -> LayoutOut:
+    '''
+        Saves the whole inside of a warehouse and records what changed.
+
+        Args:
+            db (Session): The database session.
+            client (str): The company the token names.
+            warehouse_id (int): The warehouse.
+            data (LayoutIn): Its aisles and elements, and why.
+            user (str): Who saves.
+
+        Returns:
+            LayoutOut: The layout as stored.
+    '''
+    warehouse = find_warehouse(db, client, warehouse_id)
+    types = client_types(db, client)
+    _check(warehouse, data, walls_on_plan(warehouse, plan_of(db, warehouse)), types)
+    before = _state(warehouse, types)
+    aisles = _save_aisles(db, warehouse, data)
+    _save_elements(db, warehouse, data, aisles, user)
+    for row in _aisles(warehouse):
+        if row not in aisles.values():
+            db.delete(row)
+    db.flush()
+    db.expire_all()
+    after = _state(warehouse, types)
+    changes = wms_layout_history.changes_between(before, after)
+    if changes:
+        wms_layout_history.record_version(db, warehouse, wms_layout_history.Author(data.note, user),
+                                          changes)
+    message = f'{user} saved the layout of warehouse {warehouse.id}: {len(changes)} change(s).'
+    logger.info(message)
+    return layout_out(db, warehouse, types)

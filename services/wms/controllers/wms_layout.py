@@ -1,0 +1,94 @@
+'''
+    The inside of a warehouse: orchestration between the HTTP layer and the
+    services.
+
+    Every controller carries `@handle_service_errors`, and every one that
+    changes something carries `@audit_event`.
+'''
+from sqlalchemy.orm import Session
+from fastapi import Request
+
+from core.utils import audit_event, handle_service_errors
+from schemas.wms_layout import (
+    ElementTypeIn,
+    ElementTypeOut,
+    ElementTypesResponse,
+    LayoutIn,
+    LayoutOut,
+    WarehouseLayoutVersionsResponse
+)
+from services import wms_layout, wms_layout_history, wms_layout_records
+
+SERVICE = 'WMS'
+
+
+@handle_service_errors(SERVICE)
+async def list_element_types_controller(
+    db: Session,
+    owner: str,
+    request: Request, # pylint: disable=unused-argument
+    current_user: str # pylint: disable=unused-argument
+) -> ElementTypesResponse:
+    '''
+        The client's kinds of element.
+    '''
+    return wms_layout_records.list_element_types(db, owner)
+
+
+@handle_service_errors(SERVICE)
+@audit_event(SERVICE, 'ElementType', 'CREATE', id_field = 'element_type_id')
+async def create_element_type_controller(
+    db: Session,
+    owner: str,
+    element_type: ElementTypeIn,
+    request: Request, # pylint: disable=unused-argument
+    current_user: str # pylint: disable=unused-argument
+) -> ElementTypeOut:
+    '''
+        Adds a kind of element of the client's own.
+    '''
+    return wms_layout_records.create_element_type(db, owner, element_type)
+
+
+@handle_service_errors(SERVICE)
+async def get_layout_controller(
+    db: Session,
+    owner: str,
+    warehouse_id: int,
+    request: Request, # pylint: disable=unused-argument
+    current_user: str # pylint: disable=unused-argument
+) -> LayoutOut:
+    '''
+        The inside of a warehouse.
+    '''
+    return wms_layout.get_layout(db, owner, warehouse_id)
+
+
+@handle_service_errors(SERVICE)
+@audit_event(SERVICE, 'WarehouseLayout', 'UPDATE', id_field = 'warehouse_id')
+async def save_layout_controller(
+    db: Session,
+    owner: str,
+    target: tuple[int, LayoutIn],
+    request: Request, # pylint: disable=unused-argument
+    current_user: str
+) -> LayoutOut:
+    '''
+        Saves the whole inside of a warehouse.
+    '''
+    warehouse_id, layout = target
+    return wms_layout.save_layout(db, owner, warehouse_id, layout, current_user)
+
+
+@handle_service_errors(SERVICE)
+async def list_warehouse_layout_versions_controller(
+    db: Session,
+    owner: str,
+    warehouse_id: int,
+    request: Request, # pylint: disable=unused-argument
+    current_user: str # pylint: disable=unused-argument
+) -> WarehouseLayoutVersionsResponse:
+    '''
+        The versions of a warehouse's layout.
+    '''
+    return wms_layout_history.list_layout_versions(db, owner, warehouse_id)

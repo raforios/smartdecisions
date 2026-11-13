@@ -1,0 +1,234 @@
+'''
+    WMS Schemas: the inside of a warehouse — its aisles, the elements that
+    hold products (racks, shelves, pallets, floor areas, the pivot area),
+    their levels, and the locations each level is.
+
+    Inside a warehouse everything is drawn in metres on the warehouse's own
+    plan: x along its longest wall, y across it, from the corner that holds
+    the outline. The plan is fixed when the warehouse's layout is first read,
+    so reshaping the walls never moves what stands inside.
+'''
+from enum import Enum
+
+from pydantic import BaseModel, Field
+
+from schemas.wms import VersionHeader
+
+
+MAX_LEVELS = 12
+
+
+class LayoutError(str, Enum):
+    '''
+        Why a warehouse layout was refused.
+    '''
+    ELEMENT_TYPE_NOT_FOUND = 'ELEMENT_TYPE_NOT_FOUND'
+    ELEMENT_TYPE_EXISTS = 'ELEMENT_TYPE_EXISTS'
+    AISLE_NUMBER_REPEATED = 'AISLE_NUMBER_REPEATED'
+    AISLE_NOT_IN_LAYOUT = 'AISLE_NOT_IN_LAYOUT'
+    LOCATION_CODE_REPEATED = 'LOCATION_CODE_REPEATED'
+    LAYOUT_OUTSIDE_WAREHOUSE = 'LAYOUT_OUTSIDE_WAREHOUSE'
+    ELEMENTS_OVERLAP = 'ELEMENTS_OVERLAP'
+    LEVELS_WITHOUT_TYPE_LEVELS = 'LEVELS_WITHOUT_TYPE_LEVELS'
+    WAREHOUSE_HAS_LAYOUT = 'WAREHOUSE_HAS_LAYOUT'
+
+
+class LayoutItem(str, Enum):
+    '''
+        What a change of a warehouse layout touched. Its own type, apart
+        from the facility plan's: a PostgreSQL ENUM that exists is never
+        altered by the tables created on startup.
+    '''
+    AISLE = 'AISLE'
+    ELEMENT = 'ELEMENT'
+
+
+class ItemAction(str, Enum):
+    '''
+        What a change of a warehouse layout did.
+    '''
+    CREATE = 'CREATE'
+    MOVE = 'MOVE'
+    RESIZE = 'RESIZE'
+    RECODE = 'RECODE'
+    UPDATE = 'UPDATE'
+    DELETE = 'DELETE'
+
+
+class PlanPoint(BaseModel):
+    '''
+        A point on the warehouse's plan, in metres.
+    '''
+    x: float
+    y: float
+
+
+class ElementTypeIn(BaseModel):
+    '''
+        A kind of element the client uses: rack, shelf, pallet on the
+        floor, floor area, pivot area, or one of its own.
+    '''
+    code: str = Field(..., min_length = 1, max_length = 20, pattern = r'^[A-Z0-9_]+$')
+    name: str = Field(..., min_length = 1, max_length = 60)
+    code_letter: str = Field(..., min_length = 1, max_length = 2, pattern = r'^[A-Z]{1,2}$',
+                             description = 'Its letter in the location code (R in A1P3R5N2).')
+    has_levels: bool = Field(..., description = 'Racks and shelves have levels; floors not.')
+    is_pivot: bool = Field(False, description = 'An area used to swap products between places.')
+    color: str = Field(..., pattern = r'^#[0-9a-fA-F]{6}$', description = 'How the plan paints it.')
+
+
+class ElementTypeOut(ElementTypeIn):
+    '''
+        A kind of element as stored.
+    '''
+    element_type_id: int
+
+
+class ElementTypesResponse(BaseModel):
+    '''
+        The client's kinds of element.
+    '''
+    items: list[ElementTypeOut]
+
+
+class AisleIn(BaseModel):
+    '''
+        An aisle of the warehouse: a strip of floor with its number (P3 in the
+        codes) and a free name («Galletas», «Saldos»).
+    '''
+    key: str = Field(..., min_length = 1, max_length = 40,
+                     description = 'Its id when it exists; any text for a new one.')
+    number: int = Field(..., ge = 1, le = 999)
+    name: str | None = Field(None, max_length = 60)
+    pos_x_m: float = Field(..., ge = 0)
+    pos_y_m: float = Field(..., ge = 0)
+    width_m: float = Field(..., gt = 0, description = 'Along the plan x.')
+    length_m: float = Field(..., gt = 0, description = 'Along the plan y.')
+    bay_m: float = Field(..., gt = 0, description = 'Length of a module along the aisle.')
+
+
+class LevelIn(BaseModel):
+    '''
+        One level of an element: how high it is and what it holds.
+    '''
+    height_m: float = Field(..., gt = 0, le = 30)
+    capacity_pallets: float | None = Field(None, ge = 0)
+    capacity_weight_kg: float | None = Field(None, ge = 0)
+
+
+class ElementIn(BaseModel):
+    '''
+        An element of the warehouse, placed on its plan. Each level is a
+        location; an element without levels is one location.
+    '''
+    element_id: int | None = Field(None, description = 'Its id when it exists.')
+    element_type_id: int
+    aisle_key: str | None = Field(None, description = 'The key of the aisle it belongs to.')
+    number: int = Field(..., ge = 1, le = 999)
+    pos_x_m: float = Field(..., ge = 0)
+    pos_y_m: float = Field(..., ge = 0)
+    width_m: float = Field(..., gt = 0)
+    length_m: float = Field(..., gt = 0)
+    levels: list[LevelIn] = Field(..., min_length = 1, max_length = MAX_LEVELS)
+
+
+class LayoutIn(BaseModel):
+    '''
+        The whole inside of a warehouse, as the designer leaves it.
+    '''
+    aisles: list[AisleIn] = Field(default_factory = list)
+    elements: list[ElementIn] = Field(default_factory = list)
+    note: str | None = Field(None, max_length = 200, description = 'Why the layout changed.')
+
+
+class AisleOut(BaseModel):
+    '''
+        An aisle as stored.
+    '''
+    aisle_id: int
+    number: int
+    name: str | None
+    pos_x_m: float
+    pos_y_m: float
+    width_m: float
+    length_m: float
+    bay_m: float
+
+
+class LocationOut(BaseModel):
+    '''
+        One level of an element: a place that holds products, with its code
+        (changes when the element moves) and its label id (never changes).
+    '''
+    level: int
+    code: str
+    label_id: str
+    height_m: float
+    capacity_pallets: float | None
+    capacity_weight_kg: float | None
+
+
+class ElementOut(BaseModel):
+    '''
+        An element as stored, with its code and its locations.
+    '''
+    element_id: int
+    element_type_id: int
+    aisle_id: int | None
+    number: int
+    code: str
+    pos_x_m: float
+    pos_y_m: float
+    width_m: float
+    length_m: float
+    height_m: float = Field(..., description = 'The sum of its levels.')
+    locations: list[LocationOut]
+
+
+class WarehousePlan(BaseModel):
+    '''
+        The warehouse's own plan: its walls in metres and the box that holds
+        them.
+    '''
+    width_m: float
+    length_m: float
+    outline: list[PlanPoint]
+
+
+class LayoutOut(BaseModel):
+    '''
+        The inside of a warehouse.
+    '''
+    warehouse_id: int
+    code: str
+    plan: WarehousePlan
+    aisles: list[AisleOut]
+    elements: list[ElementOut]
+
+
+class LayoutItemChange(BaseModel):
+    '''
+        One change of a warehouse layout version.
+    '''
+    entity: LayoutItem
+    entity_id: int
+    action: ItemAction
+    old_code: str | None
+    new_code: str | None
+
+
+class WarehouseLayoutVersionOut(VersionHeader):
+    '''
+        One saved version of a warehouse's layout: each change, and the
+        aisles and elements as they were.
+    '''
+    changes: list[LayoutItemChange]
+    aisles: list[AisleOut]
+    elements: list[ElementOut]
+
+
+class WarehouseLayoutVersionsResponse(BaseModel):
+    '''
+        The versions of a warehouse's layout, the latest first.
+    '''
+    items: list[WarehouseLayoutVersionOut]

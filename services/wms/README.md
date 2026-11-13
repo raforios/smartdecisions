@@ -41,8 +41,15 @@ All of them require `Authorization: Bearer <jwt>` unless stated otherwise.
 | `PUT` | `/v1/wms/warehouses/{warehouse_id}` | Rename, change the height of or reshape a warehouse (ADMIN, MANAGER) |
 | `DELETE` | `/v1/wms/warehouses/{warehouse_id}` | Take a warehouse off the plan; its number is never reused (ADMIN, MANAGER) |
 | `GET` | `/v1/wms/facilities/{facility_id}/layout-versions` | The saved versions of the plan, latest first |
+| `GET` | `/v1/wms/element-types` | The client's kinds of element; the common ones (rack, shelf, pallet, floor, pivot area) the first time |
+| `POST` | `/v1/wms/element-types` | Add a kind of element of the client's own (ADMIN, MANAGER) |
+| `GET` | `/v1/wms/warehouses/{warehouse_id}/layout` | The inside of a warehouse: its plan in metres, aisles, elements and their locations |
+| `PUT` | `/v1/wms/warehouses/{warehouse_id}/layout` | Save the whole inside at once (ADMIN, MANAGER) |
+| `GET` | `/v1/wms/warehouses/{warehouse_id}/layout-versions` | The saved versions of the inside, latest first |
 
 Outlines are vertices in order (`lat`, `lng`), at least three, closed implicitly. Surface, perimeter, sides and the box that holds an outline are computed on every answer, never stored (`services/wms_geometry.py`, the same rules as `portal/wms/js/geo.js`). A warehouse may lean on the ground's border or share a wall with another warehouse, never floor.
+
+Inside a warehouse everything is in metres on the warehouse's own plan: x along its longest wall, y across it, from the corner of the box that holds its walls. The plan is fixed the first time the layout is read (`wms_warehouse_plans`), so reshaping the walls never moves what stands inside; a reshape that would leave an aisle or element outside is refused, and a warehouse with a layout cannot be removed. Elements share no floor with each other nor with an aisle; aisles may cross. Each level of an element is a location: its code (`A1P3R5N2`, or `A1X1` for an element without levels) is computed from where the element stands, its `label_id` never changes while the element exists.
 
 -----
 
@@ -57,6 +64,13 @@ Outlines are vertices in order (`lat`, `lng`), at least three, closed implicitly
 | `wms_warehouse_vertices` | The vertices of its walls, in order |
 | `wms_layout_versions` | One save of a facility's plan: number, note, who, when |
 | `wms_layout_changes` | Each change of a version: entity, action, code before and after |
+| `wms_warehouse_plans` | A warehouse's own plan: origin and angle, fixed once |
+| `wms_element_types` | The client's kinds of element: code, name, letter in the codes, levels or not, pivot area, colour |
+| `wms_aisles` | The aisles of a warehouse: number, name, strip of floor, module length |
+| `wms_elements` | Racks, shelves, pallets, floor and pivot areas: kind, aisle, number, place and size |
+| `wms_element_levels` | Each level of an element (a location): height, capacity in pallets and kilograms, label id |
+| `wms_warehouse_layout_versions`, `wms_warehouse_layout_changes` | One save of a warehouse's inside and each of its changes |
+| `wms_version_aisles`, `wms_version_elements`, `wms_version_element_levels` | The inside as it was in a version |
 | `wms_version_warehouses`, `wms_version_warehouse_vertices` | The warehouses as they were in a version; the model's only redundancy, on purpose: the history is what the plan was then |
 
 -----

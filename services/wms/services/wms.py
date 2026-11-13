@@ -318,3 +318,29 @@ def active_warehouses(facility: Facility) -> list[Warehouse]:
     '''
     standing = [one for one in facility.warehouses if one.is_active]
     return sorted(standing, key = lambda one: one.number)
+
+
+def find_warehouse(
+    db: Session,
+    client: str,
+    warehouse_id: int
+) -> Warehouse:
+    '''
+        One of the client's active warehouses.
+
+        Args:
+            db (Session): The database session.
+            client (str): The company the token names.
+            warehouse_id (int): The warehouse.
+
+        Returns:
+            Warehouse: The row.
+
+        Raises:
+            RegisterNotFoundError: WAREHOUSE_NOT_FOUND, also for another client's.
+    '''
+    warehouse = db.scalar(select(Warehouse).join(Facility).where(
+        Warehouse.id == warehouse_id, Warehouse.is_active.is_(True), Facility.client == client))
+    if warehouse is None:
+        raise RegisterNotFoundError(detail = WmsError.WAREHOUSE_NOT_FOUND.value)
+    return warehouse

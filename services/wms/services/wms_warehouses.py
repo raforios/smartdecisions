@@ -9,7 +9,7 @@
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from core.exceptions import InvalidInputError, RegisterNotFoundError
+from core.exceptions import InvalidInputError
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt
 from models.wms import Facility, Warehouse, WarehouseVertex
@@ -17,12 +17,13 @@ from schemas.wms import (
     LayoutAction,
     WarehouseIn,
     WarehouseOut,
-    WarehousesResponse,
-    WmsError
+    WarehousesResponse
 )
+from schemas.wms_layout import LayoutError
 from services import wms_geometry, wms_history
 from services.wms import (
     active_warehouses,
+    find_warehouse,
     as_vertices,
     find_facility,
     measures_of,
@@ -30,6 +31,7 @@ from services.wms import (
     vertices_of,
     warehouse_code
 )
+from services.wms_layout_records import has_layout, layout_fits
 
 
 def warehouse_out(warehouse: Warehouse) -> WarehouseOut:
@@ -48,27 +50,6 @@ def warehouse_out(warehouse: Warehouse) -> WarehouseOut:
     )
 
 
-def _find_warehouse(
-    db: Session,
-    client: str,
-    warehouse_id: int
-) -> Warehouse:
-    '''
-        One of the client's active warehouses.
-
-        Args:
-            db (Session): The database session.
-            client (str): The company the token names.
-            warehouse_id (int): The warehouse.
-
-        Raises:
-            RegisterNotFoundError: WAREHOUSE_NOT_FOUND, also for another client's.
-    '''
-    warehouse = db.scalar(select(Warehouse).join(Facility).where(
-        Warehouse.id == warehouse_id, Warehouse.is_active.is_(True), Facility.client == client))
-    if warehouse is None:
-        raise RegisterNotFoundError(detail = WmsError.WAREHOUSE_NOT_FOUND.value)
-    return warehouse
 
 
 def _placed(
@@ -185,10 +166,12 @@ def update_warehouse(
         Returns:
             WarehouseOut: The warehouse as stored.
     '''
-    warehouse = _find_warehouse(db, client, warehouse_id)
+    warehouse = find_warehouse(db, client, warehouse_id)
     facility = warehouse.facility
     outline = _placed(facility, data, warehouse.id)
     reshaped = outline != vertices_of(warehouse.vertices)
+    if reshaped and not layout_fits(db, warehouse, outline):
+        raise InvalidInputError(detail = LayoutError.LAYOUT_OUTSIDE_WAREHOUSE.value)
     warehouse.name = data.name
     warehouse.height_m = data.height_m
     if reshaped:
@@ -227,7 +210,9 @@ def remove_warehouse(
         Returns:
             WarehouseOut: The warehouse as it was.
     '''
-    warehouse = _find_warehouse(db, client, warehouse_id)
+    warehouse = find_warehouse(db, client, warehouse_id)
+    if has_layout(warehouse):
+        raise InvalidInputError(detail = LayoutError.WAREHOUSE_HAS_LAYOUT.value)
     warehouse.is_active = False
     warehouse.updated_by = user
     warehouse.updated_at = get_current_time_gmt()

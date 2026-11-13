@@ -12,12 +12,22 @@ import pytest
 
 from core import utils
 from controllers import wms as controllers
+from controllers import wms_layout as layout_controllers
 from schemas.wms import (
     FacilitiesResponse,
     FacilityOut,
     LayoutVersionsResponse,
     WarehouseOut,
     WarehousesResponse
+)
+from schemas.wms_layout import (
+    AisleIn,
+    ElementTypeIn,
+    ElementTypeOut,
+    ElementTypesResponse,
+    LayoutIn,
+    LayoutOut,
+    WarehouseLayoutVersionsResponse
 )
 from tests.layout_fixtures import (  # pylint: disable=unused-import
     A1,
@@ -94,3 +104,33 @@ def test_the_layout_endpoints_return_their_models(
     assert isinstance(versions, LayoutVersionsResponse) and len(versions.items) == 4
     assert audited == [('Facility', 'CREATE'), ('Facility', 'UPDATE'), ('Warehouse', 'CREATE'),
                        ('Warehouse', 'UPDATE'), ('Warehouse', 'CREATE'), ('Warehouse', 'DELETE')]
+
+
+def test_the_inside_endpoints_return_their_models(
+    db,
+    audited
+):
+    '''Kinds of element, the layout and its versions, through the controllers.'''
+    common = {'db': db, 'owner': CLIENT, 'request': None, 'current_user': MANAGER}
+    facility = asyncio.run(controllers.create_facility_controller(
+        facility = facility_in(), **common))
+    warehouse = asyncio.run(controllers.create_warehouse_controller(
+        target = (facility.facility_id, warehouse_in(A1)), **common))
+    types = asyncio.run(layout_controllers.list_element_types_controller(**common))
+    added = asyncio.run(layout_controllers.create_element_type_controller(
+        element_type = ElementTypeIn(code = 'MEZZANINE', name = 'Entrepiso', code_letter = 'M',
+                                     has_levels = True, color = '#445566'), **common))
+    saved = asyncio.run(layout_controllers.save_layout_controller(target = (
+        warehouse.warehouse_id, LayoutIn(aisles = [AisleIn(
+            key = 'a', number = 1, pos_x_m = 2, pos_y_m = 10, width_m = 40, length_m = 3,
+            bay_m = 6)])), **common))
+    read = asyncio.run(layout_controllers.get_layout_controller(
+        warehouse_id = warehouse.warehouse_id, **common))
+    versions = asyncio.run(layout_controllers.list_warehouse_layout_versions_controller(
+        warehouse_id = warehouse.warehouse_id, **common))
+
+    assert isinstance(types, ElementTypesResponse) and isinstance(added, ElementTypeOut)
+    assert isinstance(saved, LayoutOut) and isinstance(read, LayoutOut)
+    assert [aisle.number for aisle in read.aisles] == [1]
+    assert isinstance(versions, WarehouseLayoutVersionsResponse) and len(versions.items) == 1
+    assert audited[-2:] == [('ElementType', 'CREATE'), ('WarehouseLayout', 'UPDATE')]

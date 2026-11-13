@@ -369,3 +369,87 @@ def placement_problem(
     if any(overlap(flat, to_plane(other, centre)) for other in others):
         return WmsError.WAREHOUSES_OVERLAP
     return None
+
+
+@dataclass(frozen = True)
+class PlanFrame:
+    '''
+        Where a warehouse's own plan starts and how it turns: its corner
+        (the origin, as latitude and longitude) and the angle of its x axis
+        from the east, in degrees. Fixed once, so reshaping the walls never
+        moves what stands inside.
+    '''
+    origin: LatLng
+    angle_deg: float
+
+
+def _rotate(
+    point: Point,
+    angle_deg: float
+) -> Point:
+    '''
+        A flat point turned around the origin.
+
+        Args:
+            point (Point): The point.
+            angle_deg (float): The turn, counter-clockwise on the plan.
+    '''
+    angle = math.radians(angle_deg)
+    return (point[0] * math.cos(angle) - point[1] * math.sin(angle),
+            point[0] * math.sin(angle) + point[1] * math.cos(angle))
+
+
+def plan_frame(vertices: list[LatLng]) -> PlanFrame:
+    '''
+        The plan of a warehouse: x along its longest wall, y across it, from
+        the corner of the box that holds its walls.
+
+        Args:
+            vertices (list[tuple[float, float]]): The walls as (lat, lng).
+
+        Returns:
+            PlanFrame: Its origin and angle.
+    '''
+    centre = centre_of(vertices)
+    flat = to_plane(vertices, centre)
+    longest = max(_sides(flat), key = lambda side: math.dist(*side))
+    (start, end) = longest
+    angle = math.degrees(math.atan2(end[1] - start[1], end[0] - start[0])) % 180
+    turned = [_rotate(point, -angle) for point in flat]
+    corner = _rotate((min(x for x, _ in turned), min(y for _, y in turned)), angle)
+    scale_x = EARTH_RADIUS_M * math.radians(1) * math.cos(math.radians(centre[0]))
+    scale_y = EARTH_RADIUS_M * math.radians(1)
+    origin = (centre[0] - corner[1] / scale_y, centre[1] + corner[0] / scale_x)
+    return PlanFrame(origin = origin, angle_deg = angle)
+
+
+def to_plan(
+    vertices: list[LatLng],
+    frame: PlanFrame
+) -> list[Point]:
+    '''
+        Vertices on a warehouse's plan, in metres.
+
+        Args:
+            vertices (list[tuple[float, float]]): The points as (lat, lng).
+            frame (PlanFrame): The warehouse's plan.
+
+        Returns:
+            list[Point]: The points on the plan.
+    '''
+    return [_rotate(point, -frame.angle_deg) for point in to_plane(vertices, frame.origin)]
+
+
+def rectangle(
+    corner: Point,
+    size: Point
+) -> list[Point]:
+    '''
+        A rectangle of the plan as its four corners.
+
+        Args:
+            corner (Point): Its top-left corner.
+            size (Point): Its width along x and length along y.
+    '''
+    (x, y), (width, length) = corner, size
+    return [(x, y), (x + width, y), (x + width, y + length), (x, y + length)]

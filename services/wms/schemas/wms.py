@@ -149,16 +149,22 @@ class LayoutChangeOut(BaseModel):
     new_code: str | None
 
 
-class LayoutVersionOut(BaseModel):
+class VersionHeader(BaseModel):
     '''
-        One saved version of a facility's plan: who, when, why, what changed
-        one by one, and the warehouses as they were.
+        What every saved version of a plan says: its number, why, who, when.
     '''
     version_id: int
     number: int
     note: str | None
     created_by: str
     created_at: datetime
+
+
+class LayoutVersionOut(VersionHeader):
+    '''
+        One saved version of a facility's plan: what changed one by one, and
+        the warehouses as they were.
+    '''
     changes: list[LayoutChangeOut]
     warehouses: list[WarehouseOut]
 
