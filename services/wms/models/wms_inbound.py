@@ -19,7 +19,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import relationship
 
 from core.db_connection import Base
-from models.wms import created_stamp, enum_of, metres, parent, user
+from models.wms_columns import created_stamp, enum_of, metres, parent, user
 from schemas.wms_inbound import InboundKind, InboundStatus
 
 
@@ -133,3 +133,4 @@ class InboundLine(Base):  # pylint: disable=too-few-public-methods
     product = relationship('Product')
     unit = relationship('ProductUnit')
     lot = relationship('Lot')
+    placements = relationship('Movement', viewonly = True)

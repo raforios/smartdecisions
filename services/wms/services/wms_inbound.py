@@ -212,20 +212,30 @@ def receive_inbound(
     return _accepted(request)
 
 
+def placed_of(line: InboundLine) -> float:
+    '''
+        How much of a line was placed, in its presentation: its placements
+        are in base units.
+
+        Args:
+            line (InboundLine): The line.
+    '''
+    return round(sum(float(one.quantity) for one in line.placements) / float(line.unit.factor), 3)
+
+
 def _line_status(line: InboundLine) -> InboundLineStatus:
     '''
-        A line and how much of it was placed. Nothing is placed until the
-        warehouse places it on the plan.
+        A line and how much of it was placed.
 
         Args:
             line (InboundLine): The line.
     '''
     return InboundLineStatus(sku = line.product.sku, lot = line.lot.lot_code if line.lot else None,
                              unit = line.unit.unit, quantity = float(line.quantity),
-                             quantity_done = 0.0)
+                             quantity_done = placed_of(line))
 
 
-def _find_request(
+def find_request(
     db: Session,
     client: str,
     request_id: int
@@ -264,7 +274,7 @@ def inbound_status(
         Returns:
             InboundStatusOut: Its status and, per line, how much was placed.
     '''
-    request = _find_request(db, client, request_id)
+    request = find_request(db, client, request_id)
     return InboundStatusOut(request_id = str(request.id), reference = request.reference,
                             status = request.status, completed_at = request.completed_at,
                             lines = [_line_status(line) for line in request.lines])

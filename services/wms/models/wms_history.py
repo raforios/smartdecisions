@@ -11,7 +11,7 @@ from sqlalchemy import Column, Integer, String, UniqueConstraint
 from sqlalchemy.orm import relationship
 
 from core.db_connection import Base
-from models.wms import coordinate, created_stamp, enum_of, metres, parent, user
+from models.wms_columns import coordinate, created_stamp, enum_of, metres, parent, user
 from schemas.wms import LayoutAction, LayoutEntity
 
 

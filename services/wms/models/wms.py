@@ -5,92 +5,21 @@
     PostgreSQL ENUM (CLAUDE.md §4). The tables are created by SQLAlchemy when
     the service starts; the only SQL applied by hand is the parameters INSERT.
 '''
-import re
-from enum import Enum as PyEnum
-
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
     Column,
     DateTime,
-    Enum,
-    ForeignKey,
     Integer,
-    Numeric,
     String,
     Text,
-    UniqueConstraint,
-    func
+    UniqueConstraint
 )
 from sqlalchemy.orm import relationship
 
 from core.db_connection import Base
-from core.utils import get_current_time_gmt
+from models.wms_columns import coordinate, created_stamp, enum_of, metres, parent, user
 from schemas.wms import ParameterType
-
-
-def enum_of(kind: type[PyEnum]) -> Enum:
-    '''
-        A state of one of the schemas' enums, as a PostgreSQL ENUM type
-        named `wms_<enum>`: one type per enum, shared by every table that
-        uses it.
-
-        Args:
-            kind (type[PyEnum]): The enum.
-
-        Returns:
-            Enum: The column type.
-    '''
-    snake = re.sub(r'(?<!^)(?=[A-Z])', '_', kind.__name__).lower()
-    return Enum(kind, name = f'wms_{snake}')
-
-
-def created_stamp() -> Column:
-    '''
-        When the row was written, in the target timezone; the database's own
-        clock when a row comes from SQL applied by hand (the parameters seed).
-    '''
-    return Column(DateTime(timezone = True), nullable = False, default = get_current_time_gmt,
-                  server_default = func.now())
-
-
-def parent(
-    table: str,
-    cascade: bool = False,
-    nullable: bool = False
-) -> Column:
-    '''
-        The key to a row of another table of the service, indexed.
-
-        Args:
-            table (str): The parent table.
-            cascade (bool): Whether the row goes when its parent goes.
-            nullable (bool): Whether the row may have no parent.
-    '''
-    return Column(Integer, ForeignKey(f'{table}.id', ondelete = 'CASCADE' if cascade else None),
-                  nullable = nullable, index = True)
-
-
-def user() -> Column:
-    '''
-        Who did it: the e-mail of the AUTH user, never a user of the WMS.
-    '''
-    return Column(String(120), nullable = True)
-
-
-def coordinate() -> Column:
-    '''
-        A latitude or a longitude: seven decimals are about a centimetre.
-    '''
-    return Column(Numeric(10, 7), nullable = False)
-
-
-def metres() -> Column:
-    '''
-        A length to two decimals: metres on the plans (to the centimetre),
-        centimetres on a presentation; the column's name says which.
-    '''
-    return Column(Numeric(8, 2), nullable = False)
 
 
 class Parameter(Base):  # pylint: disable=too-few-public-methods
@@ -197,9 +126,9 @@ class WarehouseVertex(Base):  # pylint: disable=too-few-public-methods
 
 # The complements register their tables on import: every table of the model
 # exists once this module is loaded, whichever of them a caller imports.
-# pylint: disable=wrong-import-position,cyclic-import,unused-import
-from models import wms_history, wms_inbound, wms_layout, wms_layout_history
-# pylint: enable=wrong-import-position,cyclic-import,unused-import
+# pylint: disable=wrong-import-position,cyclic-import,unused-import,ungrouped-imports
+from models import wms_history, wms_inbound, wms_layout, wms_layout_history, wms_stock
+# pylint: enable=wrong-import-position,cyclic-import,unused-import,ungrouped-imports
 
 MODEL_TABLES = [table for table in Base.metadata.sorted_tables
                 if table.name.startswith('wms_')]

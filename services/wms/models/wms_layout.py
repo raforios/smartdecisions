@@ -19,7 +19,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import relationship
 
 from core.db_connection import Base
-from models.wms import coordinate, created_stamp, metres, parent, user
+from models.wms_columns import coordinate, created_stamp, metres, parent, user
 
 
 def capacity() -> Column:

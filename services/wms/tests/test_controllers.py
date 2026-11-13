@@ -14,6 +14,7 @@ from core import utils
 from controllers import wms as controllers
 from controllers import wms_inbound as inbound_controllers
 from controllers import wms_layout as layout_controllers
+from controllers import wms_stock as stock_controllers
 from schemas.wms import (
     FacilitiesResponse,
     FacilityOut,
@@ -36,7 +37,9 @@ from schemas.wms_layout import (
     LayoutOut,
     WarehouseLayoutVersionsResponse
 )
+from schemas.wms_stock import Allocation, PlacementIn, PlacementProposal, WarehouseStockOut
 from tests.test_wms_inbound import receipt
+from tests.test_wms_placement import _warehouse
 from tests.layout_fixtures import (  # pylint: disable=unused-import
     A1,
     A2,
@@ -162,3 +165,26 @@ def test_the_vender_endpoints_return_their_models(
     assert isinstance(listed, InboundListResponse) and len(listed.items) == 1
     assert isinstance(products, ProductsResponse) and len(products.items) == 1
     assert audited[-1] == ('InboundRequest', 'CREATE')
+
+
+def test_the_stock_endpoints_return_their_models(
+    db,
+    audited
+):
+    '''A proposal, a placement and the warehouse's stock, through the controllers.'''
+    common = {'db': db, 'owner': CLIENT, 'request': None, 'current_user': MANAGER}
+    warehouse_id, elements = _warehouse(db)
+    accepted = asyncio.run(inbound_controllers.receive_inbound_controller(
+        target = (receipt(), 'NI-000123'), **common))
+    request_id = int(accepted.request_id)
+    label = elements[0].locations[0].label_id
+    proposal = asyncio.run(stock_controllers.propose_placement_controller(
+        target = (request_id, 1, label), **common))
+    placed = asyncio.run(stock_controllers.place_controller(target = (request_id, PlacementIn(
+        line_number = 1, allocations = [Allocation(label_id = label, quantity = 10)])), **common))
+    stock = asyncio.run(stock_controllers.warehouse_stock_controller(
+        warehouse_id = warehouse_id, **common))
+
+    assert isinstance(proposal, PlacementProposal) and isinstance(placed, InboundStatusOut)
+    assert isinstance(stock, WarehouseStockOut) and len(stock.locations) == 1
+    assert audited[-1] == ('Placement', 'CREATE')
