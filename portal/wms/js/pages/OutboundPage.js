@@ -8,26 +8,13 @@ import { WmsService, errorText } from '../services/WmsService.js';
 import { elementTypes, listFacilities, listWarehouses, warehouseLayout } from '../store.js';
 import { escapeHtml, notify, selection, stamp } from '../ui.js';
 import { PlanEditor } from '../plan.js';
+import { sampleOrder } from '../samples.js';
 
 const STATUS = {
     RECEIVED: ['Recibido', 'badge-info'], IN_PROGRESS: ['En proceso', 'badge-warn'],
     COMPLETED: ['Ejecutado', ''], SHORT: ['Con faltante', 'badge-danger']
 };
 const leftOf = (line) => Math.round((line.locations.reduce((sum, one) => sum + one.quantity - one.picked, 0)) * 1000) / 1000;
-
-/** An order like the contract's example, for the demo: VENDER is not connected yet. */
-function sampleOrder(city) {
-    const stampText = new Date().toISOString().replace(/\D/g, '').slice(0, 12);
-    return {
-        key: `SIMS-${stampText}`,
-        body: {
-            city, order_number: `PD-${stampText}`, document_date: new Date().toISOString().slice(0, 10),
-            delivery_date: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
-            customer: { code: 'C-0091', name: 'Agropecuaria San Juan' }, route_code: 'R-07', truck_code: '2345-XYZ',
-            lines: [{ sku: 'NUT-GALL-40', unit: 'SACO', quantity: 60 }]
-        }
-    };
-}
 
 function ordersMarkup(orders, selectedId) {
     return orders.map((one) => {

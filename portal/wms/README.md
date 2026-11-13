@@ -32,6 +32,7 @@ portal/wms/
     ├── plan.js           SVG plan in metres: drag, snap, no overlaps
     ├── siteMap.js        Leaflet map: pin, fixed shapes, one outline marked vertex by vertex
     ├── store.js          the service's answers shaped for the pages
+    ├── samples.js        what VENDER would send, for the demo: a receipt, an initial load, an order
     ├── services/
     │   └── WmsService.js  every call to /v1/wms and the wording of its codes
     ├── ui.js             page helpers and the save bar

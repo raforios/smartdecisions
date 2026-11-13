@@ -12,6 +12,7 @@ import { WmsService, errorText } from '../services/WmsService.js';
 import { elementTypes, listFacilities, listWarehouses, warehouseLayout } from '../store.js';
 import { escapeHtml, notify, numberOf, selection, stamp } from '../ui.js';
 import { PlanEditor } from '../plan.js';
+import { sampleInitialLoad, sampleReceipt } from '../samples.js';
 
 const STATUS = {
     RECEIVED: ['Recibido', 'badge-info'], IN_PROGRESS: ['En proceso', 'badge-warn'],
@@ -19,31 +20,6 @@ const STATUS = {
 };
 const KINDS = { INITIAL: 'Carga inicial', RECEIPT: 'Ingreso' };
 const pendingOf = (line) => Math.round((line.quantity - line.quantity_done) * 1000) / 1000;
-
-/** A receipt like the contract's example, for the demo: VENDER is not connected yet. */
-function sampleReceipt(city) {
-    const stampText = new Date().toISOString().replace(/\D/g, '').slice(0, 12);
-    return {
-        key: `SIM-${stampText}`,
-        body: {
-            kind: 'RECEIPT', city, reference: `SIM-${stampText}`,
-            document_date: new Date().toISOString().slice(0, 10),
-            supplier: { code: 'P-0045', name: 'Molinos del Valle S.R.L.' },
-            lines: [{
-                product: {
-                    sku: 'NUT-GALL-40', description: 'Alimento balanceado gallinas ponedoras 40 kg',
-                    category: 'Avícola', brand: 'PROANI', tracks_lot: true, tracks_expiry: true,
-                    base_unit: 'SACO',
-                    presentations: [
-                        { unit: 'SACO', factor: 1, length_cm: 80, width_cm: 50, height_cm: 15, weight_kg: 40.2 },
-                        { unit: 'PALET', factor: 40, length_cm: 120, width_cm: 100, height_cm: 165, weight_kg: 1630 }
-                    ]
-                },
-                unit: 'SACO', quantity: 320, lot: 'L-2611-07', expiry_date: '2027-05-07'
-            }]
-        }
-    };
-}
 
 function receiptsMarkup(receipts, selectedId) {
     return receipts.map((one) => {
@@ -95,6 +71,8 @@ export async function mountInbound(host, { go, view }) {
     const codeOf = new Map(layout.elements.flatMap((one) => one.locations.map((spot) => [spot.label_id, spot.code])));
     let selectedId = sessionStorage.getItem('wms_receipt');
     let receipt = receipts.find((one) => one.request_id === selectedId) || null;
+    // The proposal being edited: the line and, per location, how much and how much fits there.
+    let editing = null;
 
     host.innerHTML = `
         <header class="sd-page-head"><div>
@@ -109,6 +87,7 @@ export async function mountInbound(host, { go, view }) {
         <section class="card">
             <div class="form-actions">
                 <button type="button" class="btn btn-secondary" data-btn-icon="plus" id="simulate">Simular un ingreso de VENDER</button>
+                <button type="button" class="btn btn-secondary" data-btn-icon="plus" id="simulateInitial">Simular carga inicial</button>
             </div>
             <div class="table-wrapper"><table class="data-table">
                 <thead><tr><th>Documento</th><th>Tipo</th><th>Proveedor</th><th>Llegó</th>
@@ -128,13 +107,17 @@ export async function mountInbound(host, { go, view }) {
     const items = [...layout.aisles.map((one) => ({ ...one, entity: 'AISLE' })),
                    ...layout.elements.map((one) => ({ ...one, entity: 'ELEMENT' }))];
     const holds = (element) => element.locations.some((spot) => byLabel.has(spot.label_id));
+    // Elements the proposal being edited sends part of the line to.
+    const proposed = (element) => Boolean(editing) && editing.rows.some((row) =>
+        row.quantity > 0 && element.locations.some((spot) => spot.label_id === row.label_id));
     const editor = new PlanEditor({
         host: host.querySelector('#planHost'), width: warehouse.width_m, length: warehouse.length_m,
         outline: warehouse.outline, locked: true,
         look: (item) => (item.entity === 'AISLE'
             ? { kind: 'aisle', fill: 'var(--plan-aisle)', stroke: 'var(--plan-aisle-line)', label: `P${item.number}` }
-            : { kind: 'element', fill: typeOf(item).color, stroke: holds(item) ? 'var(--plan-selected)' : 'var(--plan-element-line)',
-                label: `${item.locations[0]?.code.replace(`A${warehouse.number}`, '').replace(/N\d+$/, '') || ''}${holds(item) ? ' ●' : ''}`,
+            : { kind: 'element', fill: proposed(item) ? 'var(--plan-selected)' : typeOf(item).color,
+                stroke: holds(item) || proposed(item) ? 'var(--plan-selected)' : 'var(--plan-element-line)',
+                label: `${item.locations[0]?.code.replace(`A${warehouse.number}`, '').replace(/N\d+$/, '') || ''}${proposed(item) ? ' ◆' : holds(item) ? ' ●' : ''}`,
                 title: item.locations.map((spot) => spot.code).join(', ') }),
         onSelect: (item) => contents(item)
     });
@@ -154,6 +137,88 @@ export async function mountInbound(host, { go, view }) {
         }).join('')}`;
     }
 
+    const labelElement = new Map(layout.elements.flatMap((one) => one.locations.map((spot) => [spot.label_id, one])));
+
+    /** How much of the line fits in a location now (what it holds counted, not this proposal). */
+    async function fitsAt(lineNumber, labelId) {
+        const answer = await WmsService.proposal(receipt.request_id, lineNumber, labelId);
+        return answer.chosen ? answer.chosen.fits : 0;
+    }
+
+    function rowMarkup(row, index) {
+        const element = labelElement.get(row.label_id);
+        const levels = element ? element.locations : [{ label_id: row.label_id, code: codeOf.get(row.label_id) || row.label_id }];
+        return `<div class="place-row" draggable="true" data-row="${index}">
+            <span class="drag-grip" aria-hidden="true">⠿</span>
+            <select name="spot${index}" aria-label="Ubicación">${levels.map((spot) => `<option value="${escapeHtml(spot.label_id)}"
+                ${spot.label_id === row.label_id ? 'selected' : ''}>${escapeHtml(spot.code)}</option>`).join('')}</select>
+            <input type="number" name="q${index}" min="0" step="1" value="${row.quantity}" aria-label="Cantidad">
+            <span class="muted small">caben ${row.fits}</span>
+        </div>`;
+    }
+
+    function paintProposal() {
+        const placed = editing.rows.reduce((sum, row) => sum + (row.quantity || 0), 0);
+        const left = Math.round((editing.pending - placed) * 1000) / 1000;
+        panel.innerHTML = `
+            <form id="placeForm" class="panel-form" novalidate>
+                <h3>Ubicar ${editing.pending} ${escapeHtml(editing.unit)}</h3>
+                ${editing.message ? `<p>${editing.message}</p>` : ''}
+                <p class="muted small">Corrige la propuesta: cambia el nivel o la cantidad, o arrastra una fila hasta
+                   otro elemento del plano.</p>
+                <div class="place-rows">${editing.rows.map(rowMarkup).join('')
+                    || '<p class="site-problem">No hay lugar en este almacén para esta línea.</p>'}</div>
+                ${left > 0 ? `<p class="site-problem">Sin lugar todavía: ${left} ${escapeHtml(editing.unit)}.</p>` : ''}
+                <div class="form-actions">
+                    <button type="button" class="btn btn-cancel btn-small" data-btn-icon="close" id="placeCancel">Cancelar</button>
+                    ${editing.rows.length ? '<button type="submit" class="btn btn-save btn-small" data-btn-icon="check">Ubicar</button>' : ''}
+                </div>
+            </form>`;
+        editor.render();
+        const form = panel.querySelector('#placeForm');
+        form.querySelector('#placeCancel').addEventListener('click', () => {
+            editing = null;
+            editor.render();
+            contents(null);
+        });
+        form.querySelectorAll('.place-row').forEach((element) => {
+            const index = Number(element.dataset.row);
+            element.addEventListener('dragstart', (event) => event.dataTransfer.setData('application/x-wms-row', String(index)));
+            element.querySelector('input').addEventListener('change', (event) => {
+                editing.rows[index].quantity = Number(event.target.value) || 0;
+                paintProposal();
+            });
+            element.querySelector('select').addEventListener('change', async (event) => {
+                await moveRow(index, event.target.value);
+            });
+        });
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const allocations = editing.rows.filter((row) => row.quantity > 0)
+                .map((row) => ({ label_id: row.label_id, quantity: row.quantity }));
+            if (!allocations.length) return;
+            try {
+                const result = await WmsService.place(receipt.request_id, { line_number: editing.lineNumber, allocations });
+                notify(result.status === 'COMPLETED' ? 'Ingreso ejecutado: todo quedó ubicado.' : 'Ubicado.', 'success');
+            } catch (error) {
+                notify(errorText(error, 'El servicio no respondió: no se ubicó nada.'), 'error');
+                return;
+            }
+            editing = null;
+            await reload();
+        });
+    }
+
+    /** A row of the proposal goes to another location; its quantity stays within what fits there. */
+    async function moveRow(index, labelId) {
+        const row = editing.rows[index];
+        const room = await fitsAt(editing.lineNumber, labelId);
+        Object.assign(row, { label_id: labelId, fits: room, quantity: Math.min(row.quantity, room) });
+        // The first sentence spoke of where the line was dropped: no longer true.
+        editing.message = '';
+        paintProposal();
+    }
+
     async function propose(lineNumber, labelId) {
         let proposal;
         try {
@@ -163,52 +228,38 @@ export async function mountInbound(host, { go, view }) {
             return;
         }
         const chosen = proposal.chosen;
-        panel.innerHTML = `
-            <form id="placeForm" class="panel-form" novalidate>
-                <h3>Ubicar ${proposal.pending} ${escapeHtml(proposal.unit)}</h3>
-                ${chosen ? `<p>${chosen.fits_all || proposal.fits_all
-                    ? `En <span class="code">${escapeHtml(chosen.code)}</span> cabe todo.`
-                    : `En <span class="code">${escapeHtml(chosen.code)}</span> caben ${chosen.fits}; el resto va a las posiciones más cercanas.`}</p>` : ''}
-                ${proposal.proposal.map((one, index) => `
-                    <label class="field"><span class="code">${escapeHtml(codeOf.get(one.label_id) || one.label_id)}</span>
-                        <input type="number" name="q${index}" min="0" step="1" value="${one.quantity}"></label>`).join('')
-                    || '<p class="site-problem">No hay lugar en este almacén para esta línea.</p>'}
-                ${proposal.unplaced > 0 ? `<p class="site-problem">Sin lugar: ${proposal.unplaced} ${escapeHtml(proposal.unit)}.</p>` : ''}
-                <div class="form-actions">
-                    <button type="button" class="btn btn-cancel btn-small" data-btn-icon="close" id="placeCancel">Cancelar</button>
-                    ${proposal.proposal.length ? '<button type="submit" class="btn btn-save btn-small" data-btn-icon="check">Ubicar</button>' : ''}
-                </div>
-            </form>`;
-        const form = panel.querySelector('#placeForm');
-        form.querySelector('#placeCancel').addEventListener('click', () => contents(null));
-        form.addEventListener('submit', async (event) => {
-            event.preventDefault();
-            const allocations = proposal.proposal.map((one, index) => ({ label_id: one.label_id,
-                quantity: numberOf(form, `q${index}`, 0) })).filter((one) => one.quantity > 0);
-            if (!allocations.length) return;
-            try {
-                const result = await WmsService.place(receipt.request_id, { line_number: lineNumber, allocations });
-                notify(result.status === 'COMPLETED' ? 'Ingreso ejecutado: todo quedó ubicado.' : 'Ubicado.', 'success');
-            } catch (error) {
-                notify(errorText(error, 'El servicio no respondió: no se ubicó nada.'), 'error');
-                return;
-            }
-            await reload();
-        });
+        const fits = await Promise.all(proposal.proposal.map((one) => (chosen && one.label_id === chosen.label_id
+            ? chosen.fits : fitsAt(lineNumber, one.label_id))));
+        editing = {
+            lineNumber, unit: proposal.unit, pending: proposal.pending,
+            rows: proposal.proposal.map((one, index) => ({ label_id: one.label_id, quantity: one.quantity, fits: fits[index] })),
+            message: chosen ? (proposal.fits_all
+                ? `En <span class="code">${escapeHtml(chosen.code)}</span> cabe todo.`
+                : `En <span class="code">${escapeHtml(chosen.code)}</span> caben ${chosen.fits}; el resto va a las posiciones más cercanas.`)
+                : 'Junto a donde ya está el producto.'
+        };
+        paintProposal();
     }
 
-    // Lines are dragged onto the plan; the element under the drop is where they go.
+    // A line dragged onto the plan starts a proposal there; a row of the proposal
+    // dragged onto another element moves that part to it.
     const svg = host.querySelector('#planHost svg');
     svg.addEventListener('dragover', (event) => event.preventDefault());
-    svg.addEventListener('drop', (event) => {
+    svg.addEventListener('drop', async (event) => {
         event.preventDefault();
-        const lineNumber = Number(event.dataTransfer.getData('text/plain'));
         const at = editor.point(event);
         const item = editor.itemAt(at.x, at.y);
-        if (!receipt || !lineNumber || !item || item.entity !== 'ELEMENT') {
-            notify('Suelta la línea sobre un rack, un estante, un palet o una zona de piso.', 'error');
+        const row = event.dataTransfer.getData('application/x-wms-row');
+        const lineNumber = Number(event.dataTransfer.getData('text/plain'));
+        if (!receipt || !item || item.entity !== 'ELEMENT') {
+            notify('Suelta sobre un rack, un estante, un palet o una zona de piso.', 'error');
             return;
         }
+        if (row !== '' && editing) {
+            await moveRow(Number(row), item.locations[0].label_id);
+            return;
+        }
+        if (!lineNumber) return;
         editor.select(item.id);
         propose(lineNumber, item.locations[0].label_id);
     });
@@ -245,13 +296,14 @@ export async function mountInbound(host, { go, view }) {
         wireLines();
         autoPropose();
     });
-    host.querySelector('#simulate').addEventListener('click', async (event) => {
-        const done = window.SD_UI.setButtonBusy(event.currentTarget, 'Enviando…');
-        const sample = sampleReceipt(facility.city);
+    /** Sends what VENDER would send and opens it. */
+    async function simulate(button, sample) {
+        const done = window.SD_UI.setButtonBusy(button, 'Enviando…');
         try {
             const accepted = await WmsService.sendInbound(sample.body, sample.key);
             sessionStorage.setItem('wms_receipt', accepted.request_id);
-            notify(`Llegó el ingreso ${sample.body.reference} con ${accepted.lines_received} línea.`, 'success');
+            notify(`Llegó ${sample.body.kind === 'INITIAL' ? 'la carga inicial' : 'el ingreso'} ${sample.body.reference} ` +
+                   `con ${accepted.lines_received} línea${accepted.lines_received === 1 ? '' : 's'}.`, 'success');
         } catch (error) {
             notify(errorText(error, 'El servicio no respondió: el ingreso no llegó.'), 'error');
             return;
@@ -259,7 +311,11 @@ export async function mountInbound(host, { go, view }) {
             done();
         }
         await reload();
-    });
+    }
+    host.querySelector('#simulate').addEventListener('click', (event) =>
+        simulate(event.currentTarget, sampleReceipt(facility.city)));
+    host.querySelector('#simulateInitial').addEventListener('click', (event) =>
+        simulate(event.currentTarget, sampleInitialLoad(facility.city)));
     host.querySelector('#warehousePick').addEventListener('change', (event) => {
         selection.warehouse = event.target.value;
         reload();

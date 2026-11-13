@@ -213,6 +213,12 @@
 }
 .inbound-line span { color: var(--muted); margin-right: auto; }
 .inbound-line.is-done { cursor: default; border-style: solid; border-color: var(--border); background: var(--bg-alt); }
+/* A row of the proposal: dragged onto another element, or another level chosen. */
+.place-rows { display: grid; gap: 0.4rem; }
+.place-row { display: grid; grid-template-columns: auto minmax(0, 1fr) 5rem auto; align-items: center; gap: 0.4rem;
+             padding: 0.3rem 0.4rem; border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: grab; }
+.place-row select, .place-row input { width: 100%; }
+.drag-grip { color: var(--muted); }
 #receiptRows tr[data-id] { cursor: pointer; }
 #receiptRows tr.is-selected td { background: var(--bg-alt); font-weight: 700; }
 
