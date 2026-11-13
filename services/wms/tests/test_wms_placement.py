@@ -14,7 +14,8 @@ from core.exceptions import InvalidInputError, RegisterNotFoundError
 from schemas.wms_inbound import InboundStatus
 from schemas.wms_layout import AisleIn, ElementIn, LayoutIn, LevelIn
 from schemas.wms_stock import Allocation, PlacementIn, StockError
-from services import wms, wms_inbound, wms_layout, wms_layout_records, wms_placement, wms_stock
+from services import wms, wms_inbound, wms_inbound_records, wms_layout, wms_layout_records
+from services import wms_placement, wms_stock
 from services import wms_warehouses
 from tests.layout_fixtures import (  # pylint: disable=unused-import
     A1,
@@ -142,3 +143,17 @@ def test_codes_are_ordered_as_people_read_them():
     codes = ['A1P1R10N1', 'A1P1R2N10', 'A1P1R2N2', 'A1X1']
     assert sorted(codes, key = wms_stock.code_order) == [
         'A1P1R2N2', 'A1P1R2N10', 'A1P1R10N1', 'A1X1']
+
+
+def test_the_receipt_detail_says_where_each_part_went(db):
+    '''49 on R1 N1 and 20 on R3 N1: the warehouse's list shows both, by code.'''
+    _, elements = _warehouse(db)
+    request_id = _receipt(db)
+    wms_placement.place(db, CLIENT, request_id, PlacementIn(line_number = 1, allocations = [
+        Allocation(label_id = elements[0].locations[0].label_id, quantity = 49),
+        Allocation(label_id = elements[1].locations[0].label_id, quantity = 20)]), MANAGER)
+    line = wms_inbound_records.list_inbound(db, CLIENT, 'Cochabamba').items[0].lines[0]
+    assert (line.description, line.quantity_done) == (
+        'Alimento balanceado gallinas ponedoras 40 kg', 69)
+    assert [(one.code, one.quantity) for one in line.placements] == [('A1P1R1N1', 49),
+                                                                    ('A1P1R3N1', 20)]

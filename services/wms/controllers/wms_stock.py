@@ -7,8 +7,15 @@ from fastapi import Request
 
 from core.utils import audit_event, handle_service_errors
 from schemas.wms_inbound import InboundStatusOut
-from schemas.wms_stock import PlacementIn, PlacementProposal, WarehouseStockOut
-from services import wms_placement, wms_stock
+from schemas.wms_stock import (
+    MoveIn,
+    MovementsResponse,
+    PlacementIn,
+    PlacementProposal,
+    SwapIn,
+    WarehouseStockOut
+)
+from services import wms_moves, wms_placement, wms_stock
 
 SERVICE = 'WMS'
 
@@ -56,3 +63,47 @@ async def warehouse_stock_controller(
         What each location of a warehouse holds.
     '''
     return wms_stock.warehouse_stock(db, owner, warehouse_id)
+
+
+@handle_service_errors(SERVICE)
+@audit_event(SERVICE, 'Movement', 'RELOCATE')
+async def move_controller(
+    db: Session,
+    owner: str,
+    moved: MoveIn,
+    request: Request, # pylint: disable=unused-argument
+    current_user: str
+) -> MovementsResponse:
+    '''
+        Moves part of what a location holds to another one.
+    '''
+    return wms_moves.move(db, owner, moved, current_user)
+
+
+@handle_service_errors(SERVICE)
+@audit_event(SERVICE, 'Movement', 'SWAP')
+async def swap_controller(
+    db: Session,
+    owner: str,
+    swapped: SwapIn,
+    request: Request, # pylint: disable=unused-argument
+    current_user: str
+) -> MovementsResponse:
+    '''
+        Exchanges what two locations hold through the pivot area.
+    '''
+    return wms_moves.swap(db, owner, swapped, current_user)
+
+
+@handle_service_errors(SERVICE)
+async def list_movements_controller(
+    db: Session,
+    owner: str,
+    warehouse_id: int,
+    request: Request, # pylint: disable=unused-argument
+    current_user: str # pylint: disable=unused-argument
+) -> MovementsResponse:
+    '''
+        The kárdex of a warehouse.
+    '''
+    return wms_moves.list_movements(db, owner, warehouse_id)

@@ -39,9 +39,10 @@ from schemas.wms_layout import (
     WarehouseLayoutVersionsResponse
 )
 from schemas.wms_outbound import OutboundAccepted, OutboundListResponse, OutboundStatusOut, PickIn
-from schemas.wms_stock import Allocation, PlacementIn, PlacementProposal, WarehouseStockOut
+from schemas.wms_stock import Allocation, MoveIn, MovementsResponse, PlacementIn, PlacementProposal
+from schemas.wms_stock import SwapIn, WarehouseStockOut
 from tests.test_wms_inbound import receipt
-from tests.test_wms_outbound import order
+from tests.test_wms_outbound import _stock, order
 from tests.test_wms_placement import _warehouse
 from tests.layout_fixtures import (  # pylint: disable=unused-import
     A1,
@@ -214,3 +215,24 @@ def test_the_outbound_endpoints_return_their_models(
     assert isinstance(listed, OutboundListResponse) and listed.items[0].inventory_break
     assert isinstance(picked, OutboundStatusOut)
     assert audited[-2:] == [('OutboundOrder', 'CREATE'), ('Pick', 'CREATE')]
+
+
+def test_the_movement_endpoints_return_their_models(
+    db,
+    audited
+):
+    '''A move, a swap through the pivot and the kárdex, through the controllers.'''
+    common = {'db': db, 'owner': CLIENT, 'request': None, 'current_user': MANAGER}
+    warehouse_id, elements = _stock(db)
+    rack1, rack3 = elements[0].locations, elements[1].locations
+    moved = asyncio.run(stock_controllers.move_controller(moved = MoveIn(
+        from_label = rack1[0].label_id, to_label = rack3[1].label_id, sku = 'NUT-GALL-40',
+        lot = 'L-1', quantity = 9), **common))
+    swapped = asyncio.run(stock_controllers.swap_controller(swapped = SwapIn(
+        first_label = rack1[1].label_id, second_label = rack3[0].label_id), **common))
+    kardex = asyncio.run(stock_controllers.list_movements_controller(
+        warehouse_id = warehouse_id, **common))
+
+    assert isinstance(moved, MovementsResponse) and isinstance(swapped, MovementsResponse)
+    assert isinstance(kardex, MovementsResponse) and len(swapped.items) == 3
+    assert audited[-2:] == [('Movement', 'RELOCATE'), ('Movement', 'SWAP')]

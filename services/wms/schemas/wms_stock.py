@@ -7,7 +7,7 @@
     comes from the level's measures, what it already holds and its weight
     limit.
 '''
-from datetime import date
+from datetime import date, datetime
 from enum import Enum
 
 from pydantic import BaseModel, Field
@@ -107,3 +107,60 @@ class WarehouseStockOut(BaseModel):
     '''
     warehouse_id: int
     locations: list[LocationStock]
+
+
+class MoveError(str, Enum):
+    '''
+        Why a move between locations was refused.
+    '''
+    SAME_LOCATION = 'SAME_LOCATION'
+    STOCK_NOT_HERE = 'STOCK_NOT_HERE'
+    STOCK_RESERVED = 'STOCK_RESERVED'
+    PIVOT_REQUIRED = 'PIVOT_REQUIRED'
+    PRODUCT_NOT_FOUND = 'PRODUCT_NOT_FOUND'
+
+
+class MoveIn(BaseModel):
+    '''
+        Part of what a location holds, moved to another one.
+    '''
+    from_label: str = Field(..., min_length = 1, max_length = 36)
+    to_label: str = Field(..., min_length = 1, max_length = 36)
+    sku: str = Field(..., min_length = 1, max_length = 60)
+    lot: str | None = Field(None, max_length = 60)
+    quantity: float = Field(..., gt = 0, description = 'In the product\'s base unit.')
+
+
+class SwapIn(BaseModel):
+    '''
+        Two locations that exchange what they hold, through the pivot area:
+        the first goes down to the pivot, the second takes its place, the
+        pivot's goes up to the second. Each step is a movement.
+    '''
+    first_label: str = Field(..., min_length = 1, max_length = 36)
+    second_label: str = Field(..., min_length = 1, max_length = 36)
+    pivot_label: str | None = Field(None, max_length = 36,
+                                    description = 'The pivot area; by default the first one.')
+
+
+class MovementOut(BaseModel):
+    '''
+        One movement of the kárdex, in the product's base unit.
+    '''
+    movement_id: int
+    kind: MovementKind
+    sku: str
+    lot: str | None
+    quantity: float
+    base_unit: str
+    from_code: str | None
+    to_code: str | None
+    created_by: str
+    created_at: datetime
+
+
+class MovementsResponse(BaseModel):
+    '''
+        Movements, the latest first.
+    '''
+    items: list[MovementOut]

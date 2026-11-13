@@ -13,7 +13,7 @@ from schemas.wms_inbound import (
     InboundStatusOut,
     ProductsResponse
 )
-from services import wms_inbound
+from services import wms_inbound, wms_inbound_records
 
 SERVICE = 'WMS'
 
@@ -59,7 +59,7 @@ async def list_inbound_controller(
     '''
         The receipts to place, of a city.
     '''
-    return wms_inbound.list_inbound(db, owner, city)
+    return wms_inbound_records.list_inbound(db, owner, city)
 
 
 @handle_service_errors(SERVICE)

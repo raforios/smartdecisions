@@ -167,6 +167,25 @@ class ProductsResponse(BaseModel):
     items: list[ProductOut]
 
 
+class PlacedPart(BaseModel):
+    '''
+        Where part of a receipt line went, in the line's presentation.
+    '''
+    code: str
+    label_id: str
+    quantity: float
+
+
+class InboundLineView(InboundLineStatus):
+    '''
+        One line of a receipt as the warehouse sees it: the product and
+        where each part of it was placed. VENDER never reads this.
+    '''
+    line_number: int
+    description: str
+    placements: list[PlacedPart]
+
+
 class InboundSummary(BaseModel):
     '''
         A receipt as the warehouse lists it, to place it.
@@ -179,7 +198,7 @@ class InboundSummary(BaseModel):
     supplier_name: str | None
     status: InboundStatus
     received_at: datetime
-    lines: list[InboundLineStatus]
+    lines: list[InboundLineView]
 
 
 class InboundListResponse(BaseModel):

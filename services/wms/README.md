@@ -49,7 +49,7 @@ All of them require `Authorization: Bearer <jwt>` unless stated otherwise.
 | `GET` | `/v1/wms/warehouses/{warehouse_id}/layout-versions` | The saved versions of the inside, latest first |
 | `POST` | `/v1/wms/inbound` | VENDER sends a receipt (initial load or goods that arrive) by city; header `Idempotency-Key`; answers 202 |
 | `GET` | `/v1/wms/inbound/{request_id}` | Where a receipt stands, per line how much was placed; never where |
-| `GET` | `/v1/wms/inbound?city=` | The receipts to place, of a city, latest first |
+| `GET` | `/v1/wms/inbound?city=` | The receipts to place, of a city, latest first, each line with its product and where each part of it went |
 | `GET` | `/v1/wms/products` | The client's products with their presentations and measures |
 | `GET` | `/v1/wms/inbound/{request_id}/lines/{line_number}/proposal?label_id=` | How much of a line fits where it was dropped and where the rest would go, nearest first (the same rack, then its warehouse by distance); without a location, the locations already holding the product first. The pivot area is never proposed |
 | `POST` | `/v1/wms/inbound/{request_id}/placements` | Place part or all of a line where the warehouse decided; refused beyond what is pending or what fits; the receipt completes when every line is placed |
@@ -57,6 +57,9 @@ All of them require `Authorization: Bearer <jwt>` unless stated otherwise.
 | `GET` | `/v1/wms/outbound/{order_id}` | Where an order stands for VENDER: per line done and short; `reason: INVENTORY_BREAK` when it fell short |
 | `GET` | `/v1/wms/outbound?city=` | The orders to pick, each line with the locations set aside (code, lot, expiry, quantity) |
 | `POST` | `/v1/wms/outbound/{order_id}/picks` | A product of the order taken out, like a shopping list (all set aside, or less); the order ends COMPLETED or SHORT |
+| `POST` | `/v1/wms/movements` | Move part of what a location holds to another one, within what fits there; what is set aside for an order does not move |
+| `POST` | `/v1/wms/movements/swap` | Two locations exchange what they hold through the pivot area, in three recorded steps; if one does not fit, nothing moves |
+| `GET` | `/v1/wms/warehouses/{warehouse_id}/movements` | The kárdex of a warehouse: every placement, move and pick, the latest first |
 | `GET` | `/v1/wms/warehouses/{warehouse_id}/stock` | The locations that hold something: products, lots, quantities, how full by volume |
 
 How much of a presentation fits in a location is the smallest of: how many its level's floor (turned either way) and height take when empty, how many its free volume takes, and how many its free weight takes when the level has a limit. Stock is never stored: it is what the movements brought into a location minus what they took out.

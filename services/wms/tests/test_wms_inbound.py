@@ -13,7 +13,7 @@ import pytest
 
 from core.exceptions import InvalidInputError, RegisterAlreadyExistsError, RegisterNotFoundError
 from schemas.wms_inbound import InboundError, InboundIn, InboundKind, InboundStatus
-from services import wms, wms_inbound
+from services import wms, wms_inbound, wms_inbound_records
 from tests.layout_fixtures import (  # pylint: disable=unused-import
     CLIENT,
     MANAGER,
@@ -56,7 +56,7 @@ def test_a_receipt_waits_in_its_city_with_its_product(db):
     accepted = wms_inbound.receive_inbound(db, CLIENT, receipt(), 'NI-000123', VENDER)
 
     assert (accepted.status, accepted.lines_received) == (InboundStatus.RECEIVED, 1)
-    listed = wms_inbound.list_inbound(db, CLIENT, 'Cochabamba').items
+    listed = wms_inbound_records.list_inbound(db, CLIENT, 'Cochabamba').items
     assert [(one.reference, one.supplier_name) for one in listed] == [
         ('NI-000123', 'Molinos del Valle')]
     product = wms_inbound.list_products(db, CLIENT).items[0]
@@ -75,7 +75,7 @@ def test_a_resend_records_nothing_and_another_message_is_refused(db):
     first = wms_inbound.receive_inbound(db, CLIENT, receipt(), 'NI-000123', VENDER)
     again = wms_inbound.receive_inbound(db, CLIENT, receipt(), 'NI-000123', VENDER)
     assert again.request_id == first.request_id
-    assert len(wms_inbound.list_inbound(db, CLIENT, None).items) == 1
+    assert len(wms_inbound_records.list_inbound(db, CLIENT, None).items) == 1
     with pytest.raises(RegisterAlreadyExistsError) as other:
         wms_inbound.receive_inbound(db, CLIENT, receipt(quantity = 10), 'NI-000123', VENDER)
     assert other.value.detail == InboundError.DUPLICATE_REQUEST.value
@@ -104,7 +104,7 @@ def test_a_receipt_that_cannot_be_placed_is_refused(db):
     with pytest.raises(InvalidInputError) as unknown:
         wms_inbound.receive_inbound(db, CLIENT, receipt(unit = 'CAJA'), 'K-2', VENDER)
     assert unknown.value.detail == InboundError.UNKNOWN_UNIT.value
-    assert not wms_inbound.list_inbound(db, CLIENT, None).items
+    assert not wms_inbound_records.list_inbound(db, CLIENT, None).items
 
 
 def test_real_inventory_is_accepted_without_what_it_lacks(db):

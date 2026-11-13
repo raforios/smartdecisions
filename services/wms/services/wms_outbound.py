@@ -83,7 +83,7 @@ def line_figures(line: OutboundLine) -> tuple[float, float, float]:
             round(max(0.0, float(line.quantity) - reserved), 3))
 
 
-def _open_reservations(
+def open_reservations(
     db: Session,
     level_ids: list[int]
 ) -> dict[tuple, float]:
@@ -121,7 +121,7 @@ def _candidates(
     '''
     by_level = {spot.level.id: spot for spot in spots}
     held = holdings(db, list(by_level))
-    taken = _open_reservations(db, list(by_level))
+    taken = open_reservations(db, list(by_level))
     lots = {lot.id: lot for lot in db.scalars(select(Lot).where(Lot.product_id == line.product_id))}
     wanted = next((lot.id for lot in lots.values() if lot.lot_code == line.lot_code), None)
     free = []

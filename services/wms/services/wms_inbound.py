@@ -24,9 +24,7 @@ from schemas.wms_inbound import (
     InboundIn,
     InboundLineIn,
     InboundLineStatus,
-    InboundListResponse,
     InboundStatusOut,
-    InboundSummary,
     PresentationOut,
     ProductIn,
     ProductOut,
@@ -289,33 +287,6 @@ def inbound_status(
     return InboundStatusOut(request_id = str(request.id), reference = request.reference,
                             status = request.status, completed_at = request.completed_at,
                             lines = [_line_status(line) for line in request.lines])
-
-
-def list_inbound(
-    db: Session,
-    client: str,
-    city: str | None
-) -> InboundListResponse:
-    '''
-        The client's receipts, of a city when given, the latest first.
-
-        Args:
-            db (Session): The database session.
-            client (str): The company the token names.
-            city (str | None): Only this city's.
-
-        Returns:
-            InboundListResponse: Each with its lines.
-    '''
-    query = select(InboundRequest).where(InboundRequest.client == client)
-    if city:
-        query = query.where(same_city(InboundRequest.city, city))
-    rows = db.scalars(query.order_by(InboundRequest.id.desc())).all()
-    return InboundListResponse(items = [InboundSummary(
-        request_id = str(row.id), kind = row.kind, city = row.city, reference = row.reference,
-        document_date = row.document_date, supplier_name = row.supplier_name, status = row.status,
-        received_at = row.received_at, lines = [_line_status(line) for line in row.lines]
-    ) for row in rows])
 
 
 def list_products(

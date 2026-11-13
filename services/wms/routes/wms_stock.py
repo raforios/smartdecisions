@@ -11,13 +11,23 @@ from core.db_connection import GET_DB_TRANSACTION
 from core.logger_config import custom_logger as logger
 from core.security import get_current_owner, get_current_user
 from controllers.wms_stock import (
+    list_movements_controller,
+    move_controller,
     place_controller,
     propose_placement_controller,
+    swap_controller,
     warehouse_stock_controller
 )
 from routes.wms import WAREHOUSE_ID
 from schemas.wms_inbound import InboundStatusOut
-from schemas.wms_stock import PlacementIn, PlacementProposal, WarehouseStockOut
+from schemas.wms_stock import (
+    MoveIn,
+    MovementsResponse,
+    PlacementIn,
+    PlacementProposal,
+    SwapIn,
+    WarehouseStockOut
+)
 
 router = APIRouter(prefix = '/v1/wms', tags = ['WMS — Stock'])
 
@@ -92,6 +102,53 @@ async def warehouse_stock_endpoint(
 ) -> WarehouseStockOut:
     ''' Endpoint for what each location of a warehouse holds. '''
     return await warehouse_stock_controller(
+        db = db, owner = owner, warehouse_id = warehouse_id,
+        request = request, current_user = current_user
+    )
+
+
+@router.post('/movements', response_model = MovementsResponse)
+async def move_endpoint(
+    request: Request,
+    moved: MoveIn,
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(get_current_owner),
+    current_user: str = Depends(get_current_user)
+) -> MovementsResponse:
+    ''' Endpoint to move part of what a location holds to another one. '''
+    message = f'{current_user} moves {moved.quantity} of {moved.sku} for {owner}.'
+    logger.info(message)
+    return await move_controller(
+        db = db, owner = owner, moved = moved, request = request, current_user = current_user
+    )
+
+
+@router.post('/movements/swap', response_model = MovementsResponse)
+async def swap_endpoint(
+    request: Request,
+    swapped: SwapIn,
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(get_current_owner),
+    current_user: str = Depends(get_current_user)
+) -> MovementsResponse:
+    ''' Endpoint to exchange what two locations hold through the pivot area. '''
+    message = f'{current_user} swaps two locations for {owner}.'
+    logger.info(message)
+    return await swap_controller(
+        db = db, owner = owner, swapped = swapped, request = request, current_user = current_user
+    )
+
+
+@router.get('/warehouses/{warehouse_id}/movements', response_model = MovementsResponse)
+async def list_movements_endpoint(
+    request: Request,
+    warehouse_id: int = WAREHOUSE_ID,
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(get_current_owner),
+    current_user: str = Depends(get_current_user)
+) -> MovementsResponse:
+    ''' Endpoint for the kárdex of a warehouse. '''
+    return await list_movements_controller(
         db = db, owner = owner, warehouse_id = warehouse_id,
         request = request, current_user = current_user
     )
