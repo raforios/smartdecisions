@@ -7,7 +7,7 @@ The **warehouse management** service of BearSoft. It knows where each product ph
 ## 🎯 Main Purpose
 
   * **Layout:** a client has facilities, each outlined on the map by its vertices; inside, its warehouses, also outlined; inside each warehouse, aisles, racks, shelves, pallets and floor areas with their levels and capacity.
-  * **Locations:** every place that holds products has a readable code (`A1P3R5N2`) and a fixed label id for its QR and barcode.
+  * **Locations:** every place that holds products has a readable code (`A1P3R5N2`, built with the client's coding) and a fixed label id for its QR and barcode.
   * **VENDER:** receipts (initial load and incoming goods) and dispatch orders arrive by API, identified only by client and city; the warehouse places and picks them on the plan and VENDER is told when each one was processed.
 
 -----
@@ -41,11 +41,14 @@ All of them require `Authorization: Bearer <jwt>` unless stated otherwise.
 | `GET` | `/v1/wms/facilities/{facility_id}/warehouses` | Its active warehouses, with code, walls and measures |
 | `POST` | `/v1/wms/facilities/{facility_id}/warehouses` | Add a warehouse inside the ground, sharing no floor (ADMIN, MANAGER) |
 | `PUT` | `/v1/wms/warehouses/{warehouse_id}` | Rename, change the height of or reshape a warehouse (ADMIN, MANAGER) |
-| `DELETE` | `/v1/wms/warehouses/{warehouse_id}` | Delete a warehouse being built with everything inside, test stock included; its number is never reused; refused in use (ADMIN, MANAGER) |
-| `PUT` | `/v1/wms/warehouses/{warehouse_id}/status` | Put a warehouse in use (`IN_USE`); it does not go back (ADMIN, MANAGER) |
+| `DELETE` | `/v1/wms/warehouses/{warehouse_id}` | Delete a warehouse being built with everything inside, test stock included; its code is free again; refused in use (ADMIN, MANAGER) |
+| `PUT` | `/v1/wms/warehouses/{warehouse_id}/status` | Put a warehouse in use (`IN_USE`), its layout as it stands the first version of its history; back to being built (`BUILDING`) only empty, its movements archived (ADMIN, MANAGER) |
 | `GET` | `/v1/wms/facilities/{facility_id}/layout-versions` | The saved versions of the plan, latest first |
 | `GET` | `/v1/wms/element-types` | The client's kinds of element; the common ones (rack, shelf, pallet, floor, pivot area) the first time |
 | `POST` | `/v1/wms/element-types` | Add a kind of element of the client's own (ADMIN, MANAGER) |
+| `PUT` | `/v1/wms/element-types/{element_type_id}` | Rename a kind, change its colour or, while no warehouse is in use, its letter (ADMIN, MANAGER) |
+| `GET` | `/v1/wms/coding` | The client's coding: prefix of aisles and levels, separator, and whether it is locked |
+| `PUT` | `/v1/wms/coding` | Write the client's coding, while no warehouse is in use (ADMIN, MANAGER) |
 | `GET` | `/v1/wms/warehouses/{warehouse_id}/layout` | The inside of a warehouse: its plan in metres, aisles, elements and their locations |
 | `PUT` | `/v1/wms/warehouses/{warehouse_id}/layout` | Save the whole inside at once (ADMIN, MANAGER) |
 | `GET` | `/v1/wms/warehouses/{warehouse_id}/layout-versions` | The saved versions of the inside, latest first |
@@ -68,7 +71,7 @@ How much of a presentation fits in a location is the smallest of: how many its l
 
 Outlines are vertices in order (`lat`, `lng`), at least three, closed implicitly. Surface, perimeter, sides and the box that holds an outline are computed on every answer, never stored (`services/wms_geometry.py`, the same rules as `portal/wms/js/geo.js`). A warehouse may lean on the ground's border or share a wall with another warehouse, never floor.
 
-Inside a warehouse everything is in metres on the warehouse's own plan: x along its longest wall, y across it, from the corner of the box that holds its walls. The plan is fixed the first time the layout is read (`wms_warehouse_plans`), so reshaping the walls never moves what stands inside; a reshape that would leave an aisle or element outside is refused, and a warehouse with a layout cannot be removed. Elements share no floor with each other nor with an aisle; aisles may cross. Aisles and elements turn to any angle around their own centre (`rotation_deg`, clockwise on the plan), to follow walls that are not at right angles; the walls and overlap checks use the turned rectangle. An aisle's module length is entered by the user: one side may be full and the other have gaps. Each level of an element is a location: its code (`A1P3R5N2`, or `A1X1` for an element without levels) is computed from where the element stands, its `label_id` never changes while the element exists.
+Inside a warehouse everything is in metres on the warehouse's own plan: x along its longest wall, y across it, from the corner of the box that holds its walls. The plan is fixed the first time the layout is read (`wms_warehouse_plans`), so reshaping the walls never moves what stands inside; a reshape that would leave an aisle or element outside is refused. Elements share no floor with each other nor with an aisle; aisles may cross. Aisles and elements turn to any angle around their own centre (`rotation_deg`, clockwise on the plan), to follow walls that are not at right angles; the walls and overlap checks use the turned rectangle. An aisle's module length is entered by the user: one side may be full and the other have gaps. Each level of an element is a location: its code is computed from where the element stands and the client's coding (`wms_codings`): the warehouse code the client writes, the aisle prefix and number, the kind's letter and the element number, the level prefix and number, joined by the client's separator (`A1P3R5N2`, `GAL-C1-RK5-NV2`; `A1X1` for an element without levels). A location's `label_id` never changes while its element exists. The numbers are sequential; the coding and the letters are locked once a warehouse of the client is in use. A warehouse and its facility keep history only while in use.
 
 -----
 
@@ -79,7 +82,9 @@ Inside a warehouse everything is in metres on the warehouse's own plan: x along 
 | `wms_parameters` | The service's business values (`docs/parametros.md`) |
 | `wms_facilities` | A client's site: data, coordinates, city (VENDER routes by city) |
 | `wms_facility_vertices` | The vertices of its ground, in order |
-| `wms_warehouses` | A warehouse of a facility: number (code `A<n>`), name, height; inactive when removed |
+| `wms_warehouses` | A warehouse of a facility: the client's code (unique among the standing ones), name, height, status; inactive when removed |
+| `wms_codings` | How a client codes its locations: aisle prefix, level prefix, separator |
+| `wms_archived_movements` | The movements of a warehouse that went back to being built, with the codes of their locations |
 | `wms_warehouse_vertices` | The vertices of its walls, in order |
 | `wms_layout_versions` | One save of a facility's plan: number, note, who, when |
 | `wms_layout_changes` | Each change of a version: entity, action, code before and after |
