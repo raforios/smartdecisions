@@ -8,7 +8,6 @@
     and how many the free weight takes when the level has a limit.
 '''
 import math
-import re
 from collections import defaultdict
 from dataclasses import dataclass
 
@@ -20,21 +19,12 @@ from models.wms_inbound import Lot, Product, ProductUnit
 from models.wms_layout import Element, ElementLevel
 from models.wms_stock import Movement
 from schemas.wms_stock import LocationStock, StockItem, WarehouseStockOut
-from services.wms import find_warehouse
+from services.wms import code_order, find_warehouse
 from services.wms_inbound import same_city
-from services.wms_layout_records import client_types, codes_of, location_code
+from services.wms_coding import coding_of
+from services.wms_layout_records import client_types, codes_of
 
 CM_PER_M = 100
-
-
-def code_order(code: str) -> list:
-    '''
-        A location code in the order people read it: A1P1R2 before A1P1R10.
-
-        Args:
-            code (str): The code.
-    '''
-    return [int(part) if part.isdigit() else part for part in re.split(r'(\d+)', code)]
 
 
 @dataclass(frozen = True)
@@ -75,14 +65,16 @@ def spots_of(
             list[Spot]: One per level of each element.
     '''
     types = client_types(db, client)
+    coding = coding_of(db, client)
     spots = []
     for warehouse in warehouses:
         codes = codes_of(warehouse, types)
         elements = db.scalars(select(Element).where(Element.warehouse_id == warehouse.id)).all()
         for element in elements:
             kind = types[element.element_type_id]
+            code = codes[element.id]
             spots.extend(Spot(level = level, element = element, is_pivot = kind.is_pivot,
-                              code = location_code(codes[element.id], kind.has_levels, level.level))
+                              code = coding.location(code, kind.has_levels, level.level))
                          for level in element.levels)
     return spots
 
@@ -101,11 +93,12 @@ def city_warehouses(
             city (str): The city.
 
         Returns:
-            list[Warehouse]: By facility and number.
+            list[Warehouse]: By facility and code, A2 before A10.
     '''
-    return list(db.scalars(select(Warehouse).join(Facility).where(
+    rows = db.scalars(select(Warehouse).join(Facility).where(
         Facility.client == client, same_city(Facility.city, city), Warehouse.is_active.is_(True)
-    ).order_by(Facility.id, Warehouse.number)).all())
+    )).all()
+    return sorted(rows, key = lambda row: (row.facility_id, code_order(row.code)))
 
 
 def holdings(

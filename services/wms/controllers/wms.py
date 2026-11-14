@@ -20,7 +20,7 @@ from schemas.wms import (
     WarehousesResponse,
     WarehouseStatusIn
 )
-from services import wms, wms_history, wms_warehouses
+from services import wms, wms_history, wms_status, wms_warehouses
 
 SERVICE = 'WMS'
 
@@ -183,7 +183,7 @@ async def set_warehouse_status_controller(
     current_user: str
 ) -> WarehouseOut:
     '''
-        Puts a warehouse in use.
+        Puts a warehouse in use, or back to being built when it is empty.
     '''
     warehouse_id, status = target
-    return wms_warehouses.set_status(db, owner, warehouse_id, status, current_user)
+    return wms_status.set_status(db, owner, warehouse_id, status, current_user)

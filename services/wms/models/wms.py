@@ -10,10 +10,12 @@ from sqlalchemy import (
     CheckConstraint,
     Column,
     DateTime,
+    Index,
     Integer,
     String,
     Text,
-    UniqueConstraint
+    UniqueConstraint,
+    text
 )
 from sqlalchemy.orm import relationship
 
@@ -85,18 +87,21 @@ class FacilityVertex(Base):  # pylint: disable=too-few-public-methods
 class Warehouse(Base):  # pylint: disable=too-few-public-methods
     '''
         A warehouse inside its facility's ground, outlined by its walls. Its
-        code is `A` and its number, which never repeats within the facility:
-        a removed warehouse keeps its row (inactive) so the history and old
-        labels still name it. While it is being built it can be deleted with
-        everything inside; once in use, it cannot (Rafael, 14-nov-2026).
+        code is the client's own (Rafael, 14-nov-2026), unique among the
+        warehouses that stand: a deleted one keeps its row (inactive) for the
+        plan's history, which holds its own copy of the code, and its code is
+        free again. While it is being built it can be deleted with everything
+        inside; once in use, it cannot.
     '''
     __tablename__ = 'wms_warehouses'
-    __table_args__ = (UniqueConstraint('facility_id', 'number'),
+    __table_args__ = (Index('uq_wms_warehouses_active_code', 'facility_id', 'code',
+                            unique = True, postgresql_where = text('is_active'),
+                            sqlite_where = text('is_active')),
                       CheckConstraint('height_m > 0', name = 'ck_wms_warehouse_height'))
 
     id = Column(Integer, primary_key = True, index = True)
     facility_id = parent('wms_facilities')
-    number = Column(Integer, nullable = False)
+    code = Column(String(10), nullable = False)
     name = Column(String(120), nullable = False)
     height_m = metres()
     is_active = Column(Boolean, nullable = False, default = True)

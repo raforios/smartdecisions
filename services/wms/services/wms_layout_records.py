@@ -8,15 +8,17 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.exceptions import RegisterAlreadyExistsError, RegisterNotFoundError
+from core.exceptions import InvalidInputError, RegisterAlreadyExistsError, RegisterNotFoundError
 from core.logger_config import custom_logger as logger
 from models.wms import Warehouse
 from models.wms_layout import Aisle, Element, ElementLevel, ElementType, WarehousePlan
+from schemas.wms import WmsError
 from schemas.wms_layout import (
     AisleIn,
     AisleOut,
     ElementIn,
     ElementOut,
+    ElementTypeChangeIn,
     ElementTypeIn,
     ElementTypeOut,
     ElementTypesResponse,
@@ -26,7 +28,8 @@ from schemas.wms_layout import (
 )
 from schemas.wms_layout import WarehousePlan as WarehousePlanOut
 from services import wms_geometry
-from services.wms import vertices_of, warehouse_code
+from services.wms import vertices_of
+from services.wms_coding import Codes, client_in_use, coding_of
 
 # The kinds of element every client starts with; each client adds its own.
 STARTER_TYPES = (
@@ -127,6 +130,47 @@ def create_element_type(
     return _type_out(row)
 
 
+def change_element_type(
+    db: Session,
+    client: str,
+    element_type_id: int,
+    data: ElementTypeChangeIn
+) -> ElementTypeOut:
+    '''
+        Renames a kind of element, changes its colour or, while none of the
+        client's warehouses is in use, its letter (Rafael, 14-nov-2026: each
+        client codes its own elements, the starter ones included).
+
+        Args:
+            db (Session): The database session.
+            client (str): The company the token names.
+            element_type_id (int): The kind.
+            data (ElementTypeChangeIn): Its name, letter and colour.
+
+        Returns:
+            ElementTypeOut: The kind as stored.
+
+        Raises:
+            InvalidInputError: CODE_LOCKED for a new letter once a warehouse is in use.
+            RegisterAlreadyExistsError: ELEMENT_TYPE_EXISTS when the letter is taken.
+            RegisterNotFoundError: ELEMENT_TYPE_NOT_FOUND.
+    '''
+    types = client_types(db, client)
+    row = find_type(types, element_type_id)
+    if data.code_letter != row.code_letter:
+        if client_in_use(db, client):
+            raise InvalidInputError(detail = WmsError.CODE_LOCKED.value)
+        if any(one.code_letter == data.code_letter for one in types.values()):
+            raise RegisterAlreadyExistsError(detail = LayoutError.ELEMENT_TYPE_EXISTS.value)
+    row.name = data.name
+    row.code_letter = data.code_letter
+    row.color = data.color
+    db.flush()
+    message = f'{client} changed element type {row.code}: letter {row.code_letter}.'
+    logger.info(message)
+    return _type_out(row)
+
+
 def plan_of(
     db: Session,
     warehouse: Warehouse
@@ -182,42 +226,6 @@ def plan_out(walls: list[wms_geometry.Point]) -> WarehousePlanOut:
         outline = [PlanPoint(x = round(x, 2), y = round(y, 2)) for x, y in walls])
 
 
-def element_code(
-    warehouse_number: int,
-    letter: str,
-    number: int,
-    aisle_number: int | None
-) -> str:
-    '''
-        An element's own code: `A1P3R5`, or `A1R5` away from any aisle.
-
-        Args:
-            warehouse_number (int): Its warehouse's number.
-            letter (str): Its kind's letter.
-            number (int): Its number.
-            aisle_number (int | None): Its aisle's number, if any.
-    '''
-    aisle = f'P{aisle_number}' if aisle_number else ''
-    return f'{warehouse_code(warehouse_number)}{aisle}{letter}{number}'
-
-
-def location_code(
-    code: str,
-    has_levels: bool,
-    level: int
-) -> str:
-    '''
-        A location's code: the element's and its level (`A1P3R5N2`), or the
-        element's alone when it has no levels.
-
-        Args:
-            code (str): The element's code.
-            has_levels (bool): Whether its kind has levels.
-            level (int): The level.
-    '''
-    return f'{code}N{level}' if has_levels else code
-
-
 def aisle_out(row: Aisle) -> AisleOut:
     '''
         An aisle as the API answers it.
@@ -234,7 +242,8 @@ def aisle_out(row: Aisle) -> AisleOut:
 def element_out(
     row: Element,
     code: str,
-    has_levels: bool
+    has_levels: bool,
+    codes: Codes
 ) -> ElementOut:
     '''
         An element as the API answers it, with its locations.
@@ -243,6 +252,7 @@ def element_out(
             row (Element): The row (or its copy in a version).
             code (str): Its code.
             has_levels (bool): Whether its kind has levels.
+            codes (Codes): The client's coding.
     '''
     levels: list[ElementLevel] = list(row.levels)
     return ElementOut(
@@ -253,7 +263,7 @@ def element_out(
         rotation_deg = float(row.rotation_deg or 0),
         height_m = round(sum(float(level.height_m) for level in levels), 2),
         locations = [LocationOut(
-            level = level.level, code = location_code(code, has_levels, level.level),
+            level = level.level, code = codes.location(code, has_levels, level.level),
             label_id = level.label_id, height_m = float(level.height_m),
             capacity_pallets = (None if level.capacity_pallets is None
                                 else float(level.capacity_pallets)),
@@ -316,8 +326,9 @@ def codes_of(
             warehouse (Warehouse): The warehouse.
             types (dict[int, ElementType]): The client's kinds by id.
     '''
-    return {row.id: element_code(warehouse.number, types[row.element_type_id].code_letter,
-                                 row.number, row.aisle.number if row.aisle else None)
+    codes = coding_of(Session.object_session(warehouse), warehouse.facility.client)
+    return {row.id: codes.element(warehouse.code, types[row.element_type_id].code_letter,
+                                  row.number, row.aisle.number if row.aisle else None)
             for row in warehouse_rows(warehouse, Element)}
 
 
@@ -354,13 +365,3 @@ def footprint(item: Aisle | Element | AisleIn | ElementIn) -> list[wms_geometry.
     return wms_geometry.rectangle((float(item.pos_x_m), float(item.pos_y_m)),
                                   (float(item.width_m), float(item.length_m)),
                                   float(item.rotation_deg or 0))
-
-
-def has_layout(warehouse: Warehouse) -> bool:
-    '''
-        Whether the warehouse has aisles or elements inside.
-
-        Args:
-            warehouse (Warehouse): The warehouse.
-    '''
-    return bool(warehouse_rows(warehouse, Aisle) or warehouse_rows(warehouse, Element))

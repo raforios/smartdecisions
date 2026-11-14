@@ -6,20 +6,26 @@
     names, never a parameter.
 '''
 from sqlalchemy.orm import Session
-from fastapi import APIRouter, Body, Depends, Request, status
+from fastapi import APIRouter, Body, Depends, Path, Request, status
 
 from core.db_connection import GET_DB_TRANSACTION
 from core.logger_config import custom_logger as logger
 from core.security import get_current_owner, get_current_user, require_roles
 from controllers.wms_layout import (
+    change_element_type_controller,
     create_element_type_controller,
+    get_coding_controller,
     get_layout_controller,
     list_element_types_controller,
     list_warehouse_layout_versions_controller,
-    save_layout_controller
+    save_layout_controller,
+    set_coding_controller
 )
 from routes.wms import MANAGERS, WAREHOUSE_ID
 from schemas.wms_layout import (
+    CodingIn,
+    CodingOut,
+    ElementTypeChangeIn,
     ElementTypeIn,
     ElementTypeOut,
     ElementTypesResponse,
@@ -72,6 +78,64 @@ async def create_element_type_endpoint(
     return await create_element_type_controller(
         db = db, owner = owner, element_type = element_type,
         request = request, current_user = current_user
+    )
+
+
+def element_type_target(
+    element_type_id: int = Path(..., ge = 1, description = 'The kind of element.'),
+    element_type: ElementTypeChangeIn = Body(...)
+) -> tuple[int, ElementTypeChangeIn]:
+    '''
+        Which kind of element changes and how.
+
+        Returns:
+            tuple[int, ElementTypeChangeIn]: What the controller receives.
+    '''
+    return element_type_id, element_type
+
+
+@router.put('/element-types/{element_type_id}', response_model = ElementTypeOut)
+async def change_element_type_endpoint(
+    request: Request,
+    target: tuple[int, ElementTypeChangeIn] = Depends(element_type_target),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(require_roles(*MANAGERS)),
+    current_user: str = Depends(get_current_user)
+) -> ElementTypeOut:
+    ''' Endpoint to rename a kind of element or change its letter or colour. '''
+    message = f'{current_user} changes element type {target[0]} of {owner}.'
+    logger.info(message)
+    return await change_element_type_controller(
+        db = db, owner = owner, target = target, request = request, current_user = current_user
+    )
+
+
+@router.get('/coding', response_model = CodingOut)
+async def get_coding_endpoint(
+    request: Request,
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(get_current_owner),
+    current_user: str = Depends(get_current_user)
+) -> CodingOut:
+    ''' Endpoint for how the client codes its locations. '''
+    return await get_coding_controller(
+        db = db, owner = owner, request = request, current_user = current_user
+    )
+
+
+@router.put('/coding', response_model = CodingOut)
+async def set_coding_endpoint(
+    request: Request,
+    coding: CodingIn,
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(require_roles(*MANAGERS)),
+    current_user: str = Depends(get_current_user)
+) -> CodingOut:
+    ''' Endpoint to write how the client codes its locations. '''
+    message = f'{current_user} writes the coding of {owner}.'
+    logger.info(message)
+    return await set_coding_controller(
+        db = db, owner = owner, coding = coding, request = request, current_user = current_user
     )
 
 

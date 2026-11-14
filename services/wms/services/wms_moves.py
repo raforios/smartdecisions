@@ -16,7 +16,7 @@ from core.logger_config import custom_logger as logger
 from models.wms import Facility, Warehouse
 from models.wms_inbound import Lot, Product
 from models.wms_layout import Element, ElementLevel
-from models.wms_stock import Movement
+from models.wms_stock import ArchivedMovement, Movement
 from schemas.wms_stock import (
     MoveError,
     MoveIn,
@@ -241,7 +241,8 @@ def list_movements(
 ) -> MovementsResponse:
     '''
         The kárdex of a warehouse: every movement into, out of or within it,
-        the latest first.
+        archived ones included (from before it last went back to being
+        built), the latest first.
 
         Args:
             db (Session): The database session.
@@ -257,4 +258,21 @@ def list_movements(
         Movement.client == client,
         or_(Movement.from_level_id.in_(codes), Movement.to_level_id.in_(codes))
     ).order_by(Movement.id.desc())).all()
-    return MovementsResponse(items = [movement_out(db, row, codes) for row in rows])
+    archived = db.scalars(select(ArchivedMovement).where(
+        ArchivedMovement.warehouse_id == warehouse.id).order_by(ArchivedMovement.id.desc())).all()
+    return MovementsResponse(items = [movement_out(db, row, codes) for row in rows]
+                             + [_archived_out(row) for row in archived])
+
+
+def _archived_out(row: ArchivedMovement) -> MovementOut:
+    '''
+        An archived movement as the API answers it, with the codes it kept.
+
+        Args:
+            row (ArchivedMovement): The archived movement.
+    '''
+    return MovementOut(
+        movement_id = row.id, kind = row.kind, sku = row.product.sku,
+        lot = row.lot.lot_code if row.lot else None, quantity = float(row.quantity),
+        base_unit = row.product.base_unit, from_code = row.from_code, to_code = row.to_code,
+        created_by = row.created_by or '', created_at = row.moved_at)

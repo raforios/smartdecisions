@@ -5,7 +5,7 @@
     moved into it minus what moved out. Every movement is immutable and says
     who did it and what it came from.
 '''
-from sqlalchemy import CheckConstraint, Column, Integer, Numeric, String
+from sqlalchemy import CheckConstraint, Column, DateTime, Integer, Numeric, String
 from sqlalchemy.orm import relationship
 
 from core.db_connection import Base
@@ -38,6 +38,32 @@ class Movement(Base):  # pylint: disable=too-few-public-methods
     reservation_id = parent('wms_outbound_reservations', nullable = True)
     created_by = user()
     created_at = created_stamp()
+
+    product = relationship('Product')
+    lot = relationship('Lot')
+
+
+class ArchivedMovement(Base):  # pylint: disable=too-few-public-methods
+    '''
+        A movement of a warehouse that went back to being built (Rafael,
+        14-nov-2026): its kárdex stays though its racks change or go. The
+        locations are copied as their codes, the only thing left of them;
+        the product and lot stay keys, they are never deleted.
+    '''
+    __tablename__ = 'wms_archived_movements'
+
+    id = Column(Integer, primary_key = True, index = True)
+    warehouse_id = parent('wms_warehouses', cascade = True)
+    kind = Column(enum_of(MovementKind), nullable = False)
+    product_id = parent('wms_products')
+    lot_id = parent('wms_lots', nullable = True)
+    from_code = Column(String(60), nullable = True)
+    to_code = Column(String(60), nullable = True)
+    quantity = Column(Numeric(14, 3), nullable = False)
+    created_by = user()
+    moved_at = Column(DateTime(timezone = True), nullable = False)
+    archived_by = user()
+    archived_at = created_stamp()
 
     product = relationship('Product')
     lot = relationship('Lot')

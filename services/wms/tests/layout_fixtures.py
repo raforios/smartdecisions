@@ -45,12 +45,13 @@ def facility_in(
 
 def warehouse_in(
     points: list[tuple[float, float]],
-    name: str = 'Producto terminado'
+    name: str = 'Producto terminado',
+    code: str = 'A1'
 ) -> WarehouseIn:
     '''
-        A warehouse of 9 m with the given walls.
+        A warehouse of 9 m with the given walls and code.
     '''
-    return WarehouseIn(name = name, height_m = 9, boundary = outline(points))
+    return WarehouseIn(code = code, name = name, height_m = 9, boundary = outline(points))
 
 
 @pytest.fixture(name = 'db')

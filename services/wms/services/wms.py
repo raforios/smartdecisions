@@ -7,6 +7,8 @@
     can only change while its warehouses still fit inside it. The answers
     carry the measures of the outline, computed every time and never stored.
 '''
+import re
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -20,6 +22,7 @@ from schemas.wms import (
     FacilityOut,
     OutlineMeasures,
     Vertex,
+    WarehouseStatus,
     WmsError
 )
 from services import wms_geometry, wms_purge
@@ -299,25 +302,36 @@ def update_facility(
     return facility_out(facility)
 
 
-def warehouse_code(number: int) -> str:
+def code_order(code: str) -> list:
     '''
-        The code of a warehouse in its facility: `A` and its number.
+        A code in the order people read it: A1P1R2 before A1P1R10.
 
         Args:
-            number (int): The warehouse number.
+            code (str): The code.
     '''
-    return f'A{number}'
+    return [int(part) if part.isdigit() else part for part in re.split(r'(\d+)', code)]
 
 
 def active_warehouses(facility: Facility) -> list[Warehouse]:
     '''
-        The facility's warehouses that stand, by number.
+        The facility's warehouses that stand, by code: A2 before A10.
 
         Args:
             facility (Facility): The facility.
     '''
     standing = [one for one in facility.warehouses if one.is_active]
-    return sorted(standing, key = lambda one: one.number)
+    return sorted(standing, key = lambda one: code_order(one.code))
+
+
+def facility_in_use(facility: Facility) -> bool:
+    '''
+        Whether the facility is in use: one of its warehouses is (Rafael,
+        14-nov-2026). It has no status of its own.
+
+        Args:
+            facility (Facility): The facility.
+    '''
+    return any(one.status is WarehouseStatus.IN_USE for one in active_warehouses(facility))
 
 
 def find_warehouse(

@@ -66,6 +66,23 @@ class ElementType(Base):  # pylint: disable=too-few-public-methods
     created_at = created_stamp()
 
 
+class Coding(Base):  # pylint: disable=too-few-public-methods
+    '''
+        How a client codes its locations (Rafael, 14-nov-2026): the prefix of
+        its aisles and of its levels and the separator between the parts. A
+        client without a row codes with the starter coding.
+    '''
+    __tablename__ = 'wms_codings'
+
+    id = Column(Integer, primary_key = True, index = True)
+    client = Column(String(120), nullable = False, unique = True)
+    aisle_prefix = Column(String(5), nullable = False)
+    level_prefix = Column(String(5), nullable = False)
+    separator = Column(String(1), nullable = False, default = '')
+    updated_by = user()
+    created_at = created_stamp()
+
+
 class PlacedColumns:  # pylint: disable=too-few-public-methods
     '''
         Where an aisle or element stands on the plan, live or as it was in a

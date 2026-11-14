@@ -1,6 +1,8 @@
 '''
     The history of a facility's plan: one version per save, with each change
-    and the warehouses as they were.
+    and the warehouses as they were. Only for a facility in use, one of its
+    warehouses in use (Rafael, 14-nov-2026): what is drawn while it is being
+    built is not history.
 '''
 from dataclasses import dataclass
 
@@ -22,8 +24,8 @@ from services.wms import (
     as_vertices,
     find_facility,
     measures_of,
-    vertices_of,
-    warehouse_code
+    facility_in_use,
+    vertices_of
 )
 
 
@@ -53,10 +55,10 @@ def record_version(
     facility: Facility,
     author: VersionNote,
     changes: list[Change]
-) -> LayoutVersion:
+) -> LayoutVersion | None:
     '''
-        Writes the next version of the facility's plan: its changes and a
-        copy of every warehouse that stands after them.
+        Writes the next version of the facility's plan, if it is in use: its
+        changes and a copy of every warehouse that stands after them.
 
         Args:
             db (Session): The database session.
@@ -65,8 +67,10 @@ def record_version(
             changes (list[Change]): What this save did.
 
         Returns:
-            LayoutVersion: The version written.
+            LayoutVersion | None: The version written, none while being built.
     '''
+    if not facility_in_use(facility):
+        return None
     last = db.scalar(select(func.max(LayoutVersion.number))
                      .where(LayoutVersion.facility_id == facility.id))
     version = LayoutVersion(
@@ -76,7 +80,7 @@ def record_version(
                                 action = change.action, old_code = change.old_code,
                                 new_code = change.new_code) for change in changes],
         warehouses = [VersionWarehouse(
-            warehouse_id = one.id, number = one.number, name = one.name, height_m = one.height_m,
+            warehouse_id = one.id, code = one.code, name = one.name, height_m = one.height_m,
             vertices = [VersionWarehouseVertex(position = vertex.position, lat = vertex.lat,
                                                lng = vertex.lng) for vertex in one.vertices]
         ) for one in active_warehouses(facility)]
@@ -104,8 +108,8 @@ def _version_out(
                                    action = change.action, old_code = change.old_code,
                                    new_code = change.new_code) for change in version.changes],
         warehouses = [WarehouseOut(
-            warehouse_id = one.warehouse_id, facility_id = facility_id, number = one.number,
-            code = warehouse_code(one.number), name = one.name, height_m = float(one.height_m),
+            warehouse_id = one.warehouse_id, facility_id = facility_id, code = one.code,
+            name = one.name, height_m = float(one.height_m),
             boundary = as_vertices(vertices_of(one.vertices)),
             measures = measures_of(vertices_of(one.vertices))
         ) for one in version.warehouses]

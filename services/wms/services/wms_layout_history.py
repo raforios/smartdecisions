@@ -24,6 +24,7 @@ from schemas.wms_layout import (
     WarehouseLayoutVersionsResponse
 )
 from services.wms import find_warehouse
+from services.wms_coding import coding_of
 from services.wms_layout_records import (
     LayoutState,
     aisle_out,
@@ -160,6 +161,7 @@ def list_layout_versions(
     '''
     warehouse = find_warehouse(db, client, warehouse_id)
     types = client_types(db, client)
+    coding = coding_of(db, client)
     rows = db.scalars(select(WarehouseLayoutVersion)
                       .where(WarehouseLayoutVersion.warehouse_id == warehouse.id)
                       .order_by(WarehouseLayoutVersion.number.desc())).all()
@@ -170,6 +172,6 @@ def list_layout_versions(
                                     action = change.action, old_code = change.old_code,
                                     new_code = change.new_code) for change in row.changes],
         aisles = [aisle_out(aisle) for aisle in row.aisles],
-        elements = [element_out(element, element.code, types[element.element_type_id].has_levels)
-                    for element in row.elements]
+        elements = [element_out(element, element.code, types[element.element_type_id].has_levels,
+                                coding) for element in row.elements]
     ) for row in rows])

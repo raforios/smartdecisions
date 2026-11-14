@@ -9,10 +9,14 @@
 from datetime import datetime
 from enum import Enum
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 # The portal asks for the number of vertices beforehand within these bounds.
 MAX_VERTICES = 50
+
+# A warehouse code the client writes (Rafael, 14-nov-2026): letters and digits,
+# no spaces, up to ten; it starts every location code of the warehouse.
+WAREHOUSE_CODE = r'^[A-Z0-9]{1,10}$'
 
 
 class ParameterType(str, Enum):
@@ -37,13 +41,17 @@ class WmsError(str, Enum):
     WAREHOUSES_OVERLAP = 'WAREHOUSES_OVERLAP'
     WAREHOUSE_IN_USE = 'WAREHOUSE_IN_USE'
     FACILITY_IN_USE = 'FACILITY_IN_USE'
-    STATUS_NOT_ALLOWED = 'STATUS_NOT_ALLOWED'
+    WAREHOUSE_CODE_EXISTS = 'WAREHOUSE_CODE_EXISTS'
+    CODE_LOCKED = 'CODE_LOCKED'
+    WAREHOUSE_NOT_EMPTY = 'WAREHOUSE_NOT_EMPTY'
 
 
 class WarehouseStatus(str, Enum):
     '''
         Whether a warehouse is still being drawn (it can be deleted at once,
-        with everything inside) or already in use (it cannot be deleted).
+        with everything inside, and keeps no history) or already in use (it
+        cannot be deleted, and every change is history). It goes back to
+        being built only empty (Rafael, 14-nov-2026).
     '''
     BUILDING = 'BUILDING'
     IN_USE = 'IN_USE'
@@ -129,20 +137,34 @@ class WarehouseIn(BaseModel):
     '''
         A warehouse inside its facility's ground, outlined by its walls.
     '''
+    code: str = Field(..., pattern = WAREHOUSE_CODE,
+                      description = 'Its code in the facility, written by the client.')
     name: str = Field(..., min_length = 1, max_length = 120)
     height_m: float = Field(..., gt = 0, le = 100)
     boundary: list[Vertex] = Field(..., min_length = 3, max_length = MAX_VERTICES)
     note: str | None = Field(None, max_length = 200, description = 'Why the plan changed.')
 
+    @field_validator('code', mode = 'before')
+    @classmethod
+    def _upper(
+        cls,
+        value: object
+    ) -> object:
+        '''
+            The code as it is printed: in capitals, without surrounding spaces.
+
+            Args:
+                value (object): The code received.
+        '''
+        return value.strip().upper() if isinstance(value, str) else value
+
 
 class WarehouseOut(BaseModel):
     '''
-        A warehouse as stored, with its code (`A` and its number) and its
-        measures.
+        A warehouse as stored, with its code and its measures.
     '''
     warehouse_id: int
     facility_id: int
-    number: int
     code: str
     name: str
     height_m: float

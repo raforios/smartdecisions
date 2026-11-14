@@ -33,6 +33,9 @@ from schemas.wms_inbound import (
 )
 from schemas.wms_layout import (
     AisleIn,
+    CodingIn,
+    CodingOut,
+    ElementTypeChangeIn,
     ElementTypeIn,
     ElementTypeOut,
     ElementTypesResponse,
@@ -104,7 +107,7 @@ def test_the_layout_endpoints_return_their_models(
     changed = asyncio.run(controllers.update_warehouse_controller(
         target = (first.warehouse_id, warehouse_in(A1, 'Saldos')), **common))
     asyncio.run(controllers.create_warehouse_controller(
-        target = (facility_id, warehouse_in(A2)), **common))
+        target = (facility_id, warehouse_in(A2, code = 'A2')), **common))
     removed = asyncio.run(controllers.remove_warehouse_controller(
         warehouse_id = first.warehouse_id, **common))
     warehouses = asyncio.run(controllers.list_warehouses_controller(
@@ -118,7 +121,8 @@ def test_the_layout_endpoints_return_their_models(
     assert isinstance(removed, WarehouseOut)
     assert isinstance(warehouses, WarehousesResponse)
     assert [item.code for item in warehouses.items] == ['A2']
-    assert isinstance(versions, LayoutVersionsResponse) and len(versions.items) == 4
+    # Nothing is in use: the plan has no history yet.
+    assert isinstance(versions, LayoutVersionsResponse) and not versions.items
     assert audited == [('Facility', 'CREATE'), ('Facility', 'UPDATE'), ('Warehouse', 'CREATE'),
                        ('Warehouse', 'UPDATE'), ('Warehouse', 'CREATE'), ('Warehouse', 'DELETE')]
 
@@ -141,16 +145,30 @@ def test_the_inside_endpoints_return_their_models(
         warehouse.warehouse_id, LayoutIn(aisles = [AisleIn(
             key = 'a', number = 1, pos_x_m = 2, pos_y_m = 10, width_m = 40, length_m = 3,
             bay_m = 6)])), **common))
+    coded = asyncio.run(layout_controllers.set_coding_controller(
+        coding = CodingIn(aisle_prefix = 'C', level_prefix = 'NV', separator = '-'), **common))
+    changed = asyncio.run(layout_controllers.change_element_type_controller(
+        target = (added.element_type_id, ElementTypeChangeIn(
+            name = 'Entrepiso', code_letter = 'Q', color = '#445566')), **common))
     read = asyncio.run(layout_controllers.get_layout_controller(
         warehouse_id = warehouse.warehouse_id, **common))
+    asyncio.run(controllers.set_warehouse_status_controller(
+        target = (warehouse.warehouse_id, WarehouseStatusIn(status = WarehouseStatus.IN_USE)),
+        **common))
+    coding = asyncio.run(layout_controllers.get_coding_controller(**common))
     versions = asyncio.run(layout_controllers.list_warehouse_layout_versions_controller(
         warehouse_id = warehouse.warehouse_id, **common))
 
     assert isinstance(types, ElementTypesResponse) and isinstance(added, ElementTypeOut)
+    assert isinstance(changed, ElementTypeOut) and changed.code_letter == 'Q'
+    assert isinstance(coded, CodingOut) and isinstance(coding, CodingOut) and coding.locked
     assert isinstance(saved, LayoutOut) and isinstance(read, LayoutOut)
     assert [aisle.number for aisle in read.aisles] == [1]
+    # Put in use: its layout as it stood is the first version.
     assert isinstance(versions, WarehouseLayoutVersionsResponse) and len(versions.items) == 1
-    assert audited[-2:] == [('ElementType', 'CREATE'), ('WarehouseLayout', 'UPDATE')]
+    assert audited[-5:] == [('ElementType', 'CREATE'), ('WarehouseLayout', 'UPDATE'),
+                            ('Coding', 'UPDATE'), ('ElementType', 'UPDATE'),
+                            ('Warehouse', 'STATUS')]
 
 
 def test_the_vender_endpoints_return_their_models(

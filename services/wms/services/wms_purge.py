@@ -1,9 +1,10 @@
 '''
     Deleting what is still being built (Rafael, 14-nov-2026): a warehouse
     being built goes at once with everything inside (aisles, elements, their
-    levels, the stock placed there in tests and its movements); a facility
-    goes with its warehouses when none of them is in use. A warehouse in use
-    is never deleted.
+    levels, the stock placed there in tests and its movements); its archived
+    kárdex, from when it was in use, stays with its row. A facility goes with
+    its warehouses, archive included, when none of them is in use. A
+    warehouse in use is never deleted.
 '''
 from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
@@ -15,7 +16,7 @@ from models.wms_history import LayoutVersion
 from models.wms_layout import Aisle, Element, ElementLevel, WarehousePlan
 from models.wms_layout_history import WarehouseLayoutVersion
 from models.wms_outbound import Reservation
-from models.wms_stock import Movement
+from models.wms_stock import ArchivedMovement, Movement
 from schemas.wms import WarehouseStatus, WmsError
 
 
@@ -90,6 +91,7 @@ def delete_facility(
     for warehouse in warehouses:
         warehouse.status = WarehouseStatus.BUILDING
         purge_inside(db, warehouse)
+        db.execute(delete(ArchivedMovement).where(ArchivedMovement.warehouse_id == warehouse.id))
     versions = db.scalars(select(LayoutVersion).where(LayoutVersion.facility_id == facility.id))
     for version in versions:
         db.delete(version)

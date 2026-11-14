@@ -10,6 +10,9 @@ from fastapi import Request
 
 from core.utils import audit_event, handle_service_errors
 from schemas.wms_layout import (
+    CodingIn,
+    CodingOut,
+    ElementTypeChangeIn,
     ElementTypeIn,
     ElementTypeOut,
     ElementTypesResponse,
@@ -17,7 +20,7 @@ from schemas.wms_layout import (
     LayoutOut,
     WarehouseLayoutVersionsResponse
 )
-from services import wms_layout, wms_layout_history, wms_layout_records
+from services import wms_coding, wms_layout, wms_layout_history, wms_layout_records
 
 SERVICE = 'WMS'
 
@@ -48,6 +51,50 @@ async def create_element_type_controller(
         Adds a kind of element of the client's own.
     '''
     return wms_layout_records.create_element_type(db, owner, element_type)
+
+
+@handle_service_errors(SERVICE)
+@audit_event(SERVICE, 'ElementType', 'UPDATE', id_field = 'element_type_id')
+async def change_element_type_controller(
+    db: Session,
+    owner: str,
+    target: tuple[int, ElementTypeChangeIn],
+    request: Request, # pylint: disable=unused-argument
+    current_user: str # pylint: disable=unused-argument
+) -> ElementTypeOut:
+    '''
+        Renames a kind of element or changes its letter or colour.
+    '''
+    element_type_id, change = target
+    return wms_layout_records.change_element_type(db, owner, element_type_id, change)
+
+
+@handle_service_errors(SERVICE)
+async def get_coding_controller(
+    db: Session,
+    owner: str,
+    request: Request, # pylint: disable=unused-argument
+    current_user: str # pylint: disable=unused-argument
+) -> CodingOut:
+    '''
+        How the client codes its locations.
+    '''
+    return wms_coding.get_coding(db, owner)
+
+
+@handle_service_errors(SERVICE)
+@audit_event(SERVICE, 'Coding', 'UPDATE')
+async def set_coding_controller(
+    db: Session,
+    owner: str,
+    coding: CodingIn,
+    request: Request, # pylint: disable=unused-argument
+    current_user: str
+) -> CodingOut:
+    '''
+        Writes how the client codes its locations.
+    '''
+    return wms_coding.set_coding(db, owner, coding, current_user)
 
 
 @handle_service_errors(SERVICE)

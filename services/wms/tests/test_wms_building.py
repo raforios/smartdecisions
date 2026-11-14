@@ -5,14 +5,18 @@
     that have history (the 500 of 14-nov); a warehouse or facility being
     built is deleted at once with everything inside, test stock included;
     once a warehouse is in use it is not deleted, nor are its locations that
-    hold stock or have history, and it does not go back to being built.
+    hold stock or have history; it goes back to being built only empty, its
+    movements archived and still in its kárdex.
 '''
 import pytest
+from sqlalchemy import select
 
 from core.exceptions import InvalidInputError, RegisterNotFoundError
+from models.wms_stock import Movement
 from schemas.wms import WarehouseStatus, WarehouseStatusIn, WmsError
 from schemas.wms_layout import LayoutError, LayoutIn, LevelIn
-from services import wms, wms_layout, wms_stock, wms_warehouses
+from schemas.wms_stock import MovementKind
+from services import wms, wms_layout, wms_moves, wms_status, wms_stock, wms_warehouses
 from tests.layout_fixtures import CLIENT, MANAGER, _database  # pylint: disable=unused-import
 from tests.test_wms_outbound import _stock
 
@@ -36,8 +40,8 @@ def _in_use(
     db,
     warehouse_id: int
 ) -> None:
-    wms_warehouses.set_status(db, CLIENT, warehouse_id,
-                              WarehouseStatusIn(status = WarehouseStatus.IN_USE), MANAGER)
+    wms_status.set_status(db, CLIENT, warehouse_id,
+                          WarehouseStatusIn(status = WarehouseStatus.IN_USE), MANAGER)
 
 
 def test_saving_again_keeps_the_locations_with_history(db):
@@ -74,18 +78,34 @@ def test_being_built_an_element_goes_with_its_test_stock(db):
     assert codes == ['A1P1R3N1']
 
 
-def test_a_warehouse_in_use_is_not_deleted_and_does_not_go_back(db):
-    '''In use: no deletion, no return to being built; being built: deleted with all inside.'''
+def test_a_warehouse_in_use_is_not_deleted_and_goes_back_only_empty(db):
+    '''In use: not deleted, not back holding stock; emptied, back with its kárdex archived.'''
     warehouse_id, _ = _stock(db)
     _in_use(db, warehouse_id)
+    building = WarehouseStatusIn(status = WarehouseStatus.BUILDING)
     for action, error in [
             (lambda: wms_warehouses.remove_warehouse(db, CLIENT, warehouse_id, MANAGER),
              WmsError.WAREHOUSE_IN_USE),
-            (lambda: wms_warehouses.set_status(db, CLIENT, warehouse_id, WarehouseStatusIn(
-                status = WarehouseStatus.BUILDING), MANAGER), WmsError.STATUS_NOT_ALLOWED)]:
+            (lambda: wms_status.set_status(db, CLIENT, warehouse_id, building, MANAGER),
+             WmsError.WAREHOUSE_NOT_EMPTY)]:
         with pytest.raises(InvalidInputError) as refused:
             action()
         assert refused.value.detail == error.value
+    level_ids = [spot.level.id for spot in wms_stock.spots_of(
+        db, CLIENT, [wms.find_warehouse(db, CLIENT, warehouse_id)])]
+    db.add_all([Movement(client = CLIENT, kind = MovementKind.PICK, product_id = held.product_id,
+                         lot_id = held.lot_id, from_level_id = level_id, quantity = held.quantity,
+                         created_by = MANAGER)
+                for level_id, items in wms_stock.holdings(db, level_ids).items() for held in items])
+    db.flush()
+    before = wms_moves.list_movements(db, CLIENT, warehouse_id).items
+    assert wms_status.set_status(db, CLIENT, warehouse_id, building, MANAGER).status is \
+        WarehouseStatus.BUILDING
+    after = wms_moves.list_movements(db, CLIENT, warehouse_id).items
+    assert sorted((one.kind, one.from_code, one.to_code, one.quantity) for one in after) == \
+        sorted((one.kind, one.from_code, one.to_code, one.quantity) for one in before)
+    assert not db.scalar(select(Movement.id).where(Movement.to_level_id.in_(level_ids)))
+    wms_warehouses.remove_warehouse(db, CLIENT, warehouse_id, MANAGER)
 
 
 def test_a_facility_being_built_is_deleted_at_once(db):

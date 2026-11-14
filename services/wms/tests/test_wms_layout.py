@@ -11,8 +11,10 @@ import pytest
 
 from core.exceptions import InvalidInputError, RegisterAlreadyExistsError
 from schemas.wms_layout import AisleIn, ElementIn, ElementTypeIn, ItemAction, LayoutError
+from schemas.wms import WarehouseStatus, WarehouseStatusIn
 from schemas.wms_layout import LayoutIn, LevelIn
-from services import wms, wms_layout, wms_layout_history, wms_layout_records, wms_warehouses
+from services import wms, wms_layout, wms_layout_history, wms_layout_records, wms_status
+from services import wms_warehouses
 from tests.layout_fixtures import (  # pylint: disable=unused-import
     A1,
     CLIENT,
@@ -31,6 +33,15 @@ def _warehouse(db) -> int:
     facility_id = wms.create_facility(db, CLIENT, facility_in(), MANAGER).facility_id
     return wms_warehouses.create_warehouse(db, CLIENT, facility_id, warehouse_in(A1),
                                            MANAGER).warehouse_id
+
+
+def _in_use(
+    db,
+    warehouse_id: int
+) -> None:
+    '''Puts the warehouse in use: from then on its layout has history.'''
+    wms_status.set_status(db, CLIENT, warehouse_id,
+                          WarehouseStatusIn(status = WarehouseStatus.IN_USE), MANAGER)
 
 
 def _types(db) -> dict[str, int]:
@@ -112,11 +123,13 @@ def test_a_layout_that_does_not_fit_is_refused(db):
 
 
 def test_a_moved_rack_keeps_its_labels_and_every_save_is_a_version(db):
-    '''R1 moves to bay 3: code A1P1R5, same labels; R2 removed; nothing changed, no version.'''
+    '''Built without history; in use, its start; R1 to bay 5 keeps its labels; R2 removed.'''
     warehouse_id = _warehouse(db)
     types = _types(db)
     first = wms_layout.save_layout(db, CLIENT, warehouse_id, _layout(
         _rack(types, 1, (2, 8.8)), _rack(types, 2, (2, 13.5))), MANAGER)
+    assert not wms_layout_history.list_layout_versions(db, CLIENT, warehouse_id).items
+    _in_use(db, warehouse_id)
     rack = first.elements[0]
     aisle_key = str(first.aisles[0].aisle_id)
     moved = _rack(types, 5, (14, 8.8), rack.element_id)
@@ -178,6 +191,7 @@ def test_elements_turn_to_any_angle_within_the_walls(db):
     element_id = saved.elements[0].element_id
     turned_again = turned(1, (20, 30), 60)
     turned_again.element_id = element_id
+    _in_use(db, warehouse_id)
     wms_layout.save_layout(db, CLIENT, warehouse_id, LayoutIn(elements = [turned_again]), MANAGER)
     latest = wms_layout_history.list_layout_versions(db, CLIENT, warehouse_id).items[0]
     assert [(one.action, one.new_code) for one in latest.changes] == [(ItemAction.MOVE, 'A1T1')]

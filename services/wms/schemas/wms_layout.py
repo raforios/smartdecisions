@@ -30,7 +30,6 @@ class LayoutError(str, Enum):
     LAYOUT_OUTSIDE_WAREHOUSE = 'LAYOUT_OUTSIDE_WAREHOUSE'
     ELEMENTS_OVERLAP = 'ELEMENTS_OVERLAP'
     LEVELS_WITHOUT_TYPE_LEVELS = 'LEVELS_WITHOUT_TYPE_LEVELS'
-    WAREHOUSE_HAS_LAYOUT = 'WAREHOUSE_HAS_LAYOUT'
     ELEMENT_HOLDS_STOCK = 'ELEMENT_HOLDS_STOCK'
     ELEMENT_HAS_HISTORY = 'ELEMENT_HAS_HISTORY'
 
@@ -77,6 +76,35 @@ class ElementTypeIn(BaseModel):
     has_levels: bool = Field(..., description = 'Racks and shelves have levels; floors not.')
     is_pivot: bool = Field(False, description = 'An area used to swap products between places.')
     color: str = Field(..., pattern = r'^#[0-9a-fA-F]{6}$', description = 'How the plan paints it.')
+
+
+class ElementTypeChangeIn(BaseModel):
+    '''
+        What the client changes of a kind of element: its name, its letter
+        and its colour. Whether it has levels or is a pivot stays.
+    '''
+    name: str = Field(..., min_length = 1, max_length = 60)
+    code_letter: str = Field(..., min_length = 1, max_length = 2, pattern = r'^[A-Z]{1,2}$')
+    color: str = Field(..., pattern = r'^#[0-9a-fA-F]{6}$')
+
+
+class CodingIn(BaseModel):
+    '''
+        How a client codes its locations (Rafael, 14-nov-2026): the prefix
+        of its aisles and of its levels and the separator between the parts;
+        the numbers are sequential. With `P`, `N` and `-`: A1-P3-R5-N2.
+    '''
+    aisle_prefix: str = Field(..., pattern = r'^[A-Z]{1,5}$')
+    level_prefix: str = Field(..., pattern = r'^[A-Z]{1,5}$')
+    separator: str = Field(..., pattern = r'^[-._/]?$', description = 'Empty, or one of - . _ /')
+
+
+class CodingOut(CodingIn):
+    '''
+        The client's coding, and whether it can still change: not once one
+        of its warehouses is in use, its labels are printed.
+    '''
+    locked: bool
 
 
 class ElementTypeOut(ElementTypeIn):

@@ -262,7 +262,7 @@ async def set_warehouse_status_endpoint(
     owner: str = Depends(require_roles(*MANAGERS)),
     current_user: str = Depends(get_current_user)
 ) -> WarehouseOut:
-    ''' Endpoint to put a warehouse in use. '''
+    ''' Endpoint to put a warehouse in use, or back to being built when empty. '''
     message = f'{current_user} sets warehouse {target[0]} of {owner} as {target[1].status.value}.'
     logger.info(message)
     return await set_warehouse_status_controller(

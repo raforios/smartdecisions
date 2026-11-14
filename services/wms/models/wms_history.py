@@ -31,7 +31,7 @@ class LayoutVersion(Base):  # pylint: disable=too-few-public-methods
 
     changes = relationship('LayoutChange', order_by = 'LayoutChange.id',
                            cascade = 'all, delete-orphan')
-    warehouses = relationship('VersionWarehouse', order_by = 'VersionWarehouse.number',
+    warehouses = relationship('VersionWarehouse', order_by = 'VersionWarehouse.code',
                               cascade = 'all, delete-orphan')
 
 
@@ -61,7 +61,7 @@ class VersionWarehouse(Base):  # pylint: disable=too-few-public-methods
     id = Column(Integer, primary_key = True)
     version_id = parent('wms_layout_versions', cascade = True)
     warehouse_id = parent('wms_warehouses')
-    number = Column(Integer, nullable = False)
+    code = Column(String(10), nullable = False)
     name = Column(String(120), nullable = False)
     height_m = metres()
 

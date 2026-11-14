@@ -24,13 +24,13 @@ from schemas.wms_layout import AisleIn, ElementIn, LayoutError, LayoutIn, Layout
 from services import wms_geometry, wms_layout_history
 from services.wms_purge import purge_levels
 from services.wms_stock import holdings
-from services.wms import find_warehouse, warehouse_code
+from services.wms import find_warehouse
+from services.wms_coding import coding_of
 from services.wms_layout_records import (
     LayoutState,
     aisle_out,
     client_types,
     codes_of,
-    element_code,
     element_out,
     find_type,
     footprint,
@@ -63,8 +63,9 @@ def _state(
             types (dict[int, ElementType]): The client's kinds by id.
     '''
     codes = codes_of(warehouse, types)
+    coding = coding_of(Session.object_session(warehouse), warehouse.facility.client)
     return LayoutState(
-        aisles = {row.id: (f'{warehouse_code(warehouse.number)}P{row.number}', row.name,
+        aisles = {row.id: (coding.aisle(warehouse.code, row.number), row.name,
                            (float(row.pos_x_m), float(row.pos_y_m), float(row.rotation_deg or 0)),
                            (float(row.width_m), float(row.length_m), float(row.bay_m)))
                   for row in _aisles(warehouse)},
@@ -92,11 +93,12 @@ def layout_out(
     '''
     walls = walls_on_plan(warehouse, plan_of(db, warehouse))
     codes = codes_of(warehouse, types)
+    coding = coding_of(db, warehouse.facility.client)
     elements = sorted(warehouse_rows(warehouse, Element), key = lambda row: codes[row.id])
     return LayoutOut(
-        warehouse_id = warehouse.id, code = warehouse_code(warehouse.number),
+        warehouse_id = warehouse.id, code = warehouse.code,
         plan = plan_out(walls), aisles = [aisle_out(row) for row in _aisles(warehouse)],
-        elements = [element_out(row, codes[row.id], types[row.element_type_id].has_levels)
+        elements = [element_out(row, codes[row.id], types[row.element_type_id].has_levels, coding)
                     for row in elements])
 
 
@@ -156,14 +158,15 @@ def _check(
     if len(numbers) != len(data.aisles) or len(set(numbers.values())) != len(numbers):
         _refuse(LayoutError.AISLE_NUMBER_REPEATED)
     codes = set()
+    coding = coding_of(Session.object_session(warehouse), warehouse.facility.client)
     for element in data.elements:
         kind = find_type(types, element.element_type_id)
         if element.aisle_key is not None and element.aisle_key not in numbers:
             _refuse(LayoutError.AISLE_NOT_IN_LAYOUT)
         if not kind.has_levels and len(element.levels) > 1:
             _refuse(LayoutError.LEVELS_WITHOUT_TYPE_LEVELS)
-        codes.add(element_code(warehouse.number, kind.code_letter, element.number,
-                               numbers.get(element.aisle_key)))
+        codes.add(coding.element(warehouse.code, kind.code_letter, element.number,
+                                 numbers.get(element.aisle_key)))
     if len(codes) != len(data.elements):
         _refuse(LayoutError.LOCATION_CODE_REPEATED)
     footprints = [footprint(item) for item in [*data.aisles, *data.elements]]
@@ -354,7 +357,8 @@ def save_layout(
     db.expire_all()
     after = _state(warehouse, types)
     changes = wms_layout_history.changes_between(before, after)
-    if changes:
+    # History only for a warehouse in use (Rafael, 14-nov-2026).
+    if changes and warehouse.status is WarehouseStatus.IN_USE:
         wms_layout_history.record_version(db, warehouse, wms_layout_history.Author(data.note, user),
                                           changes)
     message = f'{user} saved the layout of warehouse {warehouse.id}: {len(changes)} change(s).'
