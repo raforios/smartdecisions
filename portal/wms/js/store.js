@@ -98,7 +98,8 @@ function warehouseOf(api) {
         id: String(api.warehouse_id), facility_id: String(api.facility_id), number: api.number,
         code: api.code, name: api.name, height_m: api.height_m, boundary: api.boundary,
         area_m2: api.measures.area_m2, perimeter_m: api.measures.perimeter_m,
-        sides_m: api.measures.sides_m, width_m: api.measures.width_m, length_m: api.measures.length_m
+        sides_m: api.measures.sides_m, width_m: api.measures.width_m, length_m: api.measures.length_m,
+        in_use: api.status === 'IN_USE'
     };
 }
 
@@ -136,6 +137,16 @@ export async function saveWarehouse(facilityId, warehouse, note) {
 
 export async function removeWarehouse(warehouseId) {
     return warehouseOf(await WmsService.removeWarehouse(warehouseId));
+}
+
+/** Puts a warehouse in use: from then on nothing in it is deleted, and it does not go back. */
+export async function putInUse(warehouseId) {
+    return warehouseOf(await WmsService.setWarehouseStatus(warehouseId, 'IN_USE'));
+}
+
+/** Deletes a facility with its warehouses, while none of them is in use. */
+export async function deleteFacility(facilityId) {
+    return WmsService.deleteFacility(facilityId);
 }
 
 // Aisles and elements come from different tables and may share a number:

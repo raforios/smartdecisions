@@ -3,7 +3,8 @@
  * data and coordinates, which put it on the map; how many vertices its ground
  * has; and those vertices marked on the map. Only a closed outline with that
  * number of vertices is saved, and its surface, perimeter and sides are
- * measured from it. Opening one goes to its plan.
+ * measured from it. Opening one goes to its plan. A facility is deleted with
+ * its warehouses while none of them is in use.
  */
 import { MIN_VERTICES, measure } from '../geo.js';
 import {
@@ -11,7 +12,7 @@ import {
 } from '../outlineForm.js';
 import { mountSiteMap } from '../siteMap.js';
 import { errorText } from '../services/WmsService.js';
-import { createSample, listFacilities, listWarehouses, saveFacility } from '../store.js';
+import { createSample, deleteFacility, listFacilities, listWarehouses, saveFacility } from '../store.js';
 import { escapeHtml, icon, notify, selection, squareMetres } from '../ui.js';
 
 const FIELDS = [
@@ -104,6 +105,8 @@ export async function mountFacilities(host, { go }) {
                         <td class="row-actions">
                             <button type="button" class="btn-icon open" data-tip="Abrir el plano" aria-label="Abrir el plano">${icon('play')}</button>
                             <button type="button" class="btn-icon edit" data-tip="Corregir" aria-label="Corregir">${icon('edit')}</button>
+                            ${counts[index].some((warehouse) => warehouse.in_use) ? '' : `
+                            <button type="button" class="btn-icon remove" data-tip="Eliminar" aria-label="Eliminar">${icon('trash')}</button>`}
                         </td>
                     </tr>`).join('') || '<tr class="empty-row"><td colspan="6">Todavía no hay instalaciones.</td></tr>'}
                 </tbody>
@@ -200,6 +203,38 @@ export async function mountFacilities(host, { go }) {
         siteMap.refresh();
     };
 
+    /** Asks below the table before deleting: it does not go back. */
+    const confirmDelete = (facility, warehouses) => {
+        closeEditor();
+        editor.innerHTML = `
+            <div class="card">
+                <h3>Eliminar ${escapeHtml(facility.code)} · ${escapeHtml(facility.name)}</h3>
+                <p>${warehouses ? `Se elimina la instalación con ${warehouses === 1 ? 'su almacén' : `sus ${warehouses} almacenes`}
+                   y todo lo que tienen dentro: pasillos, elementos, los productos ubicados en las pruebas y sus
+                   movimientos.` : 'Se elimina la instalación con su terreno.'} No se puede deshacer.</p>
+                <div class="form-actions">
+                    <button type="button" class="btn btn-cancel" data-btn-icon="close" id="deleteNo">Cancelar</button>
+                    <button type="button" class="btn btn-delete" data-btn-icon="trash" id="deleteYes">Eliminar</button>
+                </div>
+            </div>`;
+        editor.querySelector('#deleteNo').addEventListener('click', closeEditor);
+        editor.querySelector('#deleteYes').addEventListener('click', async (event) => {
+            const done = window.SD_UI.setButtonBusy(event.currentTarget, 'Eliminando…');
+            try {
+                await deleteFacility(facility.id);
+            } catch (error) {
+                notify(errorText(error, 'El servicio no respondió: la instalación sigue.'), 'error');
+                return;
+            } finally {
+                done();
+            }
+            notify(`${facility.code} eliminada con sus almacenes.`, 'success');
+            closeEditor();
+            await mountFacilities(host, { go });
+        });
+        editor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+
     host.querySelector('#facilityNew').addEventListener('click', () => openEditor(null));
     host.querySelector('#facilitySample').addEventListener('click', async (event) => {
         closeEditor();
@@ -221,6 +256,7 @@ export async function mountFacilities(host, { go }) {
         if (!row) return;
         const facility = facilities.find((one) => one.id === row.dataset.id);
         if (event.target.closest('.edit')) openEditor(facility);
+        if (event.target.closest('.remove')) confirmDelete(facility, counts[facilities.indexOf(facility)].length);
         if (event.target.closest('.open')) {
             selection.facility = facility.id;
             go('plan');

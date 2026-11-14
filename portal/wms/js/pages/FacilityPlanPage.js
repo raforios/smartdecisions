@@ -4,7 +4,8 @@
  * buildings that already stand can be followed. A warehouse may lean on the
  * border of the ground and share a wall with another, never floor. Each save
  * is a version of the plan (its history). «Abrir» goes down a level, to the
- * warehouse's own layout.
+ * warehouse's own layout. A warehouse being built is deleted at once with
+ * everything inside; once put in use it stays, and does not go back.
  */
 import { placementProblem } from '../geo.js';
 import {
@@ -13,7 +14,7 @@ import {
 import { mountSiteMap } from '../siteMap.js';
 import { errorText } from '../services/WmsService.js';
 import {
-    listFacilities, listWarehouses, removeWarehouse, saveWarehouse, warehouseLayout
+    listFacilities, listWarehouses, putInUse, removeWarehouse, saveWarehouse
 } from '../store.js';
 import {
     escapeHtml, guardLeave, metres, notify, numberOf, selection, squareMetres
@@ -33,21 +34,25 @@ function listMarkup(warehouses, selectedId) {
             <button type="button" class="btn btn-primary btn-small" data-btn-icon="plus" id="newWarehouse">Nuevo almacén</button>
         </div>
         <div class="table-wrapper"><table class="data-table" data-no-pager>
-            <thead><tr><th>Código</th><th>Nombre</th><th class="numeric">Superficie</th></tr></thead>
+            <thead><tr><th>Código</th><th>Nombre</th><th>Estado</th><th class="numeric">Superficie</th></tr></thead>
             <tbody>${warehouses.map((one) => `
                 <tr data-id="${escapeHtml(one.id)}" class="${one.id === selectedId ? 'is-selected' : ''}">
                     <td><strong>${escapeHtml(one.code)}</strong></td>
                     <td>${escapeHtml(one.name)}</td>
+                    <td>${statusBadge(one)}</td>
                     <td class="numeric">${one.area_m2 ? `${Math.round(one.area_m2).toLocaleString('es-BO')} m²` : '—'}</td>
-                </tr>`).join('') || '<tr class="empty-row"><td colspan="3">Todavía no hay almacenes.</td></tr>'}
+                </tr>`).join('') || '<tr class="empty-row"><td colspan="4">Todavía no hay almacenes.</td></tr>'}
             </tbody>
         </table></div>`;
 }
 
+const statusBadge = (item) => (item.in_use ? '<span class="badge badge-info">en uso</span>'
+    : '<span class="badge badge-warn">en construcción</span>');
+
 function detailMarkup(item) {
     if (!item) return '<p class="muted">Selecciona un almacén en el mapa o en la lista para ver sus datos.</p>';
     return `
-        <h3>${escapeHtml(item.code)} · ${escapeHtml(item.name)}</h3>
+        <h3>${escapeHtml(item.code)} · ${escapeHtml(item.name)} ${statusBadge(item)}</h3>
         <dl class="site-figures">
             <div><dt>Superficie</dt><dd>${item.area_m2 ? squareMetres(item.area_m2) : '—'}</dd></div>
             <div><dt>Perímetro</dt><dd>${item.perimeter_m ? metres(Math.round(item.perimeter_m * 10) / 10) : '—'}</dd></div>
@@ -57,8 +62,11 @@ function detailMarkup(item) {
         <div class="form-actions">
             <button type="button" class="btn btn-primary btn-small" data-btn-icon="play" id="openWarehouse">Abrir almacén</button>
             <button type="button" class="btn btn-secondary btn-small" data-btn-icon="edit" id="editWarehouse">Corregir</button>
-            <button type="button" class="btn btn-delete btn-small" data-btn-icon="trash" id="removeWarehouse">Quitar</button>
-        </div>`;
+            ${item.in_use ? '' : `
+            <button type="button" class="btn btn-save btn-small" data-btn-icon="check" id="useWarehouse">Poner en uso</button>
+            <button type="button" class="btn btn-delete btn-small" data-btn-icon="trash" id="removeWarehouse">Eliminar almacén</button>`}
+        </div>
+        <div id="warehouseConfirm"></div>`;
 }
 
 function formMarkup(item) {
@@ -146,7 +154,31 @@ export async function mountFacilityPlan(host, { go, view }) {
             go('warehouse');
         });
         panel.querySelector('#editWarehouse').addEventListener('click', () => edit(item));
-        panel.querySelector('#removeWarehouse').addEventListener('click', () => remove(item));
+        if (item.in_use) return;
+        panel.querySelector('#useWarehouse').addEventListener('click', () => confirmStep(item, {
+            text: `Al ponerlo en uso, ${item.code} ya no se elimina, ni se quitan los elementos con productos o
+                   con historial, y no vuelve a estar en construcción.`,
+            button: '<button type="button" class="btn btn-save btn-small" data-btn-icon="check" id="confirmYes">Poner en uso</button>',
+            run: () => use(item)
+        }));
+        panel.querySelector('#removeWarehouse').addEventListener('click', () => confirmStep(item, {
+            text: `Se elimina ${item.code} con todo lo que tiene dentro: pasillos, elementos, los productos
+                   ubicados en las pruebas y sus movimientos. No se puede deshacer.`,
+            button: '<button type="button" class="btn btn-delete btn-small" data-btn-icon="trash" id="confirmYes">Eliminar</button>',
+            run: () => remove(item)
+        }));
+    }
+
+    /** Asks in the panel before a step that does not go back. */
+    function confirmStep(item, { text, button, run }) {
+        const box = panel.querySelector('#warehouseConfirm');
+        box.innerHTML = `<div class="panel-form"><p>${text}</p>
+            <div class="form-actions">
+                <button type="button" class="btn btn-cancel btn-small" data-btn-icon="close" id="confirmNo">Cancelar</button>
+                ${button}
+            </div></div>`;
+        box.querySelector('#confirmNo').addEventListener('click', () => { box.innerHTML = ''; });
+        box.querySelector('#confirmYes').addEventListener('click', run);
     }
 
     /** Runs a change on the service; the list is read again either way. */
@@ -162,16 +194,17 @@ export async function mountFacilityPlan(host, { go, view }) {
     }
 
     async function remove(item) {
-        const layout = await warehouseLayout(item);
-        if (layout.aisles.length || layout.elements.length) {
-            notify('Ese almacén tiene pasillos o elementos: vacíalo antes de quitarlo.', 'error');
-            return;
-        }
         const removed = await change(() => removeWarehouse(item.id), 'El servicio no respondió: el almacén sigue.');
         if (removed) {
-            notify(`${item.code} quitado del plano.`, 'success');
+            notify(`${item.code} eliminado con todo lo que tenía dentro.`, 'success');
             selectedId = null;
         }
+        paint();
+    }
+
+    async function use(item) {
+        const used = await change(() => putInUse(item.id), 'El servicio no respondió: el almacén sigue en construcción.');
+        if (used) notify(`${item.code} está en uso.`, 'success');
         paint();
     }
 

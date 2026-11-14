@@ -29,7 +29,11 @@ export const ERRORS = {
     LAYOUT_OUTSIDE_WAREHOUSE: 'Un pasillo o un elemento queda fuera de las paredes del almacén.',
     ELEMENTS_OVERLAP: 'Dos elementos, o un elemento y un pasillo, ocupan el mismo lugar.',
     LEVELS_WITHOUT_TYPE_LEVELS: 'Ese tipo de elemento no tiene niveles.',
-    WAREHOUSE_HAS_LAYOUT: 'Ese almacén tiene pasillos o elementos: vacíalo antes de quitarlo.',
+    WAREHOUSE_IN_USE: 'Ese almacén está en uso: ya no se elimina.',
+    FACILITY_IN_USE: 'La instalación tiene un almacén en uso: ya no se elimina.',
+    STATUS_NOT_ALLOWED: 'Un almacén en uso no vuelve a estar en construcción.',
+    ELEMENT_HOLDS_STOCK: 'Un elemento que quitas tiene productos: el almacén está en uso, muévelos antes.',
+    ELEMENT_HAS_HISTORY: 'Un elemento que quitas tiene movimientos en su historial: en un almacén en uso se queda.',
     CITY_NOT_FOUND: 'La empresa no tiene instalaciones en esa ciudad.',
     UNKNOWN_UNIT: 'La presentación de la línea no es del producto.',
     DUPLICATE_REQUEST: 'Ya llegó otro ingreso con esa clave.',
@@ -90,11 +94,13 @@ export const WmsService = {
     listFacilities: () => call('/facilities'),
     createFacility: (body) => call('/facilities', send('POST', body)),
     updateFacility: (id, body) => call(`/facilities/${id}`, send('PUT', body)),
+    deleteFacility: (id) => call(`/facilities/${id}`, { method: 'DELETE' }),
 
     listWarehouses: (facilityId) => call(`/facilities/${facilityId}/warehouses`),
     createWarehouse: (facilityId, body) => call(`/facilities/${facilityId}/warehouses`, send('POST', body)),
     updateWarehouse: (id, body) => call(`/warehouses/${id}`, send('PUT', body)),
     removeWarehouse: (id) => call(`/warehouses/${id}`, { method: 'DELETE' }),
+    setWarehouseStatus: (id, status) => call(`/warehouses/${id}/status`, send('PUT', { status })),
 
     layoutVersions: (facilityId) => call(`/facilities/${facilityId}/layout-versions`),
 

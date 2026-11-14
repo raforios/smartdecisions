@@ -60,7 +60,8 @@ export async function mountWarehouse(host, { go, view }) {
 
     host.innerHTML = `
         <header class="sd-page-head"><div>
-            <h1>${escapeHtml(warehouse.code)} · ${escapeHtml(warehouse.name)}</h1>
+            <h1>${escapeHtml(warehouse.code)} · ${escapeHtml(warehouse.name)}
+                ${warehouse.in_use ? '<span class="badge badge-info">en uso</span>' : '<span class="badge badge-warn">en construcción</span>'}</h1>
             <p>${escapeHtml(facility.name)} · plano de ${metres(warehouse.width_m)} × ${metres(warehouse.length_m)}
                a lo largo de su pared más larga, ${metres(warehouse.height_m)} de alto. Replica el almacén como está:
                cada elemento toma el pasillo que tiene al lado y el número del módulo donde está, impares de un
