@@ -21,7 +21,9 @@ from schemas.wms import (
     FacilityOut,
     LayoutVersionsResponse,
     WarehouseOut,
-    WarehousesResponse
+    WarehousesResponse,
+    WarehouseStatus,
+    WarehouseStatusIn
 )
 from schemas.wms_inbound import (
     InboundAccepted,
@@ -236,3 +238,26 @@ def test_the_movement_endpoints_return_their_models(
     assert isinstance(moved, MovementsResponse) and isinstance(swapped, MovementsResponse)
     assert isinstance(kardex, MovementsResponse) and len(swapped.items) == 3
     assert audited[-2:] == [('Movement', 'RELOCATE'), ('Movement', 'SWAP')]
+
+
+def test_the_building_endpoints_return_their_models(
+    db,
+    audited
+):
+    '''A warehouse put in use, and a facility deleted while being built.'''
+    common = {'db': db, 'owner': CLIENT, 'request': None, 'current_user': MANAGER}
+    facility = asyncio.run(controllers.create_facility_controller(
+        facility = facility_in(), **common))
+    other = asyncio.run(controllers.create_facility_controller(
+        facility = facility_in('PLANTA-02'), **common))
+    warehouse = asyncio.run(controllers.create_warehouse_controller(
+        target = (facility.facility_id, warehouse_in(A1)), **common))
+    used = asyncio.run(controllers.set_warehouse_status_controller(
+        target = (warehouse.warehouse_id, WarehouseStatusIn(status = WarehouseStatus.IN_USE)),
+        **common))
+    deleted = asyncio.run(controllers.delete_facility_controller(
+        facility_id = other.facility_id, **common))
+
+    assert isinstance(used, WarehouseOut) and used.status is WarehouseStatus.IN_USE
+    assert isinstance(deleted, FacilityOut)
+    assert audited[-2:] == [('Warehouse', 'STATUS'), ('Facility', 'DELETE')]

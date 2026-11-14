@@ -138,8 +138,8 @@ def test_a_moved_rack_keeps_its_labels_and_every_save_is_a_version(db):
     assert [one.code for one in versions[1].elements] == ['A1P1R1', 'A1P1R2']
 
 
-def test_the_warehouse_keeps_its_layout(db):
-    '''Walls shrunk over a rack, or the warehouse removed with racks inside: refused.'''
+def test_the_walls_keep_the_layout_inside(db):
+    '''Walls shrunk over a rack: refused.'''
     warehouse_id = _warehouse(db)
     types = _types(db)
     wms_layout.save_layout(db, CLIENT, warehouse_id, _layout(_rack(types, 1, (2, 8.8))),
@@ -148,9 +148,6 @@ def test_the_warehouse_keeps_its_layout(db):
         wms_warehouses.update_warehouse(db, CLIENT, warehouse_id, warehouse_in(
             [(-50, -37), (-1, -37), (-1, 5), (-50, 5)]), MANAGER)
     assert left_out.value.detail == LayoutError.LAYOUT_OUTSIDE_WAREHOUSE.value
-    with pytest.raises(InvalidInputError) as kept:
-        wms_warehouses.remove_warehouse(db, CLIENT, warehouse_id, MANAGER)
-    assert kept.value.detail == LayoutError.WAREHOUSE_HAS_LAYOUT.value
 
 
 def test_elements_turn_to_any_angle_within_the_walls(db):

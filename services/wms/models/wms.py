@@ -19,7 +19,7 @@ from sqlalchemy.orm import relationship
 
 from core.db_connection import Base
 from models.wms_columns import coordinate, created_stamp, enum_of, metres, parent, user
-from schemas.wms import ParameterType
+from schemas.wms import ParameterType, WarehouseStatus
 
 
 class Parameter(Base):  # pylint: disable=too-few-public-methods
@@ -87,7 +87,8 @@ class Warehouse(Base):  # pylint: disable=too-few-public-methods
         A warehouse inside its facility's ground, outlined by its walls. Its
         code is `A` and its number, which never repeats within the facility:
         a removed warehouse keeps its row (inactive) so the history and old
-        labels still name it.
+        labels still name it. While it is being built it can be deleted with
+        everything inside; once in use, it cannot (Rafael, 14-nov-2026).
     '''
     __tablename__ = 'wms_warehouses'
     __table_args__ = (UniqueConstraint('facility_id', 'number'),
@@ -99,6 +100,8 @@ class Warehouse(Base):  # pylint: disable=too-few-public-methods
     name = Column(String(120), nullable = False)
     height_m = metres()
     is_active = Column(Boolean, nullable = False, default = True)
+    status = Column(enum_of(WarehouseStatus), nullable = False, default = WarehouseStatus.BUILDING,
+                    server_default = WarehouseStatus.BUILDING.value)
     created_by = user()
     created_at = created_stamp()
     updated_by = user()

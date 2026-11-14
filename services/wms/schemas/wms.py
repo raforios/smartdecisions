@@ -35,6 +35,25 @@ class WmsError(str, Enum):
     OUTLINE_WITHOUT_SURFACE = 'OUTLINE_WITHOUT_SURFACE'
     WAREHOUSE_OUTSIDE_SITE = 'WAREHOUSE_OUTSIDE_SITE'
     WAREHOUSES_OVERLAP = 'WAREHOUSES_OVERLAP'
+    WAREHOUSE_IN_USE = 'WAREHOUSE_IN_USE'
+    FACILITY_IN_USE = 'FACILITY_IN_USE'
+    STATUS_NOT_ALLOWED = 'STATUS_NOT_ALLOWED'
+
+
+class WarehouseStatus(str, Enum):
+    '''
+        Whether a warehouse is still being drawn (it can be deleted at once,
+        with everything inside) or already in use (it cannot be deleted).
+    '''
+    BUILDING = 'BUILDING'
+    IN_USE = 'IN_USE'
+
+
+class WarehouseStatusIn(BaseModel):
+    '''
+        The status a warehouse is put in.
+    '''
+    status: WarehouseStatus
 
 
 class LayoutEntity(str, Enum):
@@ -127,6 +146,7 @@ class WarehouseOut(BaseModel):
     code: str
     name: str
     height_m: float
+    status: WarehouseStatus = WarehouseStatus.BUILDING
     boundary: list[Vertex]
     measures: OutlineMeasures
 

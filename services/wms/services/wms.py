@@ -22,7 +22,7 @@ from schemas.wms import (
     Vertex,
     WmsError
 )
-from services import wms_geometry
+from services import wms_geometry, wms_purge
 
 
 def vertices_of(rows: list) -> list[tuple[float, float]]:
@@ -344,3 +344,28 @@ def find_warehouse(
     if warehouse is None:
         raise RegisterNotFoundError(detail = WmsError.WAREHOUSE_NOT_FOUND.value)
     return warehouse
+
+
+def delete_facility(
+    db: Session,
+    client: str,
+    facility_id: int,
+    user: str
+) -> FacilityOut:
+    '''
+        Deletes a facility with its warehouses, when none of them is in use
+        (Rafael, 14-nov-2026).
+
+        Args:
+            db (Session): The database session.
+            client (str): The company the token names.
+            facility_id (int): The facility.
+            user (str): Who deletes it.
+
+        Returns:
+            FacilityOut: The facility as it was.
+    '''
+    facility = find_facility(db, client, facility_id)
+    answer = facility_out(facility)
+    wms_purge.delete_facility(db, facility, user)
+    return answer

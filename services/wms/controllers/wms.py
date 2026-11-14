@@ -17,7 +17,8 @@ from schemas.wms import (
     LayoutVersionsResponse,
     WarehouseIn,
     WarehouseOut,
-    WarehousesResponse
+    WarehousesResponse,
+    WarehouseStatusIn
 )
 from services import wms, wms_history, wms_warehouses
 
@@ -155,3 +156,34 @@ async def list_layout_versions_controller(
         The versions of a facility's plan.
     '''
     return wms_history.list_versions(db, owner, facility_id)
+
+
+@handle_service_errors(SERVICE)
+@audit_event(SERVICE, 'Facility', 'DELETE', id_field = 'facility_id')
+async def delete_facility_controller(
+    db: Session,
+    owner: str,
+    facility_id: int,
+    request: Request, # pylint: disable=unused-argument
+    current_user: str
+) -> FacilityOut:
+    '''
+        Deletes a facility with its warehouses, when none is in use.
+    '''
+    return wms.delete_facility(db, owner, facility_id, current_user)
+
+
+@handle_service_errors(SERVICE)
+@audit_event(SERVICE, 'Warehouse', 'STATUS', id_field = 'warehouse_id')
+async def set_warehouse_status_controller(
+    db: Session,
+    owner: str,
+    target: tuple[int, WarehouseStatusIn],
+    request: Request, # pylint: disable=unused-argument
+    current_user: str
+) -> WarehouseOut:
+    '''
+        Puts a warehouse in use.
+    '''
+    warehouse_id, status = target
+    return wms_warehouses.set_status(db, owner, warehouse_id, status, current_user)

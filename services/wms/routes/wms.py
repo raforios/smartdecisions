@@ -14,12 +14,14 @@ from core.logger_config import custom_logger as logger
 from core.security import get_current_owner, get_current_user, require_roles
 from controllers.wms import (
     create_facility_controller,
+    delete_facility_controller,
     create_warehouse_controller,
     get_facility_controller,
     list_facilities_controller,
     list_layout_versions_controller,
     list_warehouses_controller,
     remove_warehouse_controller,
+    set_warehouse_status_controller,
     update_facility_controller,
     update_warehouse_controller
 )
@@ -30,7 +32,8 @@ from schemas.wms import (
     LayoutVersionsResponse,
     WarehouseIn,
     WarehouseOut,
-    WarehousesResponse
+    WarehousesResponse,
+    WarehouseStatusIn
 )
 
 router = APIRouter(prefix = '/v1/wms', tags = ['WMS — Layout'])
@@ -218,4 +221,50 @@ async def list_layout_versions_endpoint(
     return await list_layout_versions_controller(
         db = db, owner = owner, facility_id = facility_id,
         request = request, current_user = current_user
+    )
+
+
+def status_target(
+    warehouse_id: int = WAREHOUSE_ID,
+    new_status: WarehouseStatusIn = Body(...)
+) -> tuple[int, WarehouseStatusIn]:
+    '''
+        Which warehouse changes status, and to which.
+
+        Returns:
+            tuple[int, WarehouseStatusIn]: What the controller receives.
+    '''
+    return warehouse_id, new_status
+
+
+@router.delete('/facilities/{facility_id}', response_model = FacilityOut)
+async def delete_facility_endpoint(
+    request: Request,
+    facility_id: int = FACILITY_ID,
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(require_roles(*MANAGERS)),
+    current_user: str = Depends(get_current_user)
+) -> FacilityOut:
+    ''' Endpoint to delete a facility being built, with its warehouses. '''
+    message = f'{current_user} deletes facility {facility_id} of {owner}.'
+    logger.info(message)
+    return await delete_facility_controller(
+        db = db, owner = owner, facility_id = facility_id,
+        request = request, current_user = current_user
+    )
+
+
+@router.put('/warehouses/{warehouse_id}/status', response_model = WarehouseOut)
+async def set_warehouse_status_endpoint(
+    request: Request,
+    target: tuple[int, WarehouseStatusIn] = Depends(status_target),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(require_roles(*MANAGERS)),
+    current_user: str = Depends(get_current_user)
+) -> WarehouseOut:
+    ''' Endpoint to put a warehouse in use. '''
+    message = f'{current_user} sets warehouse {target[0]} of {owner} as {target[1].status.value}.'
+    logger.info(message)
+    return await set_warehouse_status_controller(
+        db = db, owner = owner, target = target, request = request, current_user = current_user
     )

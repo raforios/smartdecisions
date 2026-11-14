@@ -37,10 +37,12 @@ All of them require `Authorization: Bearer <jwt>` unless stated otherwise.
 | `POST` | `/v1/wms/facilities` | Register a facility with its closed ground (ADMIN, MANAGER) |
 | `GET` | `/v1/wms/facilities/{facility_id}` | One facility |
 | `PUT` | `/v1/wms/facilities/{facility_id}` | Correct a facility or reshape its ground; every warehouse must still fit (ADMIN, MANAGER) |
+| `DELETE` | `/v1/wms/facilities/{facility_id}` | Delete a facility with its warehouses at once, when none is in use (ADMIN, MANAGER) |
 | `GET` | `/v1/wms/facilities/{facility_id}/warehouses` | Its active warehouses, with code, walls and measures |
 | `POST` | `/v1/wms/facilities/{facility_id}/warehouses` | Add a warehouse inside the ground, sharing no floor (ADMIN, MANAGER) |
 | `PUT` | `/v1/wms/warehouses/{warehouse_id}` | Rename, change the height of or reshape a warehouse (ADMIN, MANAGER) |
-| `DELETE` | `/v1/wms/warehouses/{warehouse_id}` | Take a warehouse off the plan; its number is never reused (ADMIN, MANAGER) |
+| `DELETE` | `/v1/wms/warehouses/{warehouse_id}` | Delete a warehouse being built with everything inside, test stock included; its number is never reused; refused in use (ADMIN, MANAGER) |
+| `PUT` | `/v1/wms/warehouses/{warehouse_id}/status` | Put a warehouse in use (`IN_USE`); it does not go back (ADMIN, MANAGER) |
 | `GET` | `/v1/wms/facilities/{facility_id}/layout-versions` | The saved versions of the plan, latest first |
 | `GET` | `/v1/wms/element-types` | The client's kinds of element; the common ones (rack, shelf, pallet, floor, pivot area) the first time |
 | `POST` | `/v1/wms/element-types` | Add a kind of element of the client's own (ADMIN, MANAGER) |

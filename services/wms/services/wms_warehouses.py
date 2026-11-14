@@ -17,7 +17,10 @@ from schemas.wms import (
     LayoutAction,
     WarehouseIn,
     WarehouseOut,
-    WarehousesResponse
+    WarehousesResponse,
+    WarehouseStatus,
+    WarehouseStatusIn,
+    WmsError
 )
 from schemas.wms_layout import LayoutError
 from services import wms_geometry, wms_history
@@ -31,7 +34,8 @@ from services.wms import (
     vertices_of,
     warehouse_code
 )
-from services.wms_layout_records import has_layout, layout_fits
+from services.wms_layout_records import layout_fits
+from services.wms_purge import purge_inside
 
 
 def warehouse_out(warehouse: Warehouse) -> WarehouseOut:
@@ -45,7 +49,7 @@ def warehouse_out(warehouse: Warehouse) -> WarehouseOut:
     return WarehouseOut(
         warehouse_id = warehouse.id, facility_id = warehouse.facility_id,
         number = warehouse.number, code = warehouse_code(warehouse.number),
-        name = warehouse.name, height_m = float(warehouse.height_m),
+        name = warehouse.name, height_m = float(warehouse.height_m), status = warehouse.status,
         boundary = as_vertices(outline), measures = measures_of(outline)
     )
 
@@ -198,8 +202,10 @@ def remove_warehouse(
     user: str
 ) -> WarehouseOut:
     '''
-        Takes a warehouse off the plan; its row stays, inactive, so its
-        number is never given to another one.
+        Deletes a warehouse being built, with everything inside, in one go
+        (Rafael, 14-nov-2026); its row stays, inactive, so its number is never
+        given to another one and the plan's history still names it. A
+        warehouse in use is not deleted.
 
         Args:
             db (Session): The database session.
@@ -211,8 +217,7 @@ def remove_warehouse(
             WarehouseOut: The warehouse as it was.
     '''
     warehouse = find_warehouse(db, client, warehouse_id)
-    if has_layout(warehouse):
-        raise InvalidInputError(detail = LayoutError.WAREHOUSE_HAS_LAYOUT.value)
+    purge_inside(db, warehouse)
     warehouse.is_active = False
     warehouse.updated_by = user
     warehouse.updated_at = get_current_time_gmt()
@@ -222,5 +227,41 @@ def remove_warehouse(
                                [wms_history.Change(warehouse.id, LayoutAction.DELETE, code, None)])
     message = (f'{user} removed warehouse {code} ({warehouse.id}) '
                f'of facility {warehouse.facility_id}.')
+    logger.info(message)
+    return warehouse_out(warehouse)
+
+
+def set_status(
+    db: Session,
+    client: str,
+    warehouse_id: int,
+    data: WarehouseStatusIn,
+    user: str
+) -> WarehouseOut:
+    '''
+        Puts a warehouse being built in use; from then on it is not deleted.
+        It does not go back.
+
+        Args:
+            db (Session): The database session.
+            client (str): The company the token names.
+            warehouse_id (int): The warehouse.
+            data (WarehouseStatusIn): The status.
+            user (str): Who changes it.
+
+        Returns:
+            WarehouseOut: The warehouse.
+
+        Raises:
+            InvalidInputError: STATUS_NOT_ALLOWED to go back to being built.
+    '''
+    warehouse = find_warehouse(db, client, warehouse_id)
+    if data.status is WarehouseStatus.BUILDING and warehouse.status is WarehouseStatus.IN_USE:
+        raise InvalidInputError(detail = WmsError.STATUS_NOT_ALLOWED.value)
+    warehouse.status = data.status
+    warehouse.updated_by = user
+    warehouse.updated_at = get_current_time_gmt()
+    db.flush()
+    message = f'{user} put warehouse {warehouse.id} as {data.status.value}.'
     logger.info(message)
     return warehouse_out(warehouse)

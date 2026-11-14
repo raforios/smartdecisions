@@ -11,14 +11,19 @@
 '''
 import uuid
 
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from core.exceptions import InvalidInputError
 from core.logger_config import custom_logger as logger
 from models.wms import Warehouse
 from models.wms_layout import Aisle, Element, ElementLevel, ElementType
+from models.wms_stock import Movement
+from schemas.wms import WarehouseStatus
 from schemas.wms_layout import AisleIn, ElementIn, LayoutError, LayoutIn, LayoutOut
 from services import wms_geometry, wms_layout_history
+from services.wms_purge import purge_levels
+from services.wms_stock import holdings
 from services.wms import find_warehouse, warehouse_code
 from services.wms_layout_records import (
     LayoutState,
@@ -218,27 +223,66 @@ def _save_aisles(
     return by_key
 
 
+def _drop_levels(
+    db: Session,
+    warehouse: Warehouse,
+    levels: list[ElementLevel]
+) -> None:
+    '''
+        Clears the way to remove some locations. In a warehouse being built
+        their test stock and movements go with them (Rafael, 14-nov-2026); in
+        one in use, a location that holds stock or has history stays.
+
+        Args:
+            db (Session): The database session.
+            warehouse (Warehouse): The warehouse.
+            levels (list[ElementLevel]): The locations to remove.
+
+        Raises:
+            InvalidInputError: ELEMENT_HOLDS_STOCK or ELEMENT_HAS_HISTORY.
+    '''
+    level_ids = [level.id for level in levels if level.id]
+    if not level_ids:
+        return
+    if warehouse.status is not WarehouseStatus.IN_USE:
+        purge_levels(db, level_ids)
+        return
+    if holdings(db, level_ids):
+        _refuse(LayoutError.ELEMENT_HOLDS_STOCK)
+    if db.scalar(select(Movement.id).where(or_(Movement.from_level_id.in_(level_ids),
+                                               Movement.to_level_id.in_(level_ids)))):
+        _refuse(LayoutError.ELEMENT_HAS_HISTORY)
+
+
 def _save_levels(
     db: Session,
+    warehouse: Warehouse,
     row: Element,
     item: ElementIn
 ) -> None:
     '''
-        Writes the levels of an element: level n keeps the label it had.
+        Writes the levels of an element in place: level n keeps its row and
+        its label; levels left out are removed.
 
         Args:
             db (Session): The database session.
+            warehouse (Warehouse): The warehouse.
             row (Element): The element.
             item (ElementIn): What was received.
     '''
-    labels = {level.level: level.label_id for level in row.levels}
-    row.levels.clear()
-    db.flush()
-    row.levels = [ElementLevel(level = index + 1, height_m = level.height_m,
-                               capacity_pallets = level.capacity_pallets,
-                               capacity_weight_kg = level.capacity_weight_kg,
-                               label_id = labels.get(index + 1) or str(uuid.uuid4()))
-                  for index, level in enumerate(item.levels)]
+    existing = {level.level: level for level in row.levels}
+    for index, level in enumerate(item.levels):
+        stored = existing.pop(index + 1, None)
+        if stored is None:
+            stored = ElementLevel(level = index + 1, label_id = str(uuid.uuid4()))
+            row.levels.append(stored)
+        stored.height_m = level.height_m
+        stored.capacity_pallets = level.capacity_pallets
+        stored.capacity_weight_kg = level.capacity_weight_kg
+    left_out = list(existing.values())
+    _drop_levels(db, warehouse, left_out)
+    for level in left_out:
+        row.levels.remove(level)
 
 
 def _save_elements(
@@ -268,10 +312,11 @@ def _save_elements(
         _place(row, item)
         db.add(row)
         db.flush()
-        _save_levels(db, row, item)
+        _save_levels(db, warehouse, row, item)
         kept.add(row.id)
     for element_id, row in existing.items():
         if element_id not in kept:
+            _drop_levels(db, warehouse, list(row.levels))
             db.delete(row)
     db.flush()
 
