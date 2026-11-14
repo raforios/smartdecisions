@@ -3,8 +3,9 @@
  * data and coordinates, which put it on the map; how many vertices its ground
  * has; and those vertices marked on the map. Only a closed outline with that
  * number of vertices is saved, and its surface, perimeter and sides are
- * measured from it. Opening one goes to its plan. A facility is deleted with
- * its warehouses while none of them is in use.
+ * measured from it. Opening one goes to its plan. A facility is in use as
+ * soon as one of its warehouses is, and has no status of its own; while none
+ * is in use it is deleted with its warehouses.
  */
 import { MIN_VERTICES, measure } from '../geo.js';
 import {
@@ -81,6 +82,7 @@ function formMarkup(facility) {
 export async function mountFacilities(host, { go }) {
     const facilities = await listFacilities();
     const counts = await Promise.all(facilities.map((one) => listWarehouses(one.id)));
+    const inUse = counts.map((warehouses) => warehouses.some((one) => one.in_use));
     host.innerHTML = `
         <header class="sd-page-head"><div>
             <h1>Instalaciones</h1>
@@ -93,22 +95,24 @@ export async function mountFacilities(host, { go }) {
                 <button type="button" class="btn btn-ghost" data-btn-icon="refresh" id="facilitySample">Crear el ejemplo</button>
             </div>
             <div class="table-wrapper"><table class="data-table">
-                <thead><tr><th>Código</th><th>Nombre</th><th>Ciudad</th><th class="numeric">Almacenes</th>
+                <thead><tr><th>Código</th><th>Nombre</th><th>Ciudad</th><th>Estado</th><th class="numeric">Almacenes</th>
                     <th class="numeric">Superficie</th><th></th></tr></thead>
                 <tbody>${facilities.map((one, index) => `
                     <tr data-id="${escapeHtml(one.id)}">
                         <td><strong>${escapeHtml(one.code)}</strong></td>
                         <td>${escapeHtml(one.name)}${one.is_sample ? ' <span class="badge badge-info">ejemplo</span>' : ''}</td>
                         <td>${escapeHtml(one.city)}</td>
+                        <td>${inUse[index] ? '<span class="badge badge-info">en uso</span>'
+                            : '<span class="badge badge-warn">en construcción</span>'}</td>
                         <td class="numeric">${counts[index].length}</td>
                         <td class="numeric">${one.area_m2 ? squareMetres(one.area_m2) : '<span class="muted">sin terreno</span>'}</td>
                         <td class="row-actions">
                             <button type="button" class="btn-icon open" data-tip="Abrir el plano" aria-label="Abrir el plano">${icon('play')}</button>
                             <button type="button" class="btn-icon edit" data-tip="Corregir" aria-label="Corregir">${icon('edit')}</button>
-                            ${counts[index].some((warehouse) => warehouse.in_use) ? '' : `
+                            ${inUse[index] ? '' : `
                             <button type="button" class="btn-icon remove" data-tip="Eliminar" aria-label="Eliminar">${icon('trash')}</button>`}
                         </td>
-                    </tr>`).join('') || '<tr class="empty-row"><td colspan="6">Todavía no hay instalaciones.</td></tr>'}
+                    </tr>`).join('') || '<tr class="empty-row"><td colspan="7">Todavía no hay instalaciones.</td></tr>'}
                 </tbody>
             </table></div>
         </section>
