@@ -156,13 +156,13 @@ export async function mountFacilityPlan(host, { go, view }) {
         panel.querySelector('#editWarehouse').addEventListener('click', () => edit(item));
         if (item.in_use) return;
         panel.querySelector('#useWarehouse').addEventListener('click', () => confirmStep(item, {
-            text: `Al ponerlo en uso, ${item.code} ya no se elimina, ni se quitan los elementos con productos o
+            text: `Al ponerlo en uso, ${escapeHtml(item.code)} ya no se elimina, ni se quitan los elementos con productos o
                    con historial, y no vuelve a estar en construcción.`,
             button: '<button type="button" class="btn btn-save btn-small" data-btn-icon="check" id="confirmYes">Poner en uso</button>',
             run: () => use(item)
         }));
         panel.querySelector('#removeWarehouse').addEventListener('click', () => confirmStep(item, {
-            text: `Se elimina ${item.code} con todo lo que tiene dentro: pasillos, elementos, los productos
+            text: `Se elimina ${escapeHtml(item.code)} con todo lo que tiene dentro: pasillos, elementos, los productos
                    ubicados en las pruebas y sus movimientos. No se puede deshacer.`,
             button: '<button type="button" class="btn btn-delete btn-small" data-btn-icon="trash" id="confirmYes">Eliminar</button>',
             run: () => remove(item)
