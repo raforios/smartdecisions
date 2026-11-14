@@ -790,6 +790,8 @@ main p, main li { font-size: var(--fs-text); }
     font-size: var(--fs-label);
     font-weight: 600;
     color: #fff;
+    /* A badge is one label: in a narrow column it never breaks in two. */
+    white-space: nowrap;
 }
 .badge-info   { background: var(--accent-3); color: var(--text-strong); }
 .badge-muted  { background: var(--bg-alt); color: var(--muted); }
