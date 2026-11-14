@@ -131,17 +131,37 @@ export function sharedBays(elements) {
     });
 }
 
+/**
+ * The parts that are there, with the client's separator between them
+ * (Rafael, 14-nov-2026: each client codes its locations).
+ */
+const joined = (coding, ...parts) => parts.filter(Boolean).join(coding.separator);
+
+/** `P3`: an aisle's own part of the code, with the client's prefix. */
+export const aislePart = (coding, aisle) => `${coding.aisle_prefix}${aisle.number}`;
+
 /** `A1P3R5`: the element's own code, without its level. */
-export function elementCode(warehouse, aisles, types, element) {
+export function elementCode(warehouse, aisles, types, element, coding) {
     const aisle = aisles.find((one) => one.id === element.aisle_id);
     const type = types.find((one) => one.code === element.type);
-    return `A${warehouse.number}${aisle ? `P${aisle.number}` : ''}${type ? type.code_letter : '?'}${element.number}`;
+    return joined(coding, warehouse.code, aisle ? aislePart(coding, aisle) : '',
+                  `${type ? type.code_letter : '?'}${element.number}`);
 }
 
+/** `N2`: a level's part of the code, with the client's prefix. */
+export const levelPart = (coding, level) => `${coding.level_prefix}${level}`;
+
 /** Every location of an element: one per level, or the element itself. */
-export function locationCodes(warehouse, aisles, types, element) {
-    const code = elementCode(warehouse, aisles, types, element);
+export function locationCodes(warehouse, aisles, types, element, coding) {
+    const code = elementCode(warehouse, aisles, types, element, coding);
     const type = types.find((one) => one.code === element.type);
     if (!type || !type.has_levels) return [code];
-    return Array.from({ length: element.level_heights.length }, (_, index) => `${code}N${index + 1}`);
+    return Array.from({ length: element.level_heights.length },
+                      (_, index) => joined(coding, code, levelPart(coding, index + 1)));
+}
+
+/** An element's code without its warehouse, as the plan labels it: `P3R5`. */
+export function planLabel(warehouse, coding, code) {
+    const prefix = `${warehouse.code}${coding.separator}`;
+    return code.startsWith(prefix) ? code.slice(prefix.length) : code;
 }

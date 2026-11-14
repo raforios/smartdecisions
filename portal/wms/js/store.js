@@ -34,11 +34,11 @@ const SAMPLE_OUTLINE_M = [{ x: -65, y: -45 }, { x: 60, y: -45 }, { x: 65, y: 10 
                           { x: 40, y: 45 }, { x: -65, y: 45 }];
 // Outlines in metres around the pin; the third one is not a rectangle.
 const SAMPLE_WAREHOUSES = [
-    { name: 'Producto terminado', height_m: 9,
+    { code: 'A1', name: 'Producto terminado', height_m: 9,
       outline: [{ x: -57, y: -37 }, { x: -1, y: -37 }, { x: -1, y: 5 }, { x: -57, y: 5 }] },
-    { name: 'Materia prima', height_m: 8,
+    { code: 'A2', name: 'Materia prima', height_m: 8,
       outline: [{ x: 7, y: -37 }, { x: 43, y: -37 }, { x: 43, y: -7 }, { x: 7, y: -7 }] },
-    { name: 'Despacho', height_m: 6,
+    { code: 'A3', name: 'Despacho', height_m: 6,
       outline: [{ x: 7, y: 3 }, { x: 37, y: 3 }, { x: 37, y: 13 }, { x: 27, y: 21 }, { x: 7, y: 21 }] }
 ];
 
@@ -80,6 +80,22 @@ export async function elementTypes() {
     return (await WmsService.elementTypes()).items.map(typeOf);
 }
 
+/**
+ * How the client codes its locations: the prefix of its aisles and levels,
+ * the separator, and whether it is locked (a warehouse in use).
+ */
+export const coding = () => WmsService.coding();
+export const saveCoding = (body) => WmsService.saveCoding(body);
+
+/** Adds a kind of element of the client's own, or changes one's name, letter or colour. */
+export async function saveElementType(type) {
+    if (type.element_type_id) {
+        return WmsService.changeElementType(type.element_type_id,
+                                            { name: type.name, code_letter: type.code_letter, color: type.color });
+    }
+    return WmsService.createElementType(type);
+}
+
 /** A facility the way the pages read it: string ids, measures at the top. */
 function facilityOf(api) {
     return {
@@ -95,8 +111,7 @@ function facilityOf(api) {
 /** A warehouse the way the pages read it. */
 function warehouseOf(api) {
     return {
-        id: String(api.warehouse_id), facility_id: String(api.facility_id), number: api.number,
-        code: api.code, name: api.name, height_m: api.height_m, boundary: api.boundary,
+        id: String(api.warehouse_id), facility_id: String(api.facility_id), code: api.code, name: api.name, height_m: api.height_m, boundary: api.boundary,
         area_m2: api.measures.area_m2, perimeter_m: api.measures.perimeter_m,
         sides_m: api.measures.sides_m, width_m: api.measures.width_m, length_m: api.measures.length_m,
         in_use: api.status === 'IN_USE'
@@ -128,7 +143,7 @@ export async function listWarehouses(facilityId) {
  * version of the plan on the service.
  */
 export async function saveWarehouse(facilityId, warehouse, note) {
-    const body = { name: warehouse.name, height_m: warehouse.height_m,
+    const body = { code: warehouse.code, name: warehouse.name, height_m: warehouse.height_m,
                    boundary: warehouse.boundary, note: note || null };
     const saved = warehouse.id ? await WmsService.updateWarehouse(warehouse.id, body)
         : await WmsService.createWarehouse(facilityId, body);
@@ -139,9 +154,14 @@ export async function removeWarehouse(warehouseId) {
     return warehouseOf(await WmsService.removeWarehouse(warehouseId));
 }
 
-/** Puts a warehouse in use: from then on nothing in it is deleted, and it does not go back. */
+/** Puts a warehouse in use: from then on it is not deleted and every change is history. */
 export async function putInUse(warehouseId) {
     return warehouseOf(await WmsService.setWarehouseStatus(warehouseId, 'IN_USE'));
+}
+
+/** Puts an empty warehouse back to being built; its movements go to the archive. */
+export async function backToBuilding(warehouseId) {
+    return warehouseOf(await WmsService.setWarehouseStatus(warehouseId, 'BUILDING'));
 }
 
 /** Deletes a facility with its warehouses, while none of them is in use. */
@@ -166,7 +186,7 @@ function elementOf(api, types) {
     const first = api.locations[0] || {};
     const kind = types.find((one) => one.element_type_id === api.element_type_id) || {};
     return {
-        id: elementId(api.element_id), type: kind.code,
+        id: elementId(api.element_id), type: kind.code, code: api.code,
         aisle_id: api.aisle_id === null ? null : aisleId(api.aisle_id), number: api.number,
         pos_x_m: api.pos_x_m, pos_y_m: api.pos_y_m, width_m: api.width_m, length_m: api.length_m,
         rotation_deg: api.rotation_deg || 0, height_m: api.height_m, level_heights: api.locations.map((one) => one.height_m),
@@ -180,8 +200,10 @@ function elementOf(api, types) {
  * aisles and the elements.
  */
 export async function warehouseLayout(warehouse) {
-    const [layout, types] = await Promise.all([WmsService.warehouseLayout(warehouse.id), elementTypes()]);
+    const [layout, types, coding] = await Promise.all([
+        WmsService.warehouseLayout(warehouse.id), elementTypes(), WmsService.coding()]);
     return {
+        coding,
         warehouse: { ...warehouse, width_m: layout.plan.width_m, length_m: layout.plan.length_m,
                      outline: layout.plan.outline },
         aisles: layout.aisles.map(aisleOf),
@@ -282,7 +304,8 @@ export async function createSample() {
     const created = [];
     for (const sample of SAMPLE_WAREHOUSES) {
         created.push(await saveWarehouse(facility.id, {
-            name: sample.name, height_m: sample.height_m, boundary: fromPlane(SAMPLE_PIN, sample.outline)
+            code: sample.code, name: sample.name, height_m: sample.height_m,
+            boundary: fromPlane(SAMPLE_PIN, sample.outline)
         }, 'Ejemplo'));
     }
     const inside = sampleWarehouseLayout();

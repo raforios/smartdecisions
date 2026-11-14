@@ -4,8 +4,10 @@
  * buildings that already stand can be followed. A warehouse may lean on the
  * border of the ground and share a wall with another, never floor. Each save
  * is a version of the plan (its history). «Abrir» goes down a level, to the
- * warehouse's own layout. A warehouse being built is deleted at once with
- * everything inside; once put in use it stays, and does not go back.
+ * warehouse's own layout. Its code is the client's own, changed only while
+ * it is being built. A warehouse being built is deleted at once with
+ * everything inside; once in use it stays, and goes back to being built
+ * only empty, its kárdex archived (Rafael, 14-nov-2026).
  */
 import { placementProblem } from '../geo.js';
 import {
@@ -14,7 +16,7 @@ import {
 import { mountSiteMap } from '../siteMap.js';
 import { errorText } from '../services/WmsService.js';
 import {
-    listFacilities, listWarehouses, putInUse, removeWarehouse, saveWarehouse
+    backToBuilding, listFacilities, listWarehouses, putInUse, removeWarehouse, saveWarehouse
 } from '../store.js';
 import {
     escapeHtml, guardLeave, metres, notify, numberOf, selection, squareMetres
@@ -62,7 +64,8 @@ function detailMarkup(item) {
         <div class="form-actions">
             <button type="button" class="btn btn-primary btn-small" data-btn-icon="play" id="openWarehouse">Abrir almacén</button>
             <button type="button" class="btn btn-secondary btn-small" data-btn-icon="edit" id="editWarehouse">Corregir</button>
-            ${item.in_use ? '' : `
+            ${item.in_use ? `
+            <button type="button" class="btn btn-cancel btn-small" data-btn-icon="refresh" id="buildWarehouse">Volver a construcción</button>` : `
             <button type="button" class="btn btn-save btn-small" data-btn-icon="check" id="useWarehouse">Poner en uso</button>
             <button type="button" class="btn btn-delete btn-small" data-btn-icon="trash" id="removeWarehouse">Eliminar almacén</button>`}
         </div>
@@ -73,6 +76,12 @@ function formMarkup(item) {
     return `
         <form id="warehouseForm" class="panel-form" novalidate>
             <h3>${item ? `Corregir ${escapeHtml(item.code)}` : 'Nuevo almacén'}</h3>
+            <label class="field"><span>Código</span>
+                <input name="code" value="${escapeHtml(item?.code || '')}" placeholder="A1" maxlength="10"
+                       pattern="[A-Za-z0-9]{1,10}" autocapitalize="characters" required
+                       ${item?.in_use ? 'readonly title="Está en uso: su código ya no cambia."' : ''}></label>
+            <p class="muted small">Letras y números, sin espacios, hasta 10. Empieza el código de cada ubicación
+               del almacén${item?.in_use ? '; en uso ya no cambia' : ' y cambia sólo mientras está en construcción'}.</p>
             <label class="field"><span>Nombre</span>
                 <input name="name" value="${escapeHtml(item?.name || '')}" placeholder="Producto terminado" required></label>
             <label class="field"><span>Alto (m)</span>
@@ -154,10 +163,18 @@ export async function mountFacilityPlan(host, { go, view }) {
             go('warehouse');
         });
         panel.querySelector('#editWarehouse').addEventListener('click', () => edit(item));
-        if (item.in_use) return;
+        if (item.in_use) {
+            panel.querySelector('#buildWarehouse').addEventListener('click', () => confirmStep(item, {
+                text: `${escapeHtml(item.code)} vuelve a construcción sólo si está vacío, sin productos ni nada apartado
+                       para un pedido. Sus movimientos pasan al histórico y siguen en su kárdex.`,
+                button: '<button type="button" class="btn btn-cancel btn-small" data-btn-icon="refresh" id="confirmYes">Volver a construcción</button>',
+                run: () => build(item)
+            }));
+            return;
+        }
         panel.querySelector('#useWarehouse').addEventListener('click', () => confirmStep(item, {
-            text: `Al ponerlo en uso, ${escapeHtml(item.code)} ya no se elimina, ni se quitan los elementos con productos o
-                   con historial, y no vuelve a estar en construcción.`,
+            text: `Al ponerlo en uso, ${escapeHtml(item.code)} ya no se elimina ni cambia su código, no se quitan los
+                   elementos con productos o con historial, y desde ahí todo cambio queda en el historial.`,
             button: '<button type="button" class="btn btn-save btn-small" data-btn-icon="check" id="confirmYes">Poner en uso</button>',
             run: () => use(item)
         }));
@@ -199,6 +216,12 @@ export async function mountFacilityPlan(host, { go, view }) {
             notify(`${item.code} eliminado con todo lo que tenía dentro.`, 'success');
             selectedId = null;
         }
+        paint();
+    }
+
+    async function build(item) {
+        const built = await change(() => backToBuilding(item.id), 'El servicio no respondió: el almacén sigue en uso.');
+        if (built) notify(`${item.code} está otra vez en construcción.`, 'success');
         paint();
     }
 
@@ -248,7 +271,8 @@ export async function mountFacilityPlan(host, { go, view }) {
             }
             const done = window.SD_UI.setButtonBusy(form.querySelector('[type="submit"]'), 'Guardando…');
             const saved = await change(() => saveWarehouse(facility.id, {
-                id: item?.id, name: form.elements.name.value.trim(),
+                id: item?.id, code: form.elements.code.value.trim().toUpperCase(),
+                name: form.elements.name.value.trim(),
                 height_m: numberOf(form, 'height_m', 1), boundary: outline.points
             }, form.elements.note.value.trim()), 'El servicio no respondió: el almacén no se guardó.');
             done();

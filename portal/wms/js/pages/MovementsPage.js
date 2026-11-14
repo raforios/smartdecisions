@@ -11,6 +11,7 @@ import { WmsService, errorText } from '../services/WmsService.js';
 import { elementTypes, listFacilities, listWarehouses, warehouseLayout } from '../store.js';
 import { escapeHtml, notify, selection, stamp } from '../ui.js';
 import { PlanEditor } from '../plan.js';
+import { aislePart, planLabel } from '../codes.js';
 
 const KINDS = { PUTAWAY: 'Ubicación', RELOCATE: 'Movimiento', PICK: 'Salida', ADJUST: 'Ajuste' };
 
@@ -81,9 +82,9 @@ export async function mountMovements(host, { go, view }) {
         host: host.querySelector('#planHost'), width: warehouse.width_m, length: warehouse.length_m,
         outline: warehouse.outline, locked: true,
         look: (item) => (item.entity === 'AISLE'
-            ? { kind: 'aisle', fill: 'var(--plan-aisle)', stroke: 'var(--plan-aisle-line)', label: `P${item.number}` }
+            ? { kind: 'aisle', fill: 'var(--plan-aisle)', stroke: 'var(--plan-aisle-line)', label: aislePart(layout.coding, item) }
             : { kind: 'element', fill: typeOf(item).color, stroke: holds(item) ? 'var(--plan-selected)' : 'var(--plan-element-line)',
-                label: `${item.locations[0]?.code.replace(`A${warehouse.number}`, '').replace(/N\d+$/, '') || ''}${holds(item) ? ' ●' : ''}`,
+                label: `${planLabel(warehouse, layout.coding, item.code)}${holds(item) ? ' ●' : ''}`,
                 title: item.locations.map((spot) => spot.code).join(', ') }),
         onSelect: (item) => (swapping ? chooseSecond(item) : contents(item))
     });

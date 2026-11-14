@@ -8,6 +8,7 @@ import { WmsService, errorText } from '../services/WmsService.js';
 import { elementTypes, listFacilities, listWarehouses, warehouseLayout } from '../store.js';
 import { escapeHtml, notify, selection, stamp } from '../ui.js';
 import { PlanEditor } from '../plan.js';
+import { aislePart, planLabel } from '../codes.js';
 import { sampleOrder } from '../samples.js';
 
 const STATUS = {
@@ -112,13 +113,13 @@ export async function mountOutbound(host, { go, view }) {
         outline: warehouse.outline, locked: true,
         look: (item) => {
             if (item.entity === 'AISLE') {
-                return { kind: 'aisle', fill: 'var(--plan-aisle)', stroke: 'var(--plan-aisle-line)', label: `P${item.number}` };
+                return { kind: 'aisle', fill: 'var(--plan-aisle)', stroke: 'var(--plan-aisle-line)', label: aislePart(layout.coding, item) };
             }
             const wanted = order && order.lines.some((line) => line.locations.some((spot) =>
                 item.locations.some((one) => one.label_id === spot.label_id) && spot.quantity > spot.picked));
             return { kind: 'element', fill: wanted ? 'var(--plan-selected)' : typeOf(item).color,
                      stroke: wanted ? 'var(--plan-selected)' : 'var(--plan-element-line)',
-                     label: `${item.locations[0]?.code.replace(`A${warehouse.number}`, '').replace(/N\d+$/, '') || ''}${wanted ? ' ★' : ''}`,
+                     label: `${planLabel(warehouse, layout.coding, item.code)}${wanted ? ' ★' : ''}`,
                      title: item.locations.map((spot) => spot.code).join(', ') };
         }
     });

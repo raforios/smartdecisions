@@ -7,7 +7,9 @@
  * ones it passes. Before that happens the page lists every code that changes
  * and waits for the user to confirm.
  */
-import { assignAisles, DEFAULT_BAY_M, elementCode, locationCodes, runsAcross, sharedBays } from '../codes.js';
+import {
+    aislePart, assignAisles, DEFAULT_BAY_M, elementCode, levelPart, locationCodes, planLabel, runsAcross, sharedBays
+} from '../codes.js';
 import { corners, liesWithin } from '../geo.js';
 import { freeSpot, overlaps, PlanEditor } from '../plan.js';
 import { errorText } from '../services/WmsService.js';
@@ -26,11 +28,11 @@ const turnField = (item) => `<label class="field"><span>Giro (°)</span><input t
     step="0.5" min="-180" max="180" value="${Math.round((item.rotation_deg || 0) * 10) / 10}"></label>`;
 const totalHeight = (item) => item.level_heights.reduce((sum, height) => sum + height, 0);
 /**
- * An aisle on the plan: its number, which goes in the codes, and its name when
- * the warehouse calls it something else («Galletas», «Saldos»).
+ * An aisle on the plan: its part of the code, with the client's prefix, and
+ * its name when the warehouse calls it something else («Galletas», «Saldos»).
  */
-export const aisleLabel = (aisle) => (aisle.name && aisle.name !== `Pasillo ${aisle.number}`
-    ? `P${aisle.number} · ${aisle.name}` : `Pasillo ${aisle.number}`);
+export const aisleLabel = (aisle, coding) => (aisle.name && aisle.name !== `Pasillo ${aisle.number}`
+    ? `${aislePart(coding, aisle)} · ${aisle.name}` : aislePart(coding, aisle));
 /** The aisle's fill: diagonal stripes, the floor marking of a real aisle. */
 const AISLE_STRIPES = '<pattern id="aisleStripes" width="1" height="1" patternUnits="userSpaceOnUse" ' +
     'patternTransform="rotate(45)"><rect width="1" height="1" fill="var(--plan-aisle)"></rect>' +
@@ -55,8 +57,9 @@ export async function mountWarehouse(host, { go, view }) {
     const aislesOf = (items) => items.filter((one) => one.entity === 'AISLE');
     const elementsOf = (items) => items.filter((one) => one.entity === 'ELEMENT');
     const typeOf = (element) => types.find((one) => one.code === element.type);
-    const codeOf = (item, items = draft) => (item.entity === 'AISLE' ? `P${item.number}`
-        : elementCode(warehouse, aislesOf(items), types, item));
+    const coding = layout.coding;
+    const codeOf = (item, items = draft) => (item.entity === 'AISLE' ? aislePart(coding, item)
+        : elementCode(warehouse, aislesOf(items), types, item, coding));
 
     host.innerHTML = `
         <header class="sd-page-head"><div>
@@ -137,12 +140,12 @@ export async function mountWarehouse(host, { go, view }) {
         look: (item) => {
             if (item.entity === 'AISLE') {
                 return { kind: 'aisle', fill: 'url(#aisleStripes)', stroke: 'var(--plan-aisle-line)',
-                         label: aisleLabel(item), title: `${item.name} · ${metres(item.width_m)} × ${metres(item.length_m)}` };
+                         label: aisleLabel(item, coding), title: `${item.name} · ${metres(item.width_m)} × ${metres(item.length_m)}` };
             }
             const type = typeOf(item);
             const code = codeOf(item);
             return { kind: 'element', fill: type.color, stroke: 'var(--plan-element-line)',
-                     label: code.replace(`A${warehouse.number}`, ''),
+                     label: planLabel(warehouse, coding, code),
                      title: `${code} · ${type.name}${type.has_levels ? ` · ${item.level_heights.length} niveles` : ''}` };
         },
         onSelect: (item) => paint(item),
@@ -221,7 +224,7 @@ export async function mountWarehouse(host, { go, view }) {
 
     function elementPanel(item) {
         const type = typeOf(item);
-        const codes = locationCodes(warehouse, aislesOf(draft), types, item);
+        const codes = locationCodes(warehouse, aislesOf(draft), types, item, coding);
         return `
             <form id="itemForm" class="panel-form" novalidate>
                 <h3>${escapeHtml(codeOf(item))} <span class="badge badge-info">${escapeHtml(type.name)}</span></h3>
@@ -233,7 +236,7 @@ export async function mountWarehouse(host, { go, view }) {
                 </div>
                 <p class="panel-label">${type.has_levels ? 'Alto de cada nivel (m), desde el piso' : 'Alto (m)'}</p>
                 <div class="field-row">${item.level_heights.map((height, index) => `
-                    <label class="field"><span>${type.has_levels ? `N${index + 1}` : 'Alto'}</span>
+                    <label class="field"><span>${type.has_levels ? levelPart(coding, index + 1) : 'Alto'}</span>
                         <input type="number" name="level_${index}" step="0.05" min="0.1" value="${height}"></label>`).join('')}
                 </div>
                 <p class="muted small">Alto total: ${metres(Math.round(totalHeight(item) * 100) / 100)}.</p>
@@ -254,7 +257,7 @@ export async function mountWarehouse(host, { go, view }) {
     function aislePanel(item) {
         return `
             <form id="itemForm" class="panel-form" novalidate>
-                <h3>${escapeHtml(aisleLabel(item))}</h3>
+                <h3>${escapeHtml(aisleLabel(item, coding))}</h3>
                 <div class="field-row">
                     <label class="field"><span>Número</span><input type="number" name="number" min="1" value="${item.number}"></label>
                     <label class="field"><span>Nombre</span><input name="name" value="${escapeHtml(item.name)}"></label>

@@ -12,6 +12,7 @@ import { WmsService, errorText } from '../services/WmsService.js';
 import { elementTypes, listFacilities, listWarehouses, warehouseLayout } from '../store.js';
 import { escapeHtml, notify, numberOf, selection, stamp } from '../ui.js';
 import { PlanEditor } from '../plan.js';
+import { aislePart, planLabel } from '../codes.js';
 import { sampleInitialLoad, sampleReceipt } from '../samples.js';
 
 const STATUS = {
@@ -116,10 +117,10 @@ export async function mountInbound(host, { go, view }) {
         host: host.querySelector('#planHost'), width: warehouse.width_m, length: warehouse.length_m,
         outline: warehouse.outline, locked: true,
         look: (item) => (item.entity === 'AISLE'
-            ? { kind: 'aisle', fill: 'var(--plan-aisle)', stroke: 'var(--plan-aisle-line)', label: `P${item.number}` }
+            ? { kind: 'aisle', fill: 'var(--plan-aisle)', stroke: 'var(--plan-aisle-line)', label: aislePart(layout.coding, item) }
             : { kind: 'element', fill: proposed(item) ? 'var(--plan-selected)' : typeOf(item).color,
                 stroke: holds(item) || proposed(item) ? 'var(--plan-selected)' : 'var(--plan-element-line)',
-                label: `${item.locations[0]?.code.replace(`A${warehouse.number}`, '').replace(/N\d+$/, '') || ''}${proposed(item) ? ' ◆' : holds(item) ? ' ●' : ''}`,
+                label: `${planLabel(warehouse, layout.coding, item.code)}${proposed(item) ? ' ◆' : holds(item) ? ' ●' : ''}`,
                 title: item.locations.map((spot) => spot.code).join(', ') }),
         onSelect: (item) => contents(item)
     });

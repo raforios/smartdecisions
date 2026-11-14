@@ -15,12 +15,14 @@ import { mountHistory } from './pages/HistoryPage.js';
 import { mountInbound } from './pages/InboundPage.js';
 import { mountOutbound } from './pages/OutboundPage.js';
 import { mountMovements } from './pages/MovementsPage.js';
+import { mountCoding } from './pages/CodingPage.js';
 
 const MENU = [
     { group: 'Instalación', items: [
         { id: 'facilities', label: 'Instalaciones', icon: 'pin', mount: mountFacilities },
         { id: 'plan', label: 'Plano de la instalación', icon: 'home', mount: mountFacilityPlan },
-        { id: 'warehouse', label: 'Layout del almacén', icon: 'stock', mount: mountWarehouse }
+        { id: 'warehouse', label: 'Layout del almacén', icon: 'stock', mount: mountWarehouse },
+        { id: 'coding', label: 'Codificación', icon: 'settings', mount: mountCoding }
     ] },
     { group: 'Operación', items: [
         { id: 'inbound', label: 'Ingresos', icon: 'download', mount: mountInbound },
