@@ -7,8 +7,9 @@
  * length counted from its start (its left end, or its top end when it runs
  * down the plan), odd numbers on one side and even on the other. A bay with
  * one element gives it its own number, so moving a rack changes its code
- * only. Several small pieces may share a bay (Rafael, 16-nov-2026: no space
- * is wasted): each takes the next number, and the bays after them move up.
+ * only. Several small pieces of a kind may share a bay (Rafael, 16-nov-2026:
+ * no space is wasted): each takes the next number, and the bays after them
+ * move up.
  */
 
 /** Bay length when the aisle does not say, in metres: a standard rack. */
@@ -70,22 +71,25 @@ export function nearestAisle(element, aisles) {
 }
 
 /**
- * Numbers the elements beside one aisle, side by side, in order from its
+ * Numbers the elements beside one aisle, side by side and kind by kind (the
+ * letter tells a rack from a floor zone in the same bay), in order from its
  * start: each takes its bay's number, or the next one when an earlier
- * element of that side already took it. A side with gaps (a door, a
- * crossing aisle) simply skips numbers.
+ * element of that side and kind already took it. A side with gaps (a door,
+ * a crossing aisle) simply skips numbers.
  */
 function numberAlong(elements, aisle) {
     const bayLength = aisle.bay_m || DEFAULT_BAY_M;
-    const sides = new Map([[1, []], [2, []]]);
+    const rows = new Map();
     elements.forEach((element) => {
         const { along, side } = alongAisle(aisle, centreOf(element));
         // Odd numbers on the side the plans have always used: above an aisle that
         // runs across, left of one that runs down (codes already printed stay).
-        const odd = runsAcross(aisle) ? side < 0 : side > 0;
-        sides.get(odd ? 1 : 2).push({ element, along, bay: Math.max(0, Math.floor(along / bayLength)) });
+        const first = (runsAcross(aisle) ? side < 0 : side > 0) ? 1 : 2;
+        const key = `${first}:${element.type}`;
+        if (!rows.has(key)) rows.set(key, { first, row: [] });
+        rows.get(key).row.push({ element, along, bay: Math.max(0, Math.floor(along / bayLength)) });
     });
-    sides.forEach((row, first) => {
+    rows.forEach(({ first, row }) => {
         let slot = -1;
         row.sort((one, other) => one.along - other.along).forEach((one) => {
             slot = Math.max(one.bay, slot + 1);
