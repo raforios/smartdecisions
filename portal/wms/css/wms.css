@@ -85,12 +85,16 @@
     dominant-baseline: central;
     pointer-events: none;
 }
-.plan-item.is-element text { fill: #ffffff; font-weight: 600; }
+/* On a light tone or on its fill: dark letters with a light edge read on both. */
+.plan-item.is-element text { fill: var(--text-strong); font-weight: 600; paint-order: stroke;
+                             stroke: rgba(255, 255, 255, 0.85); stroke-width: 0.12; stroke-linejoin: round; }
 .plan-item.is-aisle text { fill: #8a7a3d; font-weight: 600; }
 .plan-item text.plan-sub { font-weight: 500; fill: var(--muted); }
 .plan-item:hover rect, .plan-item:focus-visible rect { filter: brightness(1.06) drop-shadow(0 0 0.3px rgba(13, 26, 49, 0.4)); }
 .plan-item.is-selected rect { stroke: var(--plan-selected); stroke-width: 3px; stroke-dasharray: none; }
 .plan-item.is-blocked rect { stroke: var(--plan-blocked); stroke-width: 3px; fill-opacity: 0.6; }
+/* How full an element is: never outlined, never caught by the pointer. */
+.plan-item rect.plan-fill { stroke: none; pointer-events: none; }
 
 /* The handle that turns the selected item, and the aisle being drawn. */
 .plan-rotate { cursor: grab; }

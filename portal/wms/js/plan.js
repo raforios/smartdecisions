@@ -19,6 +19,40 @@ const SNAP_DEG = 1;
 const SNAP_DEG_SHIFT = 15;
 // What a drawn aisle needs at least, along and across, in metres.
 const MIN_DRAWN_M = 0.5;
+// An element is drawn in a light tone of its kind's colour; how full it is,
+// in the colour itself (Rafael, 16-nov-2026). The share of white in the tone.
+const LIGHT_SHARE = 0.6;
+// The fill stays inside the outline, so the outline still shows.
+const FILL_INSET_M = 0.06;
+
+/** A colour `#rrggbb` mixed with white: `share` 0 leaves it, 1 makes it white. */
+function lighter(hex, share) {
+    const channels = [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16));
+    return `rgb(${channels.map((value) => Math.round(value + (255 - value) * share)).join(', ')})`;
+}
+
+/**
+ * How full an element is: each of its locations (levels) by volume, as the
+ * service measures it, and their average, which the plan paints.
+ *
+ * @param {object} element - With its `locations`.
+ * @param {Map} byLabel - What each location holds, by label id.
+ * @returns {{average: number, levels: {code: string, pct: number}[]}}
+ */
+export function occupancyOf(element, byLabel) {
+    const levels = element.locations.map((spot) => ({
+        code: spot.code, pct: (byLabel.get(spot.label_id) || { used_volume_pct: 0 }).used_volume_pct }));
+    const average = levels.length ? levels.reduce((sum, one) => sum + one.pct, 0) / levels.length : 0;
+    return { average, levels };
+}
+
+/** The tooltip of a stocked element: each level and the average. */
+export function occupancyTitle(element, byLabel) {
+    const { average, levels } = occupancyOf(element, byLabel);
+    const pct = (value) => `${Math.round(value)} %`;
+    return [...levels.map((one) => `${one.code}: ${pct(one.pct)}`),
+            ...(levels.length > 1 ? [`Promedio: ${pct(average)}`] : [])].join('\n');
+}
 
 /** Whether two rectangles share any area, turned as they stand (touching edges do not). */
 export function overlaps(one, other) {
@@ -55,7 +89,8 @@ export class PlanEditor {
      * @param {HTMLElement} options.host - Where the SVG goes.
      * @param {number} options.width - The plan's width, in metres.
      * @param {number} options.length - The plan's length, in metres.
-     * @param {Function} options.look - item → {fill, stroke, label, sub, kind}.
+     * @param {Function} options.look - item → {fill, stroke, label, sub, kind, used}; an
+     *     element's `#rrggbb` fill is drawn light, and `used` (0 to 100) fills it in that colour.
      * @param {boolean} [options.readOnly]
      * @param {Function} [options.onSelect] - item | null.
      * @param {Function} [options.onDrop] - (item, x, y) after a valid drop.
@@ -264,8 +299,11 @@ export class PlanEditor {
         const group = node('g', { class: classes.join(' '), tabindex: this.readOnly ? -1 : 0,
                                   'data-id': item.id,
                                   transform: `rotate(${item.rotation_deg || 0} ${centre.x} ${centre.y})` });
+        const tinted = look.kind === 'element' && /^#[0-9a-f]{6}$/i.test(look.fill || '');
         group.append(node('rect', { x: item.pos_x_m, y: item.pos_y_m, width: item.width_m, height: item.length_m,
-                                    rx: look.kind === 'warehouse' ? 0.6 : 0.15, fill: look.fill, stroke: look.stroke }));
+                                    rx: look.kind === 'warehouse' ? 0.6 : 0.15,
+                                    fill: tinted ? lighter(look.fill, LIGHT_SHARE) : look.fill, stroke: look.stroke }));
+        if (tinted && look.used > 0) group.append(this.fill(item, look));
         const size = Math.max(0.5, Math.min(item.width_m, item.length_m) * (look.kind === 'warehouse' ? 0.12 : 0.55));
         const text = node('text', { x: item.pos_x_m + item.width_m / 2, y: item.pos_y_m + item.length_m / 2,
                                     'font-size': Math.min(size, look.kind === 'warehouse' ? 3.2 : 1.1) });
@@ -290,6 +328,19 @@ export class PlanEditor {
             group.append(this.handle(item));
         }
         return group;
+    }
+
+    /** How full an element is, as a bar along its longer side, in its kind's colour. */
+    fill(item, look) {
+        const share = Math.min(look.used, 100) / 100;
+        const inner = { x: item.pos_x_m + FILL_INSET_M, y: item.pos_y_m + FILL_INSET_M,
+                        width: Math.max(0, item.width_m - 2 * FILL_INSET_M),
+                        height: Math.max(0, item.length_m - 2 * FILL_INSET_M) };
+        // Along the width from the left, or along the length from the bottom.
+        const across = item.width_m >= item.length_m;
+        const bar = across ? { ...inner, width: inner.width * share }
+            : { ...inner, y: inner.y + inner.height * (1 - share), height: inner.height * share };
+        return node('rect', { class: 'plan-fill', ...bar, rx: 0.1, fill: look.fill });
     }
 
     /** The handle above a selected item that turns it with the mouse. */

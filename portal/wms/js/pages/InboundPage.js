@@ -11,7 +11,7 @@
 import { WmsService, errorText } from '../services/WmsService.js';
 import { elementTypes, listFacilities, listWarehouses, warehouseLayout } from '../store.js';
 import { escapeHtml, notify, numberOf, selection, stamp } from '../ui.js';
-import { PlanEditor } from '../plan.js';
+import { occupancyOf, occupancyTitle, PlanEditor } from '../plan.js';
 import { aislePart, planLabel } from '../codes.js';
 import { sampleInitialLoad, sampleReceipt } from '../samples.js';
 
@@ -121,7 +121,7 @@ export async function mountInbound(host, { go, view }) {
             : { kind: 'element', fill: proposed(item) ? 'var(--plan-selected)' : typeOf(item).color,
                 stroke: holds(item) || proposed(item) ? 'var(--plan-selected)' : 'var(--plan-element-line)',
                 label: `${planLabel(warehouse, layout.coding, item.code)}${proposed(item) ? ' ◆' : holds(item) ? ' ●' : ''}`,
-                title: item.locations.map((spot) => spot.code).join(', ') }),
+                used: occupancyOf(item, byLabel).average, title: occupancyTitle(item, byLabel) }),
         onSelect: (item) => contents(item)
     });
     editor.setItems(items);
