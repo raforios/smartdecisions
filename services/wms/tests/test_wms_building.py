@@ -6,19 +6,24 @@
     built is deleted at once with everything inside, test stock included;
     once a warehouse is in use it is not deleted, nor are its locations that
     hold stock or have history; it goes back to being built only empty, its
-    movements archived and still in its kárdex.
+    movements archived and still in its kárdex. Deleting it while being built
+    takes the receipts placed and the orders set aside only there.
 '''
 import pytest
 from sqlalchemy import select
 
 from core.exceptions import InvalidInputError, RegisterNotFoundError
+from models.wms_inbound import InboundRequest
+from models.wms_outbound import OutboundOrder
 from models.wms_stock import Movement
 from schemas.wms import WarehouseStatus, WarehouseStatusIn, WmsError
 from schemas.wms_layout import LayoutError, LayoutIn, LevelIn
 from schemas.wms_stock import MovementKind
-from services import wms, wms_layout, wms_moves, wms_status, wms_stock, wms_warehouses
+from services import wms, wms_inbound, wms_layout, wms_moves, wms_outbound, wms_status, wms_stock
+from services import wms_warehouses
 from tests.layout_fixtures import CLIENT, MANAGER, _database  # pylint: disable=unused-import
-from tests.test_wms_outbound import _stock
+from tests.test_wms_inbound import VENDER, receipt
+from tests.test_wms_outbound import _stock, order
 
 
 def _current(
@@ -125,3 +130,13 @@ def test_a_facility_with_a_warehouse_in_use_is_not_deleted(db):
     with pytest.raises(InvalidInputError) as kept:
         wms.delete_facility(db, CLIENT, facility_id, MANAGER)
     assert kept.value.detail == WmsError.FACILITY_IN_USE.value
+
+
+def test_its_test_receipts_and_orders_go_with_a_warehouse_being_built(db):
+    '''Placed or set aside only there: gone with it; a receipt not yet placed stays.'''
+    warehouse_id, _ = _stock(db)
+    wms_outbound.receive_outbound(db, CLIENT, order('PD-1', 30), 'PD-1', VENDER)
+    wms_inbound.receive_inbound(db, CLIENT, receipt('NI-3', 10), 'NI-3', VENDER)
+    wms_warehouses.remove_warehouse(db, CLIENT, warehouse_id, MANAGER)
+    assert [one.reference for one in db.scalars(select(InboundRequest))] == ['NI-3']
+    assert not db.scalars(select(OutboundOrder)).all()
