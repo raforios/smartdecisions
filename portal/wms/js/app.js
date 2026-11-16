@@ -17,41 +17,56 @@ import { mountOutbound } from './pages/OutboundPage.js';
 import { mountMovements } from './pages/MovementsPage.js';
 import { mountCoding } from './pages/CodingPage.js';
 
+// Building the layout is one option of the menu, with its pages inside
+// (Rafael, 16-nov-2026); the operation stays at the top.
 const MENU = [
-    { group: 'Instalación', items: [
-        { id: 'facilities', label: 'Instalaciones', icon: 'pin', mount: mountFacilities },
-        { id: 'plan', label: 'Plano de la instalación', icon: 'home', mount: mountFacilityPlan },
-        { id: 'warehouse', label: 'Layout del almacén', icon: 'stock', mount: mountWarehouse },
-        { id: 'coding', label: 'Codificación', icon: 'settings', mount: mountCoding }
+    { group: '', items: [
+        { id: 'layout', label: 'Layout', icon: 'stock', children: [
+            { id: 'facilities', label: 'Instalaciones', mount: mountFacilities },
+            { id: 'plan', label: 'Plano de la instalación', mount: mountFacilityPlan },
+            { id: 'warehouse', label: 'Layout del almacén', mount: mountWarehouse },
+            { id: 'coding', label: 'Codificación', mount: mountCoding },
+            { id: 'history', label: 'Historial del layout', mount: mountHistory }
+        ] }
     ] },
     { group: 'Operación', items: [
         { id: 'inbound', label: 'Ingresos', icon: 'download', mount: mountInbound },
         { id: 'outbound', label: 'Salidas', icon: 'upload', mount: mountOutbound },
         { id: 'movements', label: 'Movimientos', icon: 'refresh', mount: mountMovements }
-    ] },
-    { group: 'Seguimiento', items: [
-        { id: 'history', label: 'Historial del layout', icon: 'clock', mount: mountHistory }
     ] }
 ];
 
 const ROLE_LABELS = { ADMIN: 'Administrador', MANAGER: 'Gerente', SELLER: 'Operador', REQUESTER: 'Consulta' };
 const LAST_SECTION_KEY = 'wms_section';
 
-const findSection = (id) => MENU.flatMap((section) =>
-    section.items.map((item) => ({ section, item }))).find(({ item }) => item.id === id);
+/** Every page with what holds it: the option it hangs from, or its group. */
+const findSection = (id) => MENU.flatMap((section) => section.items.flatMap((item) => (item.children
+    ? item.children.map((child) => ({ parent: item.label, item: child }))
+    : [{ parent: section.group, item }]))).find(({ item }) => item.id === id);
+
+function itemMarkup(item, current) {
+    const icon = window.SD_ICONS.svg;
+    const link = (one, cls) => {
+        const active = one.id === current;
+        return `<a class="${cls}${active ? ' is-active' : ''}" href="#${one.id}"` +
+            `${active ? ' aria-current="page"' : ''}>${one.icon ? icon(one.icon) : ''}<span>${escapeHtml(one.label)}</span></a>`;
+    };
+    if (!item.children) return link(item, 'sd-item');
+    // The option opens on its first page and stays open while one of its pages shows.
+    const open = item.children.some((child) => child.id === current);
+    return `<a class="sd-item${open ? ' is-open' : ''}" href="#${item.children[0].id}">${icon(item.icon)}` +
+        `<span>${escapeHtml(item.label)}</span>${icon(open ? 'chevronDown' : 'chevronRight', 'sd-caret')}</a>` +
+        (open ? `<div class="sd-subitems">${item.children.map((child) => link(child, 'sd-subitem')).join('')}</div>` : '');
+}
 
 function menuMarkup(current) {
-    const icon = window.SD_ICONS.svg;
-    return MENU.map((section) => `<div class="sd-section"><p class="sd-group">${
-        escapeHtml(section.group)}</p>${section.items.map((item) => {
-        const active = item.id === current;
-        return `<a class="sd-item${active ? ' is-active' : ''}" href="#${item.id}"` +
-            `${active ? ' aria-current="page"' : ''}>${icon(item.icon)}<span>${escapeHtml(item.label)}</span></a>`;
-    }).join('')}</div>`).join('');
+    return MENU.map((section) => `<div class="sd-section">${section.group
+        ? `<p class="sd-group">${escapeHtml(section.group)}</p>` : ''}${
+        section.items.map((item) => itemMarkup(item, current)).join('')}</div>`).join('');
 }
 
 function crumbsMarkup(found) {
-    return `<span class="sd-crumb">${escapeHtml(found.section.group)}</span>` +
+    return `<span class="sd-crumb">${escapeHtml(found.parent)}</span>` +
         window.SD_ICONS.svg('chevronRight', 'sd-crumb-sep') +
         `<span class="sd-crumb is-current" aria-current="page">${escapeHtml(found.item.label)}</span>`;
 }
