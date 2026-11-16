@@ -8,7 +8,7 @@
  * and waits for the user to confirm.
  */
 import {
-    aislePart, assignAisles, DEFAULT_BAY_M, elementCode, levelPart, locationCodes, planLabel, runsAcross, sharedBays
+    aislePart, assignAisles, DEFAULT_BAY_M, elementCode, levelPart, locationCodes, planLabel, runsAcross
 } from '../codes.js';
 import { corners, liesWithin } from '../geo.js';
 import { freeSpot, overlaps, PlanEditor } from '../plan.js';
@@ -111,6 +111,11 @@ export async function mountWarehouse(host, { go, view }) {
     let pending = null;
     const refreshBar = saveBar(host.querySelector('#saveBarHost'), {
         onSave: async (note) => {
+            // The service refuses it too: a piece on another or out of the walls.
+            if (draft.some(clashes)) {
+                notify('Hay elementos encima de otros o fuera de las paredes (en rojo): muévelos antes de guardar.', 'error');
+                return;
+            }
             let version;
             try {
                 version = await savePlan({ scopeId: warehouse.id, items: draft, note });
@@ -144,7 +149,8 @@ export async function mountWarehouse(host, { go, view }) {
             }
             const type = typeOf(item);
             const code = codeOf(item);
-            return { kind: 'element', fill: type.color, stroke: 'var(--plan-element-line)',
+            return { kind: 'element', fill: type.color,
+                     stroke: clashes(item) ? 'var(--danger)' : 'var(--plan-element-line)',
                      label: planLabel(warehouse, coding, code),
                      title: `${code} · ${type.name}${type.has_levels ? ` · ${item.level_heights.length} niveles` : ''}` };
         },
@@ -161,6 +167,11 @@ export async function mountWarehouse(host, { go, view }) {
         return liesWithin(corners(item), warehouse.outline);
     }
 
+    /** Whether a rectangle stands on another one or out of the walls: not saved so. */
+    function clashes(item) {
+        return !insideWalls(item) || draft.some((other) => other.id !== item.id && overlaps(item, other));
+    }
+
     /** Numbers the elements of a new arrangement by their aisles. */
     function arrange(items) {
         const aisles = aislesOf(items);
@@ -173,11 +184,6 @@ export async function mountWarehouse(host, { go, view }) {
      */
     function propose(next, what) {
         const arranged = arrange(next);
-        if (sharedBays(elementsOf(arranged)).length) {
-            notify('Ese módulo del pasillo ya tiene un elemento de ese lado: volvió a su lugar.', 'error');
-            refresh();
-            return;
-        }
         const before = new Map(elementsOf(draft).map((one) => [one.id, codeOf(one)]));
         const changes = elementsOf(arranged)
             .filter((one) => before.has(one.id))
@@ -345,7 +351,11 @@ export async function mountWarehouse(host, { go, view }) {
         });
     }
 
-    /** Adds a rectangle in the middle of the plan if it is free, else in the first free spot. */
+    /**
+     * Adds a rectangle in the middle of the plan if it is free, else in the
+     * first free spot. With no free spot it still goes in the middle, in red:
+     * the user moves it where it fits, and only then the version is saved.
+     */
     function place(item) {
         const half = (room) => Math.max(0, Math.round(room)) / 2;
         const centre = { ...item, pos_x_m: half(warehouse.width_m - item.width_m),
@@ -353,12 +363,10 @@ export async function mountWarehouse(host, { go, view }) {
         const spot = draft.some((other) => overlaps(centre, other)) || !insideWalls(centre)
             ? freeSpot(item, draft, warehouse.width_m, warehouse.length_m, insideWalls)
             : { x: centre.pos_x_m, y: centre.pos_y_m };
-        if (!spot) {
-            notify('No queda lugar libre de ese tamaño en el almacén.', 'error');
-            return;
-        }
+        if (!spot) notify('No hay un hueco libre de ese tamaño: quedó en el centro, en rojo; muévelo a su lugar.', 'info');
         editor.selectedId = item.id;
-        propose([...draft, { ...item, pos_x_m: spot.x, pos_y_m: spot.y }], 'Agregar');
+        const where = spot || { x: centre.pos_x_m, y: centre.pos_y_m };
+        propose([...draft, { ...item, pos_x_m: where.x, pos_y_m: where.y }], 'Agregar');
     }
 
     // Each element is entered with its own measures: the type only proposes them.

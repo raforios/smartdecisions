@@ -2,12 +2,13 @@
  * Location codes: what a rack, a pallet or a floor zone is called by where it
  * stands. `A1P3R5N2` reads warehouse 1, aisle 3, rack 5, level 2.
  *
- * Along an aisle the number is the bay where the element stands, the way
- * warehouses mark their racks: the aisle is divided into bays of a fixed
+ * Along an aisle the number follows the bays where the elements stand, the
+ * way warehouses mark their racks: the aisle is divided into bays of a fixed
  * length counted from its start (its left end, or its top end when it runs
- * down the plan), odd numbers on one side and even on the other. Moving a
- * rack changes its own code only; the others keep theirs, so their labels
- * stay valid. Two elements cannot share a bay on the same side.
+ * down the plan), odd numbers on one side and even on the other. A bay with
+ * one element gives it its own number, so moving a rack changes its code
+ * only. Several small pieces may share a bay (Rafael, 16-nov-2026: no space
+ * is wasted): each takes the next number, and the bays after them move up.
  */
 
 /** Bay length when the aisle does not say, in metres: a standard rack. */
@@ -69,17 +70,28 @@ export function nearestAisle(element, aisles) {
 }
 
 /**
- * The module and side of an element along its aisle: its number there. The
- * module length is the one the user entered, so a side with gaps (a door, a
+ * Numbers the elements beside one aisle, side by side, in order from its
+ * start: each takes its bay's number, or the next one when an earlier
+ * element of that side already took it. A side with gaps (a door, a
  * crossing aisle) simply skips numbers.
  */
-function bayNumber(element, aisle) {
-    const { along, side } = alongAisle(aisle, centreOf(element));
-    const bay = Math.max(0, Math.floor(along / (aisle.bay_m || DEFAULT_BAY_M)));
-    // Odd numbers on the side the plans have always used: above an aisle that
-    // runs across, left of one that runs down (codes already printed stay).
-    const odd = runsAcross(aisle) ? side < 0 : side > 0;
-    return bay * 2 + (odd ? 1 : 2);
+function numberAlong(elements, aisle) {
+    const bayLength = aisle.bay_m || DEFAULT_BAY_M;
+    const sides = new Map([[1, []], [2, []]]);
+    elements.forEach((element) => {
+        const { along, side } = alongAisle(aisle, centreOf(element));
+        // Odd numbers on the side the plans have always used: above an aisle that
+        // runs across, left of one that runs down (codes already printed stay).
+        const odd = runsAcross(aisle) ? side < 0 : side > 0;
+        sides.get(odd ? 1 : 2).push({ element, along, bay: Math.max(0, Math.floor(along / bayLength)) });
+    });
+    sides.forEach((row, first) => {
+        let slot = -1;
+        row.sort((one, other) => one.along - other.along).forEach((one) => {
+            slot = Math.max(one.bay, slot + 1);
+            one.element.number = slot * 2 + first;
+        });
+    });
 }
 
 /**
@@ -94,10 +106,10 @@ export function assignAisles(elements, aisles) {
     const placed = elements.map((element) => {
         const aisle = nearestAisle(element, aisles);
         const next = { ...element, aisle_id: aisle ? aisle.id : null };
-        if (aisle) next.number = bayNumber(next, aisle);
-        else loose.push({ item: next, keeps: !element.aisle_id && element.number > 0 });
+        if (!aisle) loose.push({ item: next, keeps: !element.aisle_id && element.number > 0 });
         return next;
     });
+    aisles.forEach((aisle) => numberAlong(placed.filter((one) => one.aisle_id === aisle.id), aisle));
     const used = new Map();
     const take = (type, number) => {
         if (!used.has(type)) used.set(type, new Set());
@@ -117,18 +129,6 @@ export function assignAisles(elements, aisles) {
             take(one.item.type, one.item.number);
         });
     return placed;
-}
-
-/** Elements that ended up with the same aisle and number: a bay taken twice. */
-export function sharedBays(elements) {
-    const seen = new Map();
-    return elements.filter((element) => {
-        if (!element.aisle_id) return false;
-        const key = `${element.aisle_id}:${element.number}`;
-        if (seen.has(key)) return true;
-        seen.set(key, element.id);
-        return false;
-    });
 }
 
 /**
