@@ -12,7 +12,7 @@ import {
 } from '../codes.js';
 import { corners, liesWithin } from '../geo.js';
 import { freeSpot, overlaps, PlanEditor } from '../plan.js';
-import { errorText } from '../services/WmsService.js';
+import { WmsService, errorText } from '../services/WmsService.js';
 import { elementTypes, listFacilities, listWarehouses, savePlan, warehouseLayout } from '../store.js';
 import {
     escapeHtml, guardLeave, metres, notify, numberOf, pendingCount, saveBar, selection
@@ -228,6 +228,46 @@ export async function mountWarehouse(host, { go, view }) {
             </div>`;
     }
 
+    /** Printing the labels of the whole warehouse, an element or an aisle, in one of the three formats. */
+    function labelsMarkup(what) {
+        return `<div class="labels-tool">
+                <p class="panel-label">Etiquetas ${what}</p>
+                <div class="field-row">
+                    <label class="field"><span>Formato</span><select name="label_format" data-labels-format>
+                        <option value="THERMAL">Térmica 100 × 50 mm</option>
+                        <option value="SHEET">Hoja A4, 14 por hoja</option>
+                        <option value="SIGN">Señalética A3</option>
+                    </select></label>
+                </div>
+                <button type="button" class="btn btn-secondary btn-small" data-btn-icon="print" data-labels-print>Imprimir etiquetas</button>
+            </div>`;
+    }
+
+    function bindLabels(scope) {
+        const button = panel.querySelector('[data-labels-print]');
+        if (!button) return;
+        button.addEventListener('click', async () => {
+            if (pendingCount(saved, draft)) {
+                notify('Guarda el layout antes de imprimir: las etiquetas salen con los códigos guardados.', 'error');
+                return;
+            }
+            // Opened on the click itself: a window opened after waiting for the service is blocked.
+            const tab = window.open('', '_blank');
+            try {
+                const printed = await WmsService.printLabels(warehouse.id, {
+                    label_format: panel.querySelector('[data-labels-format]').value, ...scope });
+                tab.location = await WmsService.fileUrl(printed.file_key);
+                notify(`${printed.labels} etiqueta${printed.labels === 1 ? '' : 's'} lista${printed.labels === 1 ? '' : 's'} para imprimir.`, 'success');
+            } catch (error) {
+                if (tab) tab.close();
+                notify(errorText(error, 'El servicio no respondió: las etiquetas no se generaron.'), 'error');
+            }
+        });
+    }
+
+    // The service's id of a saved aisle or element ('a12', 'e34'); none for one not saved yet.
+    const savedId = (item) => (/^[ae]\d+$/.test(item.id) ? Number(item.id.slice(1)) : null);
+
     function elementPanel(item) {
         const type = typeOf(item);
         const codes = locationCodes(warehouse, aislesOf(draft), types, item, coding);
@@ -257,7 +297,8 @@ export async function mountWarehouse(host, { go, view }) {
                 </div>
                 <p class="panel-label">Ubicaciones (${codes.length})</p>
                 <div class="code-chips">${codes.map((code) => `<span class="code">${escapeHtml(code)}</span>`).join('')}</div>
-            </form>`;
+            </form>
+            ${savedId(item) ? labelsMarkup('de este elemento') : ''}`;
     }
 
     function aislePanel(item) {
@@ -281,7 +322,8 @@ export async function mountWarehouse(host, { go, view }) {
                     <button type="button" class="btn btn-ghost btn-small" data-btn-icon="refresh" id="rotate">Girar 90°</button>
                     <button type="button" class="btn btn-delete btn-small" data-btn-icon="trash" id="removeItem">Quitar</button>
                 </div>
-            </form>`;
+            </form>
+            ${savedId(item) ? labelsMarkup('de este pasillo') : ''}`;
     }
 
     /** A change of size or position that still fits: within the walls, on nobody. */
@@ -302,10 +344,12 @@ export async function mountWarehouse(host, { go, view }) {
         }
         if (!item) {
             panel.innerHTML = `<p class="muted">Selecciona un pasillo o un elemento para ver y corregir sus datos.
-                Arrástralo para moverlo, o usa las flechas del teclado.</p>`;
+                Arrástralo para moverlo, o usa las flechas del teclado.</p>${labelsMarkup('de todo el almacén')}`;
+            bindLabels({});
             return;
         }
         panel.innerHTML = item.entity === 'AISLE' ? aislePanel(item) : elementPanel(item);
+        if (savedId(item)) bindLabels(item.entity === 'AISLE' ? { aisle_id: savedId(item) } : { element_ids: [savedId(item)] });
         const form = panel.querySelector('#itemForm');
         const change = (changes, what) => {
             const candidate = { ...item, ...changes };

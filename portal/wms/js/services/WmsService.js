@@ -36,6 +36,7 @@ export const ERRORS = {
     WAREHOUSE_NOT_EMPTY: 'El almacén tiene productos o algo apartado para un pedido: vacíalo antes.',
     ELEMENT_HOLDS_STOCK: 'Un elemento que quitas tiene productos: el almacén está en uso, muévelos antes.',
     ELEMENT_HAS_HISTORY: 'Un elemento que quitas tiene movimientos en su historial: en un almacén en uso se queda.',
+    NOTHING_TO_LABEL: 'No hay ubicaciones para esas etiquetas.',
     CITY_NOT_FOUND: 'La empresa no tiene instalaciones en esa ciudad.',
     UNKNOWN_UNIT: 'La presentación de la línea no es del producto.',
     PRODUCT_NOT_IN_CATALOG: 'El producto no está en el catálogo.',
@@ -144,6 +145,19 @@ async function uploadFile(file) {
     return key;
 }
 
+/** A short-lived address FILES signs to download a stored file, such as the labels' PDF. */
+async function fileUrl(key) {
+    const response = await fetch(`${FILES_URL}/v1/s3/download-url/${FILES_BUCKET}/${key}`,
+                                 { headers: { Authorization: `Bearer ${getToken()}` } });
+    if (!response.ok) {
+        const error = new Error(`Error ${response.status} al firmar la descarga.`);
+        error.status = response.status;
+        error.code = 'FILES_SERVICE_REJECTED';
+        throw error;
+    }
+    return (await response.json()).url;
+}
+
 export const WmsService = {
     listFacilities: () => call('/facilities'),
     createFacility: (body) => call('/facilities', send('POST', body)),
@@ -178,6 +192,7 @@ export const WmsService = {
 
     sendCatalog: (body) => call('/catalog', send('POST', body)),
     uploadFile,
+    fileUrl,
     loadCatalogFile: (body) => call('/catalog/file', send('POST', body)),
     listProducts: () => call('/products'),
     listInbound: (city) => call(`/inbound?city=${encodeURIComponent(city)}`),
@@ -193,5 +208,6 @@ export const WmsService = {
 
     move: (body) => call('/movements', send('POST', body)),
     swap: (body) => call('/movements/swap', send('POST', body)),
-    movements: (warehouseId) => call(`/warehouses/${warehouseId}/movements`)
+    movements: (warehouseId) => call(`/warehouses/${warehouseId}/movements`),
+    printLabels: (warehouseId, body) => call(`/warehouses/${warehouseId}/labels`, send('POST', body))
 };

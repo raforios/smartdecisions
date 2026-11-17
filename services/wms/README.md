@@ -55,6 +55,7 @@ All of them require `Authorization: Bearer <jwt>` unless stated otherwise.
 | `PUT` | `/v1/wms/coding` | Write the client's coding, while no warehouse is in use (ADMIN, MANAGER) |
 | `GET` | `/v1/wms/warehouses/{warehouse_id}/layout` | The inside of a warehouse: its plan in metres, aisles, elements and their locations |
 | `PUT` | `/v1/wms/warehouses/{warehouse_id}/layout` | Save the whole inside at once (ADMIN, MANAGER) |
+| `POST` | `/v1/wms/warehouses/{warehouse_id}/labels` | The labels of its locations (all, some elements or an aisle) as a PDF: thermal 100 × 50 mm, an A4 sheet of 14 or an A3 sign; code, aisle name, Code 39 barcode of the code and a QR of the label id. Stored through FILES; answers its `file_key` |
 | `GET` | `/v1/wms/warehouses/{warehouse_id}/layout-versions` | The saved versions of the inside, latest first |
 | `POST` | `/v1/wms/catalog` | VENDER sends the client's catalog of products, whole the first time and then its changes; `active: false` withdraws a product. What cannot be taken is set aside with its reason |
 | `POST` | `/v1/wms/catalog/file` | The catalog filled in the template (`tools/templates/build_wms_catalog_template.py`: Spanish headers, one row per presentation), uploaded through FILES; receives its `file_key`, reads it through FILES and removes it. Rows set aside are reported with their Excel row |

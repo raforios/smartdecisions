@@ -6,7 +6,7 @@
     names, never a parameter.
 '''
 from sqlalchemy.orm import Session
-from fastapi import APIRouter, Body, Depends, Path, Request, status
+from fastapi import APIRouter, Body, Depends, Header, Path, Request, status
 
 from core.db_connection import GET_DB_TRANSACTION
 from core.logger_config import custom_logger as logger
@@ -18,6 +18,7 @@ from controllers.wms_layout import (
     get_layout_controller,
     list_element_types_controller,
     list_warehouse_layout_versions_controller,
+    print_labels_controller,
     save_layout_controller,
     set_coding_controller
 )
@@ -30,6 +31,8 @@ from schemas.wms_layout import (
     ElementTypeIn,
     ElementTypeOut,
     ElementTypesResponse,
+    LabelsIn,
+    LabelsOut,
     LayoutIn,
     LayoutOut,
     WarehouseLayoutVersionsResponse
@@ -186,3 +189,33 @@ async def list_warehouse_layout_versions_endpoint(
         db = db, owner = owner, warehouse_id = warehouse_id,
         request = request, current_user = current_user
     )
+
+
+def labels_target(
+    warehouse_id: int = WAREHOUSE_ID,
+    labels: LabelsIn = Body(...),
+    authorization: str = Header(...)
+) -> tuple[int, LabelsIn, str]:
+    '''
+        Which warehouse, which of its locations, and the caller's token,
+        which FILES needs to store the PDF.
+
+        Returns:
+            tuple[int, LabelsIn, str]: What the controller receives.
+    '''
+    return warehouse_id, labels, authorization
+
+
+@router.post('/warehouses/{warehouse_id}/labels', response_model = LabelsOut)
+async def print_labels_endpoint(
+    request: Request,
+    target: tuple[int, LabelsIn, str] = Depends(labels_target),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(get_current_owner),
+    current_user: str = Depends(get_current_user)
+) -> LabelsOut:
+    ''' Endpoint for the labels of a warehouse's locations, as a PDF to download. '''
+    message = f'{current_user} prints {target[1].label_format.value} labels of {target[0]}.'
+    logger.info(message)
+    return await print_labels_controller(db = db, owner = owner, target = target,
+                                         request = request, current_user = current_user)

@@ -47,6 +47,9 @@ from schemas.wms_layout import (
     ElementTypeIn,
     ElementTypeOut,
     ElementTypesResponse,
+    LabelFormat,
+    LabelsIn,
+    LabelsOut,
     LayoutIn,
     LayoutOut,
     WarehouseLayoutVersionsResponse
@@ -55,7 +58,7 @@ from schemas.wms_outbound import OutboundAccepted, OutboundListResponse, Outboun
 from schemas.wms_stock import Allocation, MoveIn, MovementsResponse, PlacementIn, PlacementProposal
 from schemas.wms_stock import MovesDone, SwapIn, VehicleIn, VehicleOut, VehiclesResponse
 from schemas.wms_stock import WarehouseStockOut
-from services import wms, wms_catalog, wms_members
+from services import wms, wms_catalog, wms_labels, wms_members
 from tests.test_wms_inbound import catalog, receipt
 from tests.test_wms_outbound import _stock, order
 from tests.test_wms_placement import _warehouse
@@ -330,6 +333,20 @@ def test_the_movement_endpoints_return_their_models(
     assert audited[-5:] == [('Movement', 'RELOCATE'), ('Movement', 'SWAP'), ('Vehicle', 'CREATE'),
                             ('Vehicle', 'UPDATE'), ('Vehicle', 'DELETE')]
 
+
+
+def test_the_labels_endpoint_returns_its_model(
+    db,
+    monkeypatch
+):
+    '''The labels of a warehouse, stored through FILES, through the controller.'''
+    warehouse_id, _ = _warehouse(db)
+    monkeypatch.setattr(wms_labels, 'store_file', lambda key, data, token: key)
+    labels = LabelsIn(label_format = LabelFormat.THERMAL)
+    printed = asyncio.run(layout_controllers.print_labels_controller(
+        db = db, owner = CLIENT, target = (warehouse_id, labels, 'Bearer token'),
+        request = None, current_user = MANAGER))
+    assert isinstance(printed, LabelsOut) and printed.labels == 6
 
 def test_the_building_endpoints_return_their_models(
     db,

@@ -16,11 +16,13 @@ from schemas.wms_layout import (
     ElementTypeIn,
     ElementTypeOut,
     ElementTypesResponse,
+    LabelsIn,
+    LabelsOut,
     LayoutIn,
     LayoutOut,
     WarehouseLayoutVersionsResponse
 )
-from services import wms_coding, wms_layout, wms_layout_history, wms_layout_records
+from services import wms_coding, wms_labels, wms_layout, wms_layout_history, wms_layout_records
 
 SERVICE = 'WMS'
 
@@ -139,3 +141,19 @@ async def list_warehouse_layout_versions_controller(
         The versions of a warehouse's layout.
     '''
     return wms_layout_history.list_layout_versions(db, owner, warehouse_id)
+
+
+@handle_service_errors(SERVICE)
+@audit_event(SERVICE, 'Labels', 'CREATE', id_field = 'file_key')
+async def print_labels_controller(
+    db: Session,
+    owner: str,
+    target: tuple[int, LabelsIn, str],
+    request: Request, # pylint: disable=unused-argument
+    current_user: str # pylint: disable=unused-argument
+) -> LabelsOut:
+    '''
+        The labels of a warehouse's locations, as a PDF stored through FILES.
+    '''
+    warehouse_id, labels, auth_token = target
+    return wms_labels.print_labels(db, owner, (warehouse_id, labels), auth_token)

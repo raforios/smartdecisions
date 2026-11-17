@@ -32,6 +32,7 @@ class LayoutError(str, Enum):
     LEVELS_WITHOUT_TYPE_LEVELS = 'LEVELS_WITHOUT_TYPE_LEVELS'
     ELEMENT_HOLDS_STOCK = 'ELEMENT_HOLDS_STOCK'
     ELEMENT_HAS_HISTORY = 'ELEMENT_HAS_HISTORY'
+    NOTHING_TO_LABEL = 'NOTHING_TO_LABEL'
 
 
 class LayoutItem(str, Enum):
@@ -267,3 +268,34 @@ class WarehouseLayoutVersionsResponse(BaseModel):
         The versions of a warehouse's layout, the latest first.
     '''
     items: list[WarehouseLayoutVersionOut]
+
+
+class LabelFormat(str, Enum):
+    '''
+        How the labels of the locations are printed (Rafael, 10-nov-2026):
+        one per thermal label, several on an A4 sheet, or one per large page
+        for a sign maker.
+    '''
+    THERMAL = 'THERMAL'
+    SHEET = 'SHEET'
+    SIGN = 'SIGN'
+
+
+class LabelsIn(BaseModel):
+    '''
+        Which locations of a warehouse get their labels: every one, those of
+        some elements, or those of an aisle.
+    '''
+    label_format: LabelFormat
+    element_ids: list[int] | None = Field(None, min_length = 1,
+                                          description = 'Only these elements; by default all.')
+    aisle_id: int | None = Field(None, ge = 1, description = 'Only the elements of this aisle.')
+
+
+class LabelsOut(BaseModel):
+    '''
+        The PDF with the labels, stored through FILES for the caller to
+        download, and how many labels it holds.
+    '''
+    file_key: str
+    labels: int

@@ -125,6 +125,8 @@
 .code.is-new { color: var(--plan-selected); }
 .code-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 .code-chips .code { padding: 0.15rem 0.45rem; border-radius: 6px; background: var(--bg-alt); }
+/* Printing labels, under the data of what is selected. */
+.labels-tool { display: grid; gap: 0.4rem; margin-top: 0.8rem; padding-top: 0.8rem; border-top: 1px solid var(--border); }
 
 .recode-confirm { display: grid; gap: 0.6rem; }
 .recode-confirm h3 { margin: 0; }
