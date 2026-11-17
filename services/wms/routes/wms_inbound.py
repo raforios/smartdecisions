@@ -15,9 +15,12 @@ from controllers.wms_inbound import (
     inbound_status_controller,
     list_inbound_controller,
     list_products_controller,
+    receive_catalog_controller,
     receive_inbound_controller
 )
 from schemas.wms_inbound import (
+    CatalogAccepted,
+    CatalogIn,
     InboundAccepted,
     InboundIn,
     InboundListResponse,
@@ -83,6 +86,22 @@ async def inbound_status_endpoint(
     return await inbound_status_controller(
         db = db, owner = owner, request_id = request_id, request = request,
         current_user = current_user
+    )
+
+
+@router.post('/catalog', response_model = CatalogAccepted)
+async def receive_catalog_endpoint(
+    request: Request,
+    catalog: CatalogIn = Body(...),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(get_current_owner),
+    current_user: str = Depends(get_current_user)
+) -> CatalogAccepted:
+    ''' Endpoint for VENDER to send the catalog of products, whole or its changes. '''
+    message = f'{current_user} sends {len(catalog.items)} catalog item(s) for {owner}.'
+    logger.info(message)
+    return await receive_catalog_controller(
+        db = db, owner = owner, catalog = catalog, request = request, current_user = current_user
     )
 
 

@@ -7,13 +7,15 @@ from fastapi import Request
 
 from core.utils import audit_event, handle_service_errors
 from schemas.wms_inbound import (
+    CatalogAccepted,
+    CatalogIn,
     InboundAccepted,
     InboundIn,
     InboundListResponse,
     InboundStatusOut,
     ProductsResponse
 )
-from services import wms_inbound, wms_inbound_records
+from services import wms_catalog, wms_inbound, wms_inbound_records
 
 SERVICE = 'WMS'
 
@@ -60,6 +62,21 @@ async def list_inbound_controller(
         The receipts to place, of a city.
     '''
     return wms_inbound_records.list_inbound(db, owner, city)
+
+
+@handle_service_errors(SERVICE)
+@audit_event(SERVICE, 'Catalog', 'UPDATE')
+async def receive_catalog_controller(
+    db: Session,
+    owner: str,
+    catalog: CatalogIn,
+    request: Request, # pylint: disable=unused-argument
+    current_user: str
+) -> CatalogAccepted:
+    '''
+        Takes the client's catalog, whole or its changes.
+    '''
+    return wms_catalog.receive_catalog(db, owner, catalog, current_user)
 
 
 @handle_service_errors(SERVICE)

@@ -26,6 +26,7 @@ from schemas.wms import (
     WarehouseStatusIn
 )
 from schemas.wms_inbound import (
+    CatalogAccepted,
     InboundAccepted,
     InboundListResponse,
     InboundStatusOut,
@@ -46,7 +47,7 @@ from schemas.wms_layout import (
 from schemas.wms_outbound import OutboundAccepted, OutboundListResponse, OutboundStatusOut, PickIn
 from schemas.wms_stock import Allocation, MoveIn, MovementsResponse, PlacementIn, PlacementProposal
 from schemas.wms_stock import SwapIn, WarehouseStockOut
-from tests.test_wms_inbound import receipt
+from tests.test_wms_inbound import catalog, receipt
 from tests.test_wms_outbound import _stock, order
 from tests.test_wms_placement import _warehouse
 from tests.layout_fixtures import (  # pylint: disable=unused-import
@@ -175,9 +176,12 @@ def test_the_vender_endpoints_return_their_models(
     db,
     audited
 ):
-    '''A receipt, its status, the receipts of a city and the products.'''
+    '''The catalog, a receipt, its status, the receipts of a city and the products.'''
     common = {'db': db, 'owner': CLIENT, 'request': None, 'current_user': MANAGER}
     asyncio.run(controllers.create_facility_controller(facility = facility_in(), **common))
+    taken = asyncio.run(inbound_controllers.receive_catalog_controller(catalog = catalog(),
+                                                                       **common))
+    assert isinstance(taken, CatalogAccepted) and audited[-1] == ('Catalog', 'UPDATE')
     accepted = asyncio.run(inbound_controllers.receive_inbound_controller(
         target = (receipt(), 'NI-000123'), **common))
     status = asyncio.run(inbound_controllers.inbound_status_controller(
@@ -187,7 +191,7 @@ def test_the_vender_endpoints_return_their_models(
 
     assert isinstance(accepted, InboundAccepted) and isinstance(status, InboundStatusOut)
     assert isinstance(listed, InboundListResponse) and len(listed.items) == 1
-    assert isinstance(products, ProductsResponse) and len(products.items) == 1
+    assert isinstance(products, ProductsResponse) and len(products.items) == 2
     assert audited[-1] == ('InboundRequest', 'CREATE')
 
 

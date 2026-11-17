@@ -1,7 +1,11 @@
 '''
     Dispatch orders from VENDER and how the warehouse picks them.
 
-    An order is always accepted (Rafael, 13-nov-2026). As soon as it arrives,
+    An order is accepted with the lines that can enter (Rafael, 13 and
+    16-nov-2026): a line whose product is not in the catalog or whose
+    presentation the product lacks is set aside with its reason. A product
+    withdrawn from the catalog is still dispatched from what it left in
+    stock. As soon as the order arrives,
     each line is set aside in the locations of its city that hold its
     product (its lot when VENDER names one), oldest expiry first and, at the
     same expiry, the location holding least, so it empties first; what is
@@ -10,20 +14,18 @@
     The warehouse picks product by product, like a shopping list; each pick
     is a movement out of the locations set aside.
 '''
-import hashlib
 from collections import defaultdict
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.exceptions import InvalidInputError, RegisterAlreadyExistsError, RegisterNotFoundError
+from core.exceptions import InvalidInputError, RegisterNotFoundError
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt
-from models.wms import Facility
 from models.wms_inbound import Lot, Product
 from models.wms_outbound import OutboundLine, OutboundOrder, Reservation
 from models.wms_stock import Movement
-from schemas.wms_inbound import InboundError
+from schemas.wms_inbound import InboundError, LineRejected
 from schemas.wms_outbound import (
     INVENTORY_BREAK,
     OutboundAccepted,
@@ -36,7 +38,7 @@ from schemas.wms_outbound import (
     PickIn
 )
 from schemas.wms_stock import MovementKind
-from services.wms_inbound import same_city
+from services.wms_inbound import check_request, still_rejected
 from services.wms_stock import Spot, city_warehouses, code_order, holdings, spots_of
 
 # Quantities come with three decimals: below this, nothing is left.
@@ -158,8 +160,6 @@ def _set_aside(
             float: What could not be set aside, in base units.
     '''
     remaining = float(line.quantity) * factor_of(line)
-    if line.product_id is None or line.unit_id is None:
-        return remaining
     for spot, lot_id, available in _candidates(db, line, spots):
         if remaining <= _EPSILON:
             break
@@ -171,60 +171,52 @@ def _set_aside(
     return max(0.0, remaining)
 
 
-def _check_request(
+def _line_reason(
+    product: Product | None,
+    item: OutboundLineIn
+) -> InboundError | None:
+    '''
+        Why a line of an order cannot enter, if it cannot.
+
+        Args:
+            product (Product | None): Its product, when the catalog has it.
+            item (OutboundLineIn): The line received.
+    '''
+    if product is None:
+        return InboundError.PRODUCT_NOT_IN_CATALOG
+    if item.unit not in {unit.unit for unit in product.units}:
+        return InboundError.UNKNOWN_UNIT
+    return None
+
+
+def _sort_lines(
     db: Session,
     client: str,
-    data: OutboundIn,
-    idempotency_key: str | None
-) -> tuple[str, OutboundOrder | None]:
+    data: OutboundIn
+) -> tuple[list[OutboundLine], list[LineRejected]]:
     '''
-        The hash of what arrived and the order already sent under its key.
+        The lines of an order that enter, with their product and
+        presentation, and those set aside with their reason.
 
         Args:
             db (Session): The database session.
             client (str): The company the token names.
             data (OutboundIn): The order.
-            idempotency_key (str | None): The `Idempotency-Key` header.
-
-        Raises:
-            InvalidInputError: IDEMPOTENCY_KEY_REQUIRED.
-            RegisterAlreadyExistsError: DUPLICATE_REQUEST.
-            RegisterNotFoundError: CITY_NOT_FOUND.
     '''
-    if not idempotency_key or not idempotency_key.strip():
-        raise InvalidInputError(detail = InboundError.IDEMPOTENCY_KEY_REQUIRED.value)
-    digest = hashlib.sha256(data.model_dump_json().encode()).hexdigest()
-    sent = db.scalar(select(OutboundOrder).where(
-        OutboundOrder.client == client, OutboundOrder.idempotency_key == idempotency_key))
-    if sent is not None and sent.request_hash != digest:
-        raise RegisterAlreadyExistsError(detail = InboundError.DUPLICATE_REQUEST.value)
-    if sent is None and db.scalar(select(Facility.id).where(
-            Facility.client == client, same_city(Facility.city, data.city))) is None:
-        raise RegisterNotFoundError(detail = InboundError.CITY_NOT_FOUND.value)
-    return digest, sent
-
-
-def _line_of(
-    db: Session,
-    client: str,
-    item: OutboundLineIn,
-    number: int
-) -> OutboundLine:
-    '''
-        A line as VENDER sent it, with its product and presentation when the
-        warehouse knows them.
-
-        Args:
-            db (Session): The database session.
-            client (str): The company the token names.
-            item (OutboundLineIn): The line received.
-            number (int): Its number in the order.
-    '''
-    product = db.scalar(select(Product).where(Product.client == client, Product.sku == item.sku))
-    unit = next((one for one in product.units if one.unit == item.unit), None) if product else None
-    return OutboundLine(line_number = number, sku = item.sku, unit_name = item.unit,
-                        lot_code = item.lot, quantity = item.quantity, product = product,
-                        unit = unit)
+    products = {row.sku: row for row in db.scalars(select(Product).where(
+        Product.client == client, Product.sku.in_({item.sku for item in data.lines})))}
+    entering, rejected = [], []
+    for number, item in enumerate(data.lines, start = 1):
+        product = products.get(item.sku)
+        reason = _line_reason(product, item)
+        if reason is not None:
+            rejected.append(LineRejected(line_number = number, sku = item.sku, reason = reason))
+            continue
+        entering.append(OutboundLine(
+            line_number = number, sku = item.sku, unit_name = item.unit, lot_code = item.lot,
+            quantity = item.quantity, product = product,
+            unit = next(one for one in product.units if one.unit == item.unit)))
+    return entering, rejected
 
 
 def receive_outbound(
@@ -245,12 +237,18 @@ def receive_outbound(
             user (str): VENDER's technical user.
 
         Returns:
-            OutboundAccepted: The order's id, its status and its lines.
+            OutboundAccepted: The order's id, its status, its lines and those
+                set aside; REJECTED with no id when none entered.
     '''
-    digest, sent = _check_request(db, client, data, idempotency_key)
+    digest, sent = check_request(db, (client, OutboundOrder), data, idempotency_key)
+    entering, rejected = _sort_lines(db, client, data)
     if sent is not None:
         return OutboundAccepted(order_id = str(sent.id), status = sent.status,
-                                lines_received = len(sent.lines))
+                                lines_received = len(sent.lines),
+                                lines_rejected = still_rejected(sent, rejected))
+    if not entering:
+        return OutboundAccepted(order_id = None, status = OutboundStatus.REJECTED,
+                                lines_received = 0, lines_rejected = rejected)
     order = OutboundOrder(
         client = client, city = data.city.strip(), order_number = data.order_number,
         document_date = data.document_date, delivery_date = data.delivery_date,
@@ -261,8 +259,7 @@ def receive_outbound(
     db.add(order)
     spots = spots_of(db, client, city_warehouses(db, client, data.city))
     shortfall = 0.0
-    for index, item in enumerate(data.lines):
-        line = _line_of(db, client, item, index + 1)
+    for line in entering:
         order.lines.append(line)
         db.flush()
         shortfall += _set_aside(db, line, spots)
@@ -270,10 +267,11 @@ def receive_outbound(
         error_msg = (f'Inventory break on order {data.order_number} ({order.id}) of {client}: '
                      f'{shortfall} base unit(s) could not be set aside.')
         logger.warning(error_msg)
-    message = f'{user} sent order {data.order_number} ({order.id}) for {client} in {data.city}.'
+    message = (f'{user} sent order {data.order_number} ({order.id}) for {client} in '
+               f'{data.city}; {len(rejected)} line(s) set aside.')
     logger.info(message)
     return OutboundAccepted(order_id = str(order.id), status = order.status,
-                            lines_received = len(order.lines))
+                            lines_received = len(order.lines), lines_rejected = rejected)
 
 
 def find_order(

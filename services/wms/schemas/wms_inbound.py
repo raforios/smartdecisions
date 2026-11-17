@@ -1,15 +1,46 @@
 '''
-    WMS Schemas: the products VENDER describes and the receipts it sends
-    (`docs/wms/contrato_api.md`, version 2).
+    WMS Schemas: the client's catalog of products and the receipts VENDER
+    sends (`docs/wms/contrato_api.md`, version 3).
 
-    VENDER knows the client (its technical user's token), the city and the
-    quantities; it never knows the warehouses. A receipt waits in the city's
-    facilities until the warehouse places it.
+    The catalog comes first, whole, and then only its changes (Rafael,
+    17-nov-2026); a receipt or an order names its products by SKU, and a
+    line whose product is not in the catalog is set aside with its reason
+    while the rest enters. VENDER knows the client (its technical user's
+    token), the city and the quantities; it never knows the warehouses. A
+    receipt waits in the city's facilities until the warehouse places it.
 '''
 from datetime import date, datetime
 from enum import Enum
+from typing import Annotated
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, BeforeValidator, Field
+
+# How DETESIM's system writes a date: 20261112 (Rafael, 16-nov-2026).
+COMPACT_DATE_LENGTH = 8
+
+
+def _either_date(value: object) -> object:
+    '''
+        Takes a date as DETESIM's system writes it (`20261112`) or as the
+        contract always did (`2026-11-12`); an empty one is no date.
+
+        Args:
+            value (object): What arrived.
+    '''
+    if not isinstance(value, str):
+        return value
+    text = value.strip()
+    if not text:
+        return None
+    if len(text) == COMPACT_DATE_LENGTH and text.isdigit():
+        return f'{text[:4]}-{text[4:6]}-{text[6:]}'
+    return text
+
+
+# A date in either form both systems write (Rafael, 17-nov-2026: both are accepted).
+EitherDate = Annotated[date, BeforeValidator(_either_date)]
+# The same, when it may be missing: an empty one is no date.
+EitherDateOrNone = Annotated[date | None, BeforeValidator(_either_date)]
 
 
 class InboundError(str, Enum):
@@ -18,6 +49,12 @@ class InboundError(str, Enum):
     '''
     CITY_NOT_FOUND = 'CITY_NOT_FOUND'
     UNKNOWN_UNIT = 'UNKNOWN_UNIT'
+    PRODUCT_NOT_IN_CATALOG = 'PRODUCT_NOT_IN_CATALOG'
+    LOT_REQUIRED = 'LOT_REQUIRED'
+    EXPIRY_REQUIRED = 'EXPIRY_REQUIRED'
+    PRODUCT_DATA_REQUIRED = 'PRODUCT_DATA_REQUIRED'
+    SKU_REPEATED = 'SKU_REPEATED'
+    PRODUCT_NOT_FOUND = 'PRODUCT_NOT_FOUND'
     DUPLICATE_REQUEST = 'DUPLICATE_REQUEST'
     IDEMPOTENCY_KEY_REQUIRED = 'IDEMPOTENCY_KEY_REQUIRED'
     REQUEST_NOT_FOUND = 'REQUEST_NOT_FOUND'
@@ -54,31 +91,63 @@ class PresentationIn(BaseModel):
     weight_kg: float = Field(..., gt = 0)
 
 
-class ProductIn(BaseModel):
+class CatalogItemIn(BaseModel):
     '''
-        A product as VENDER describes it, with all its presentations.
+        A product of the catalog with all its presentations, or its
+        withdrawal (`active` false: only the SKU is needed). The base unit is
+        the presentation of factor 1. A product withdrawn is never deleted:
+        what it left in stock is still dispatched.
     '''
     sku: str = Field(..., min_length = 1, max_length = 60)
-    description: str = Field(..., min_length = 1, max_length = 200)
+    active: bool = Field(True, description = 'False withdraws it from the catalog.')
+    description: str | None = Field(None, min_length = 1, max_length = 200)
     category: str | None = Field(None, max_length = 80)
     brand: str | None = Field(None, max_length = 80)
-    tracks_lot: bool
-    tracks_expiry: bool
-    base_unit: str = Field(..., min_length = 1, max_length = 20)
-    presentations: list[PresentationIn] = Field(..., min_length = 1, max_length = 10)
+    tracks_lot: bool | None = None
+    tracks_expiry: bool | None = None
+    presentations: list[PresentationIn] = Field([], max_length = 10)
+
+
+class CatalogIn(BaseModel):
+    '''
+        The client's catalog: the first time whole, then only what changes
+        (new products, withdrawals and corrections).
+    '''
+    document_date: EitherDate
+    items: list[CatalogItemIn] = Field(..., min_length = 1, max_length = 5000)
+
+
+class LineRejected(BaseModel):
+    '''
+        A line or a product set aside, with its reason; the rest entered.
+    '''
+    line_number: int = Field(..., description = 'Its place in the message, from 1.')
+    sku: str
+    reason: InboundError
+
+
+class CatalogAccepted(BaseModel):
+    '''
+        What the catalog took from a message.
+    '''
+    created: int
+    updated: int
+    withdrawn: int
+    rejected: list[LineRejected]
 
 
 class InboundLineIn(BaseModel):
     '''
-        One line of a receipt: the product, in which presentation, how
-        much, and of which lot.
+        One line of a receipt: the product by its SKU, in which presentation,
+        how much, and of which lot. Lot and expiry are required for the
+        products that track them.
     '''
-    product: ProductIn
+    sku: str = Field(..., min_length = 1, max_length = 60)
     unit: str = Field(..., min_length = 1, max_length = 20)
     quantity: float = Field(..., gt = 0)
     lot: str | None = Field(None, max_length = 60)
-    production_date: date | None = None
-    expiry_date: date | None = None
+    production_date: EitherDateOrNone = None
+    expiry_date: EitherDateOrNone = None
 
 
 class PartyIn(BaseModel):
@@ -96,18 +165,20 @@ class InboundIn(BaseModel):
     kind: InboundKind
     city: str = Field(..., min_length = 1, max_length = 80)
     reference: str = Field(..., min_length = 1, max_length = 60)
-    document_date: date
+    document_date: EitherDate
     supplier: PartyIn | None = None
     lines: list[InboundLineIn] = Field(..., min_length = 1, max_length = 500)
 
 
 class InboundAccepted(BaseModel):
     '''
-        The immediate answer to VENDER.
+        The immediate answer to VENDER: the lines that entered and those set
+        aside. With none entering nothing is recorded (REJECTED, no id).
     '''
-    request_id: str
+    request_id: str | None
     status: InboundStatus
     lines_received: int
+    lines_rejected: list[LineRejected]
 
 
 class LineProgress(BaseModel):
@@ -157,6 +228,7 @@ class ProductOut(BaseModel):
     tracks_lot: bool
     tracks_expiry: bool
     base_unit: str
+    active: bool
     presentations: list[PresentationOut]
 
 

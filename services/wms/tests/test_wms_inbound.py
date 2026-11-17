@@ -1,19 +1,20 @@
 '''
-    Receipts from VENDER and the products they describe.
+    The catalog of products and the receipts from VENDER.
 
-    What they protect: a receipt is accepted for a city where the client has
-    a facility, with its product and presentations created and then updated
-    by the next message; a resend under the same key records nothing, and
-    another message under it is refused; a line without what its product
-    requires is refused; VENDER reads the status, never where it went.
+    What they protect: the catalog creates, corrects and withdraws products,
+    setting aside what it cannot take; a receipt is accepted for a city
+    where the client has a facility, with the lines whose product is in the
+    catalog, and the rest set aside with their reason; a resend under the
+    same key records nothing, and another message under it is refused;
+    VENDER reads the status, never where it went.
 '''
 from datetime import date
 
 import pytest
 
 from core.exceptions import InvalidInputError, RegisterAlreadyExistsError, RegisterNotFoundError
-from schemas.wms_inbound import InboundError, InboundIn, InboundKind, InboundStatus
-from services import wms, wms_inbound, wms_inbound_records
+from schemas.wms_inbound import CatalogIn, InboundError, InboundIn, InboundKind, InboundStatus
+from services import wms, wms_catalog, wms_inbound, wms_inbound_records
 from tests.layout_fixtures import (  # pylint: disable=unused-import
     CLIENT,
     MANAGER,
@@ -23,6 +24,25 @@ from tests.layout_fixtures import (  # pylint: disable=unused-import
 )
 
 VENDER = 'vender@proani.com.bo'
+SACK = {'unit': 'SACO', 'factor': 1, 'length_cm': 80, 'width_cm': 50, 'height_cm': 15,
+        'weight_kg': 40.2}
+PALLET = {'unit': 'PALET', 'factor': 40, 'length_cm': 120, 'width_cm': 100, 'height_cm': 165,
+          'weight_kg': 1630}
+
+
+def catalog(*items: dict) -> CatalogIn:
+    '''The catalog as DETESIM writes it: its date in their compact form.'''
+    return CatalogIn.model_validate({'document_date': '20261112', 'items': list(items) or [
+        {'sku': 'NUT-GALL-40', 'description': 'Alimento balanceado gallinas ponedoras 40 kg',
+         'category': 'Avícola', 'brand': 'PROANI', 'tracks_lot': True, 'tracks_expiry': True,
+         'presentations': [SACK, PALLET]},
+        {'sku': 'SAL-MIN-25', 'description': 'Sal mineralizada 25 kg', 'tracks_lot': False,
+         'tracks_expiry': False, 'presentations': [SACK]}]})
+
+
+def load_catalog(db) -> None:
+    '''Chicken feed, tracked by lot and expiry, and mineral salt, tracked by neither.'''
+    wms_catalog.receive_catalog(db, CLIENT, catalog(), VENDER)
 
 
 def receipt(
@@ -31,18 +51,8 @@ def receipt(
     **changes
 ) -> InboundIn:
     '''A receipt of chicken feed in sacks, as the contract's example.'''
-    line = {
-        'product': {
-            'sku': 'NUT-GALL-40', 'description': 'Alimento balanceado gallinas ponedoras 40 kg',
-            'category': 'Avícola', 'brand': 'PROANI', 'tracks_lot': True, 'tracks_expiry': True,
-            'base_unit': 'SACO',
-            'presentations': [
-                {'unit': 'SACO', 'factor': 1, 'length_cm': 80, 'width_cm': 50, 'height_cm': 15,
-                 'weight_kg': 40.2},
-                {'unit': 'PALET', 'factor': 40, 'length_cm': 120, 'width_cm': 100,
-                 'height_cm': 165, 'weight_kg': 1630}]},
-        'unit': 'SACO', 'quantity': quantity, 'lot': 'L-2611-07',
-        'expiry_date': date(2027, 5, 7)}
+    line = {'sku': 'NUT-GALL-40', 'unit': 'SACO', 'quantity': quantity, 'lot': 'L-2611-07',
+            'expiry_date': '2027-05-07'}
     line.update(changes)
     return InboundIn.model_validate({'kind': InboundKind.RECEIPT, 'city': ' cochabamba ',
                                      'reference': reference, 'document_date': date(2026, 11, 12),
@@ -53,13 +63,16 @@ def receipt(
 def test_a_receipt_waits_in_its_city_with_its_product(db):
     '''Accepted for Cochabamba, the product and its two presentations on record.'''
     wms.create_facility(db, CLIENT, facility_in(), MANAGER)
+    load_catalog(db)
     accepted = wms_inbound.receive_inbound(db, CLIENT, receipt(), 'NI-000123', VENDER)
 
-    assert (accepted.status, accepted.lines_received) == (InboundStatus.RECEIVED, 1)
+    assert (accepted.status, accepted.lines_received, accepted.lines_rejected) == (
+        InboundStatus.RECEIVED, 1, [])
     listed = wms_inbound_records.list_inbound(db, CLIENT, 'Cochabamba').items
     assert [(one.reference, one.supplier_name) for one in listed] == [
         ('NI-000123', 'Molinos del Valle')]
     product = wms_inbound.list_products(db, CLIENT).items[0]
+    assert (product.sku, product.base_unit, product.active) == ('NUT-GALL-40', 'SACO', True)
     assert [(one.unit, one.factor) for one in product.presentations] == [('SACO', 1), ('PALET', 40)]
     status = wms_inbound.inbound_status(db, CLIENT, int(accepted.request_id))
     assert [(one.sku, one.lot, one.quantity, one.quantity_done) for one in status.lines] == [
@@ -72,6 +85,7 @@ def test_a_receipt_waits_in_its_city_with_its_product(db):
 def test_a_resend_records_nothing_and_another_message_is_refused(db):
     '''Same key and body: same answer; same key, other body: DUPLICATE_REQUEST.'''
     wms.create_facility(db, CLIENT, facility_in(), MANAGER)
+    load_catalog(db)
     first = wms_inbound.receive_inbound(db, CLIENT, receipt(), 'NI-000123', VENDER)
     again = wms_inbound.receive_inbound(db, CLIENT, receipt(), 'NI-000123', VENDER)
     assert again.request_id == first.request_id
@@ -81,19 +95,26 @@ def test_a_resend_records_nothing_and_another_message_is_refused(db):
     assert other.value.detail == InboundError.DUPLICATE_REQUEST.value
 
 
-def test_the_next_message_updates_the_product(db):
-    '''A second receipt with the sack heavier: the product takes it.'''
-    wms.create_facility(db, CLIENT, facility_in(), MANAGER)
-    wms_inbound.receive_inbound(db, CLIENT, receipt(), 'NI-000123', VENDER)
-    heavier = receipt('NI-000124')
-    heavier.lines[0].product.presentations[0].weight_kg = 41
-    wms_inbound.receive_inbound(db, CLIENT, heavier, 'NI-000124', VENDER)
-    product = wms_inbound.list_products(db, CLIENT).items
-    assert len(product) == 1 and product[0].presentations[0].weight_kg == 41
+def test_the_catalog_creates_corrects_and_withdraws(db):
+    '''Two new; then the sack heavier and the salt withdrawn; what it cannot take is set aside.'''
+    first = wms_catalog.receive_catalog(db, CLIENT, catalog(), VENDER)
+    assert (first.created, first.updated, first.withdrawn, first.rejected) == (2, 0, 0, [])
+    heavier = {**catalog().items[0].model_dump(), 'presentations': [{**SACK, 'weight_kg': 41}]}
+    changes = wms_catalog.receive_catalog(db, CLIENT, catalog(
+        heavier, {'sku': 'SAL-MIN-25', 'active': False}, {'sku': 'NUT-GALL-40', 'active': False},
+        {'sku': 'NO-EXISTE', 'active': False}, {'sku': 'SIN-DATOS'}), VENDER)
+
+    assert (changes.created, changes.updated, changes.withdrawn) == (0, 1, 1)
+    assert [(one.line_number, one.reason) for one in changes.rejected] == [
+        (3, InboundError.SKU_REPEATED), (4, InboundError.PRODUCT_NOT_FOUND),
+        (5, InboundError.PRODUCT_DATA_REQUIRED)]
+    products = {one.sku: one for one in wms_inbound.list_products(db, CLIENT).items}
+    assert products['NUT-GALL-40'].presentations[0].weight_kg == 41
+    assert len(products['NUT-GALL-40'].presentations) == 2 and not products['SAL-MIN-25'].active
 
 
 def test_a_receipt_that_cannot_be_placed_is_refused(db):
-    '''No key, no facility in the city, an unknown presentation: nothing is recorded.'''
+    '''No key, no facility in the city: refused; no line that can enter: nothing recorded.'''
     with pytest.raises(InvalidInputError) as no_key:
         wms_inbound.receive_inbound(db, CLIENT, receipt(), ' ', VENDER)
     assert no_key.value.detail == InboundError.IDEMPOTENCY_KEY_REQUIRED.value
@@ -101,18 +122,31 @@ def test_a_receipt_that_cannot_be_placed_is_refused(db):
         wms_inbound.receive_inbound(db, CLIENT, receipt(), 'K-1', VENDER)
     assert no_city.value.detail == InboundError.CITY_NOT_FOUND.value
     wms.create_facility(db, CLIENT, facility_in(), MANAGER)
-    with pytest.raises(InvalidInputError) as unknown:
-        wms_inbound.receive_inbound(db, CLIENT, receipt(unit = 'CAJA'), 'K-2', VENDER)
-    assert unknown.value.detail == InboundError.UNKNOWN_UNIT.value
+    load_catalog(db)
+    unknown = wms_inbound.receive_inbound(db, CLIENT, receipt(unit = 'CAJA'), 'K-2', VENDER)
+    assert (unknown.request_id, unknown.status, unknown.lines_rejected[0].reason) == (
+        None, InboundStatus.REJECTED, InboundError.UNKNOWN_UNIT)
     assert not wms_inbound_records.list_inbound(db, CLIENT, None).items
 
 
-def test_real_inventory_is_accepted_without_what_it_lacks(db):
-    '''No lot, no expiry, the base named wrong: accepted; the base is the sack of factor 1.'''
+def test_only_the_lines_with_errors_are_set_aside(db):
+    '''Out of the catalog, withdrawn, without lot or a new lot without expiry: set aside.'''
     wms.create_facility(db, CLIENT, facility_in(), MANAGER)
-    message = receipt(lot = None, expiry_date = None)
-    message.lines[0].product.base_unit = 'PALET'
-    accepted = wms_inbound.receive_inbound(db, CLIENT, message, 'NI-000300', VENDER)
-    status = wms_inbound.inbound_status(db, CLIENT, int(accepted.request_id))
-    assert [(one.lot, one.quantity) for one in status.lines] == [(None, 320)]
-    assert wms_inbound.list_products(db, CLIENT).items[0].base_unit == 'SACO'
+    load_catalog(db)
+    wms_inbound.receive_inbound(db, CLIENT, receipt('NI-1', 10), 'NI-1', VENDER)
+    wms_catalog.receive_catalog(db, CLIENT, catalog({'sku': 'SAL-MIN-25', 'active': False}),
+                                VENDER)
+    good = receipt('NI-2', 5, expiry_date = '')
+    message = InboundIn.model_validate({**good.model_dump(), 'lines': [
+        good.lines[0].model_dump(), {'sku': 'NO-EXISTE', 'unit': 'SACO', 'quantity': 1},
+        {'sku': 'SAL-MIN-25', 'unit': 'SACO', 'quantity': 1},
+        {'sku': 'NUT-GALL-40', 'unit': 'SACO', 'quantity': 1},
+        {'sku': 'NUT-GALL-40', 'unit': 'SACO', 'quantity': 1, 'lot': 'L-NUEVO'}]})
+    accepted = wms_inbound.receive_inbound(db, CLIENT, message, 'NI-2', VENDER)
+
+    assert (accepted.status, accepted.lines_received) == (InboundStatus.RECEIVED, 1)
+    assert [(one.line_number, one.reason) for one in accepted.lines_rejected] == [
+        (2, InboundError.PRODUCT_NOT_IN_CATALOG), (3, InboundError.PRODUCT_NOT_IN_CATALOG),
+        (4, InboundError.LOT_REQUIRED), (5, InboundError.EXPIRY_REQUIRED)]
+    again = wms_inbound.receive_inbound(db, CLIENT, message, 'NI-2', VENDER)
+    assert again.request_id == accepted.request_id and len(again.lines_rejected) == 4

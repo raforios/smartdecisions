@@ -14,7 +14,7 @@ from enum import Enum
 
 from pydantic import BaseModel, Field
 
-from schemas.wms_inbound import LineProgress, PartyIn
+from schemas.wms_inbound import EitherDate, EitherDateOrNone, LineProgress, LineRejected, PartyIn
 
 # The reason VENDER reads when an order could not be served whole.
 INVENTORY_BREAK = 'INVENTORY_BREAK'
@@ -33,18 +33,20 @@ class OutboundError(str, Enum):
 class OutboundStatus(str, Enum):
     '''
         Where an order stands: received, being picked, picked whole, or
-        picked with a shortfall (an inventory break).
+        picked with a shortfall (an inventory break). REJECTED only answers
+        an order none of whose lines entered: nothing is recorded.
     '''
     RECEIVED = 'RECEIVED'
     IN_PROGRESS = 'IN_PROGRESS'
     COMPLETED = 'COMPLETED'
     SHORT = 'SHORT'
+    REJECTED = 'REJECTED'
 
 
 class OutboundLineIn(BaseModel):
     '''
-        One line of an order: the product, in which presentation, how much,
-        and the lot when VENDER names one.
+        One line of an order: the product by its SKU, in which presentation,
+        how much, and the lot when VENDER names one.
     '''
     sku: str = Field(..., min_length = 1, max_length = 60)
     unit: str = Field(..., min_length = 1, max_length = 20)
@@ -58,8 +60,8 @@ class OutboundIn(BaseModel):
     '''
     city: str = Field(..., min_length = 1, max_length = 80)
     order_number: str = Field(..., min_length = 1, max_length = 60)
-    document_date: date
-    delivery_date: date | None = None
+    document_date: EitherDate
+    delivery_date: EitherDateOrNone = None
     customer: PartyIn | None = None
     route_code: str | None = Field(None, max_length = 40)
     truck_code: str | None = Field(None, max_length = 40)
@@ -70,9 +72,10 @@ class OutboundAccepted(BaseModel):
     '''
         The immediate answer to VENDER.
     '''
-    order_id: str
+    order_id: str | None
     status: OutboundStatus
     lines_received: int
+    lines_rejected: list[LineRejected]
 
 
 class OutboundLineStatus(LineProgress):

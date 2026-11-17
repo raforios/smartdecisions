@@ -2,7 +2,8 @@
     WMS Models: the products VENDER describes, their presentations and lots,
     and the receipts it sends.
 
-    A product lives once per client; each message updates it. A receipt
+    A product lives once per client, in its catalog (Rafael, 16-nov-2026):
+    the catalog creates it, corrects it and withdraws it. A receipt
     belongs to a city, never to a warehouse: VENDER does not know them.
 '''
 from sqlalchemy import (
@@ -14,7 +15,8 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
-    UniqueConstraint
+    UniqueConstraint,
+    true
 )
 from sqlalchemy.orm import relationship
 
@@ -41,6 +43,8 @@ class Product(Base):  # pylint: disable=too-few-public-methods
     tracks_lot = Column(Boolean, nullable = False)
     tracks_expiry = Column(Boolean, nullable = False)
     base_unit = Column(String(20), nullable = False)
+    # Withdrawn from the catalog: no new receipts; its stock is still dispatched.
+    active = Column(Boolean, nullable = False, server_default = true())
     created_at = created_stamp()
     updated_at = Column(DateTime(timezone = True), nullable = True)
 

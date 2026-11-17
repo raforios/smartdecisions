@@ -25,14 +25,15 @@ from tests.layout_fixtures import (  # pylint: disable=unused-import
     facility_in,
     warehouse_in
 )
-from tests.test_wms_inbound import VENDER, receipt
+from tests.test_wms_inbound import VENDER, load_catalog, receipt
 
 LEVEL = LevelIn(height_m = 1.5, capacity_weight_kg = 2000)
 
 
 def _warehouse(db) -> tuple[int, list]:
-    '''A1 with an aisle, two racks of three levels beside it, and the pivot area.'''
+    '''A1 with an aisle, two racks of three levels beside it, the pivot area, and the catalog.'''
     facility_id = wms.create_facility(db, CLIENT, facility_in(), MANAGER).facility_id
+    load_catalog(db)
     warehouse_id = wms_warehouses.create_warehouse(db, CLIENT, facility_id, warehouse_in(A1),
                                                    MANAGER).warehouse_id
     types = {one.code: one.element_type_id
@@ -167,7 +168,7 @@ def test_a_new_product_is_proposed_in_empty_locations_first(db):
     wms_placement.place(db, CLIENT, sacks, PlacementIn(line_number = 1, allocations = [
         Allocation(label_id = rack1[0].label_id, quantity = 40)]), MANAGER)
     other = receipt('NI-777', 10)
-    other.lines[0].product.sku = 'SAL-MIN-25'
+    other.lines[0].sku = 'SAL-MIN-25'
     request_id = int(wms_inbound.receive_inbound(db, CLIENT, other, 'NI-777', VENDER).request_id)
     proposal = wms_placement.propose(db, CLIENT, (request_id, 1), None)
     assert proposal.proposal[0].label_id == rack1[1].label_id

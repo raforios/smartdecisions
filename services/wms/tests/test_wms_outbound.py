@@ -1,7 +1,8 @@
 '''
     Dispatch orders from VENDER.
 
-    What they protect: an order is always accepted and set aside at once,
+    What they protect: an order is accepted with the lines whose product is
+    in the catalog, and set aside at once,
     oldest expiry first, never counting twice on the same stock; what cannot
     be set aside is an inventory break that VENDER reads; the pick is
     recorded product by product out of the locations set aside, and the
@@ -12,6 +13,7 @@ from datetime import date
 import pytest
 
 from core.exceptions import InvalidInputError
+from schemas.wms_inbound import InboundError
 from schemas.wms_outbound import INVENTORY_BREAK, OutboundError, OutboundIn, OutboundStatus
 from schemas.wms_outbound import PickIn
 from schemas.wms_stock import Allocation, PlacementIn
@@ -64,7 +66,7 @@ def test_an_order_is_set_aside_oldest_expiry_first(db):
 
 
 def test_what_cannot_be_set_aside_is_an_inventory_break(db):
-    '''After 60, 100 more find 58: 42 short; an unknown SKU is short whole; both accepted.'''
+    '''After 60, 100 more find 58: 42 short; a SKU out of the catalog is set aside.'''
     _stock(db)
     wms_outbound.receive_outbound(db, CLIENT, order('PD-1', 60), 'PD-1', VENDER)
     second = wms_outbound.receive_outbound(db, CLIENT, order('PD-2', 100), 'PD-2', VENDER)
@@ -73,8 +75,8 @@ def test_what_cannot_be_set_aside_is_an_inventory_break(db):
 
     status = wms_outbound.order_status(db, CLIENT, int(second.order_id))
     assert (status.reason, status.lines[0].shortage) == (INVENTORY_BREAK, 42)
-    lost = wms_outbound.order_status(db, CLIENT, int(unknown.order_id))
-    assert (lost.reason, lost.lines[0].shortage) == (INVENTORY_BREAK, 5)
+    assert (unknown.order_id, unknown.status, unknown.lines_rejected[0].reason) == (
+        None, OutboundStatus.REJECTED, InboundError.PRODUCT_NOT_IN_CATALOG)
 
 
 def test_the_pick_takes_out_what_was_set_aside(db):
