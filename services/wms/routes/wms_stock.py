@@ -18,6 +18,7 @@ from controllers.wms_stock import (
     place_controller,
     propose_placement_controller,
     remove_vehicle_controller,
+    suggestions_controller,
     swap_controller,
     update_vehicle_controller,
     warehouse_stock_controller
@@ -31,6 +32,7 @@ from schemas.wms_stock import (
     MovesDone,
     PlacementIn,
     PlacementProposal,
+    SuggestionsResponse,
     SwapIn,
     VehicleIn,
     VehicleOut,
@@ -248,3 +250,16 @@ async def remove_vehicle_endpoint(
     logger.info(message)
     return await remove_vehicle_controller(db = db, owner = owner, vehicle_id = vehicle_id,
                                            request = request, current_user = current_user)
+
+
+@router.get('/warehouses/{warehouse_id}/suggestions', response_model = SuggestionsResponse)
+async def suggestions_endpoint(
+    request: Request,
+    warehouse_id: int = WAREHOUSE_ID,
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(get_current_owner),
+    current_user: str = Depends(get_current_user)
+) -> SuggestionsResponse:
+    ''' Endpoint for the moves suggested to reorganize a warehouse. '''
+    return await suggestions_controller(db = db, owner = owner, warehouse_id = warehouse_id,
+                                        request = request, current_user = current_user)

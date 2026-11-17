@@ -56,7 +56,8 @@ from schemas.wms_layout import (
 )
 from schemas.wms_outbound import OutboundAccepted, OutboundListResponse, OutboundStatusOut, PickIn
 from schemas.wms_stock import Allocation, MoveIn, MovementsResponse, PlacementIn, PlacementProposal
-from schemas.wms_stock import MovesDone, SwapIn, VehicleIn, VehicleOut, VehiclesResponse
+from schemas.wms_stock import MovesDone, SuggestionsResponse, SwapIn, VehicleIn, VehicleOut
+from schemas.wms_stock import VehiclesResponse
 from schemas.wms_stock import WarehouseStockOut
 from services import wms, wms_catalog, wms_labels, wms_members
 from tests.test_wms_inbound import catalog, receipt
@@ -334,6 +335,15 @@ def test_the_movement_endpoints_return_their_models(
                             ('Vehicle', 'UPDATE'), ('Vehicle', 'DELETE')]
 
 
+
+
+def test_the_suggestions_endpoint_returns_its_model(db):
+    '''The moves suggested for a warehouse, through the controller.'''
+    warehouse_id, _ = _stock(db)
+    suggested = asyncio.run(stock_controllers.suggestions_controller(
+        db = db, owner = CLIENT, warehouse_id = warehouse_id, request = None,
+        current_user = MANAGER))
+    assert isinstance(suggested, SuggestionsResponse)
 
 def test_the_labels_endpoint_returns_its_model(
     db,

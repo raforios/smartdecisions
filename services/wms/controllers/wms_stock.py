@@ -13,13 +13,14 @@ from schemas.wms_stock import (
     MovesDone,
     PlacementIn,
     PlacementProposal,
+    SuggestionsResponse,
     SwapIn,
     VehicleIn,
     VehicleOut,
     VehiclesResponse,
     WarehouseStockOut
 )
-from services import wms, wms_moves, wms_placement, wms_stock, wms_vehicles
+from services import wms, wms_moves, wms_placement, wms_stock, wms_suggestions, wms_vehicles
 
 SERVICE = 'WMS'
 
@@ -174,3 +175,17 @@ async def remove_vehicle_controller(
     '''
     facility = wms_vehicles.remove_vehicle(db, owner, vehicle_id, current_user)
     return wms_vehicles.list_vehicles(db, facility)
+
+
+@handle_service_errors(SERVICE)
+async def suggestions_controller(
+    db: Session,
+    owner: str,
+    warehouse_id: int,
+    request: Request, # pylint: disable=unused-argument
+    current_user: str # pylint: disable=unused-argument
+) -> SuggestionsResponse:
+    '''
+        The moves suggested to reorganize a warehouse.
+    '''
+    return wms_suggestions.suggestions(db, owner, warehouse_id)

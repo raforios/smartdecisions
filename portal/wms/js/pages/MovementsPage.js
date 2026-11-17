@@ -16,6 +16,26 @@ import { occupancyOf, occupancyTitle, PlanEditor } from '../plan.js';
 import { aislePart, planLabel } from '../codes.js';
 
 const KINDS = { PUTAWAY: 'Ubicación', RELOCATE: 'Movimiento', PICK: 'Salida', ADJUST: 'Ajuste' };
+// Why each move is suggested; the warehouse makes it or ignores it.
+const SUGGESTED = {
+    CONSOLIDATE: 'Juntar el mismo lote',
+    EXPIRY_LOW: 'Vence primero: al primer nivel',
+    NEARLY_EMPTY: 'Nivel casi vacío'
+};
+
+function suggestionsMarkup(items) {
+    if (!items.length) return '<p class="muted">Nada que sugerir: el almacén está ordenado.</p>';
+    return `<div class="table-wrapper"><table class="data-table">
+        <thead><tr><th>Por qué</th><th>Producto</th><th class="numeric">Cantidad</th><th>Desde</th><th>Hasta</th><th></th></tr></thead>
+        <tbody>${items.map((one, index) => `<tr>
+            <td>${SUGGESTED[one.kind] || escapeHtml(one.kind)}</td>
+            <td><strong>${escapeHtml(one.sku)}</strong>${one.lot ? ` · ${escapeHtml(one.lot)}` : ''}</td>
+            <td class="numeric">${one.quantity} ${escapeHtml(one.base_unit)}</td>
+            <td><span class="code">${escapeHtml(one.from_code)}</span></td>
+            <td><span class="code">${escapeHtml(one.to_code)}</span></td>
+            <td class="row-actions"><button type="button" class="btn btn-ghost btn-small suggested" data-index="${index}">Mover</button></td>
+        </tr>`).join('')}</tbody></table></div>`;
+}
 
 function kardexMarkup(movements) {
     return movements.slice(0, 40).map((one) => `<tr>
@@ -70,6 +90,11 @@ export async function mountMovements(host, { go, view }) {
             <section class="card plan-card"><div class="plan-host" id="planHost"></div></section>
             <aside class="card plan-panel" id="movePanel"><p class="muted">Selecciona un elemento para ver qué guarda.</p></aside>
         </div>
+        <section class="card">
+            <h3>Sugerencias</h3>
+            <p class="muted small">Movimientos que ordenarían el almacén. Sólo son sugerencias: tú decides cuáles hacer.</p>
+            <div id="suggestions"><p class="muted">Buscando sugerencias…</p></div>
+        </section>
         <section class="card">
             <h3>Kárdex</h3>
             <div class="table-wrapper"><table class="data-table">
@@ -236,4 +261,20 @@ export async function mountMovements(host, { go, view }) {
         selection.warehouse = event.target.value;
         reload();
     });
+
+    // Read after the page is drawn: the plan and the kárdex never wait for them.
+    const suggestionsHost = host.querySelector('#suggestions');
+    try {
+        const { items } = await WmsService.suggestions(current.id);
+        suggestionsHost.innerHTML = suggestionsMarkup(items);
+        suggestionsHost.addEventListener('click', (event) => {
+            const button = event.target.closest('.suggested');
+            if (!button) return;
+            const one = items[Number(button.dataset.index)];
+            moveForm(one.from_label, one, [{ label_id: one.to_label, code: one.to_code }]);
+            panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+    } catch (error) {
+        suggestionsHost.innerHTML = `<p class="muted">${escapeHtml(errorText(error, 'El servicio no respondió: no hay sugerencias por ahora.'))}</p>`;
+    }
 }

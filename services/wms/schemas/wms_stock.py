@@ -198,3 +198,41 @@ class VehiclesResponse(BaseModel):
         The vehicles of a facility, by name.
     '''
     items: list[VehicleOut]
+
+
+class SuggestionKind(str, Enum):
+    '''
+        Why a move is suggested (17-nov-2026): a product and lot spread over
+        several locations comes together; what expires first comes down to
+        the lowest level; a nearly empty level is emptied into another.
+    '''
+    CONSOLIDATE = 'CONSOLIDATE'
+    EXPIRY_LOW = 'EXPIRY_LOW'
+    NEARLY_EMPTY = 'NEARLY_EMPTY'
+
+
+class Suggestion(BaseModel):
+    '''
+        A move the warehouse may make or ignore: a product and lot, how much
+        (in its base unit), from where and to where.
+    '''
+    kind: SuggestionKind
+    sku: str
+    description: str
+    lot: str | None
+    expiry_date: date | None
+    quantity: float
+    base_unit: str
+    from_label: str
+    from_code: str
+    to_label: str
+    to_code: str
+
+
+class SuggestionsResponse(BaseModel):
+    '''
+        The moves suggested for a warehouse; each location is the origin of
+        one at most.
+    '''
+    warehouse_id: int
+    items: list[Suggestion]
