@@ -17,11 +17,13 @@ import { mountOutbound } from './pages/OutboundPage.js';
 import { mountMovements } from './pages/MovementsPage.js';
 import { mountCoding } from './pages/CodingPage.js';
 import { mountCatalog } from './pages/CatalogPage.js';
+import { mountHome } from './pages/HomePage.js';
 
-// Building the layout is one option of the menu, with its pages inside
-// (Rafael, 16-nov-2026); the operation stays at the top.
+// The WMS opens on Inicio; building the layout is one option of the menu,
+// with its pages inside (Rafael, 16-nov-2026); the operation stays at the top.
 const MENU = [
     { group: '', items: [
+        { id: 'home', label: 'Inicio', icon: 'home', mount: mountHome },
         { id: 'layout', label: 'Layout', icon: 'stock', children: [
             { id: 'facilities', label: 'Instalaciones', mount: mountFacilities },
             { id: 'plan', label: 'Plano de la instalación', mount: mountFacilityPlan },
@@ -39,7 +41,6 @@ const MENU = [
 ];
 
 const ROLE_LABELS = { ADMIN: 'Administrador', MANAGER: 'Gerente', SELLER: 'Operador', REQUESTER: 'Consulta' };
-const LAST_SECTION_KEY = 'wms_section';
 
 /** Every page with what holds it: the option it hangs from, or its group. */
 const findSection = (id) => MENU.flatMap((section) => section.items.flatMap((item) => (item.children
@@ -68,6 +69,7 @@ function menuMarkup(current) {
 }
 
 function crumbsMarkup(found) {
+    if (!found.parent) return `<span class="sd-crumb is-current" aria-current="page">${escapeHtml(found.item.label)}</span>`;
     return `<span class="sd-crumb">${escapeHtml(found.parent)}</span>` +
         window.SD_ICONS.svg('chevronRight', 'sd-crumb-sep') +
         `<span class="sd-crumb is-current" aria-current="page">${escapeHtml(found.item.label)}</span>`;
@@ -77,7 +79,7 @@ let closeMenu = () => {};
 
 /** Opens a section; a page leaving with unsaved changes may hold the user back. */
 async function show(name) {
-    const found = findSection(name) || findSection('facilities');
+    const found = findSection(name) || findSection('home');
     const view = document.getElementById('view');
     if (view.wmsLeave && !view.wmsLeave()) {
         history.replaceState(null, '', `#${view.wmsSection}`);
@@ -86,7 +88,6 @@ async function show(name) {
     document.getElementById('sdNav').innerHTML = menuMarkup(found.item.id);
     document.getElementById('sdCrumbs').innerHTML = crumbsMarkup(found);
     document.title = `${found.item.label} — WMS`;
-    sessionStorage.setItem(LAST_SECTION_KEY, found.item.id);
     if (location.hash.slice(1) !== found.item.id) history.replaceState(null, '', `#${found.item.id}`);
     closeMenu();
     const container = document.createElement('div');
@@ -121,7 +122,7 @@ const start = async () => {
         return;
     }
     const frame = window.SD_FRAME.mount({
-        homeHref: '#facilities',
+        homeHref: '#home',
         logoSrc: 'assets/bear-face.jpg',
         brandHtml: '<b>WMS</b>',
         navHtml: menuMarkup(null),
@@ -133,7 +134,8 @@ const start = async () => {
     closeMenu = frame.closeMenu;
     frame.topbar.querySelector('#logoutButton').addEventListener('click', logout);
     window.addEventListener('hashchange', () => show(location.hash.slice(1)));
-    await show(location.hash.slice(1) || sessionStorage.getItem(LAST_SECTION_KEY) || 'facilities');
+    // The WMS opens on Inicio (Rafael, 16-nov-2026); a reload keeps its page by the hash.
+    await show(location.hash.slice(1) || 'home');
 };
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);

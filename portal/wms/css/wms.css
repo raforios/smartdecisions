@@ -256,3 +256,16 @@
     .site-layout { grid-template-columns: 1fr; }
     .site-map, .site-map-tall { height: 380px; }
 }
+
+/* ------------------------------------------------------------ Inicio -- */
+
+/* The warehouses of a facility: each one opens its summary below. */
+.home-warehouses { display: grid; gap: 0.5rem; }
+.home-warehouse {
+    display: flex; align-items: center; gap: 0.5rem; width: 100%; padding: 0.6rem 0.8rem;
+    border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel);
+    color: var(--text); font: inherit; font-size: var(--fs-text); text-align: left; cursor: pointer;
+}
+.home-warehouse:hover { border-color: var(--accent); }
+.home-warehouse.is-active { border-color: var(--accent); background: var(--accent-3); }
+.home-warehouse .badge { margin-left: auto; }
