@@ -8,6 +8,7 @@ from fastapi import Request
 from core.utils import audit_event, handle_service_errors
 from schemas.wms_inbound import (
     CatalogAccepted,
+    CatalogFileIn,
     CatalogIn,
     InboundAccepted,
     InboundIn,
@@ -77,6 +78,22 @@ async def receive_catalog_controller(
         Takes the client's catalog, whole or its changes.
     '''
     return wms_catalog.receive_catalog(db, owner, catalog, current_user)
+
+
+@handle_service_errors(SERVICE)
+@audit_event(SERVICE, 'Catalog', 'UPDATE')
+async def receive_catalog_file_controller(
+    db: Session,
+    owner: str,
+    target: tuple[CatalogFileIn, str],
+    request: Request, # pylint: disable=unused-argument
+    current_user: str
+) -> CatalogAccepted:
+    '''
+        Takes the catalog the client filled in the template.
+    '''
+    catalog_file, auth_token = target
+    return wms_catalog.receive_catalog_file(db, owner, catalog_file, current_user, auth_token)
 
 
 @handle_service_errors(SERVICE)

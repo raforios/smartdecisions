@@ -13,7 +13,15 @@ from datetime import date
 import pytest
 
 from core.exceptions import InvalidInputError, RegisterAlreadyExistsError, RegisterNotFoundError
-from schemas.wms_inbound import CatalogIn, InboundError, InboundIn, InboundKind, InboundStatus
+from schemas.wms_inbound import (
+    CATALOG_COLUMNS,
+    CatalogFileIn,
+    CatalogIn,
+    InboundError,
+    InboundIn,
+    InboundKind,
+    InboundStatus
+)
 from services import wms, wms_catalog, wms_inbound, wms_inbound_records
 from tests.layout_fixtures import (  # pylint: disable=unused-import
     CLIENT,
@@ -24,6 +32,7 @@ from tests.layout_fixtures import (  # pylint: disable=unused-import
 )
 
 VENDER = 'vender@proani.com.bo'
+CATALOG_HEADERS = {column.field: column.header for column in CATALOG_COLUMNS}
 SACK = {'unit': 'SACO', 'factor': 1, 'length_cm': 80, 'width_cm': 50, 'height_cm': 15,
         'weight_kg': 40.2}
 PALLET = {'unit': 'PALET', 'factor': 40, 'length_cm': 120, 'width_cm': 100, 'height_cm': 165,
@@ -150,3 +159,49 @@ def test_only_the_lines_with_errors_are_set_aside(db):
         (4, InboundError.LOT_REQUIRED), (5, InboundError.EXPIRY_REQUIRED)]
     again = wms_inbound.receive_inbound(db, CLIENT, message, 'NI-2', VENDER)
     assert again.request_id == accepted.request_id and len(again.lines_rejected) == 4
+
+
+def _row(**cells) -> dict:
+    '''A row of the template as FILES reads it: an empty cell comes as NaN.'''
+    row = {column.header: float('nan') for column in CATALOG_COLUMNS}
+    row.update({CATALOG_HEADERS[field]: value for field, value in cells.items()})
+    return row
+
+
+def test_the_template_is_read_by_code_with_a_presentation_per_row(
+    db,
+    monkeypatch
+):
+    '''Two rows make one product; a withdrawal, a bad cell and a row without code are reported.'''
+    removed = []
+    rows = [
+        _row(sku = 'NUT-GALL-40', description = 'Gallinas 40 kg', tracks_lot = 'Sí',
+             tracks_expiry = 'sí', unit = 'SACO', factor = 1, barcode = 7771234500012.0,
+             length_cm = 80, width_cm = 50, height_cm = 15, weight_kg = 40.2),
+        _row(sku = 'NUT-GALL-40', unit = 'PALET', factor = 40, length_cm = 120, width_cm = 100,
+             height_cm = 165, weight_kg = 1630),
+        _row(),
+        _row(sku = 'OMO01', active = 'No'),
+        _row(sku = 4512, description = 'Malo', tracks_lot = 'Quizá', tracks_expiry = 'No',
+             unit = 'CAJA', factor = 1, length_cm = 1, width_cm = 1, height_cm = 1, weight_kg = 1),
+        _row(description = 'Sin código')]
+    monkeypatch.setattr(wms_catalog, 'read_file_rows', lambda key, token: rows)
+    monkeypatch.setattr(wms_catalog, 'delete_stored_file', lambda key, token: removed.append(key))
+    taken = wms_catalog.receive_catalog_file(
+        db, CLIENT, CatalogFileIn(file_key = 'catalogo.xlsx', document_date = '20261117'),
+        VENDER, 'Bearer x')
+
+    assert (taken.created, removed) == (1, ['catalogo.xlsx'])
+    assert [(one.line_number, one.sku, one.reason) for one in taken.rejected] == [
+        (5, 'OMO01', InboundError.PRODUCT_NOT_FOUND),
+        (6, '4512', InboundError.PRODUCT_DATA_INVALID),
+        (7, '', InboundError.PRODUCT_DATA_REQUIRED)]
+    product = wms_inbound.list_products(db, CLIENT).items[0]
+    assert [(one.unit, one.barcode) for one in product.presentations] == [
+        ('SACO', '7771234500012'), ('PALET', None)]
+    monkeypatch.setattr(wms_catalog, 'read_file_rows', lambda key, token: [_row()])
+    with pytest.raises(InvalidInputError) as empty:
+        wms_catalog.receive_catalog_file(
+            db, CLIENT, CatalogFileIn(file_key = 'vacio.xlsx', document_date = '2026-11-17'),
+            VENDER, 'Bearer x')
+    assert empty.value.detail == InboundError.EMPTY_FILE.value

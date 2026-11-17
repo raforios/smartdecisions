@@ -27,6 +27,7 @@ from schemas.wms import (
 )
 from schemas.wms_inbound import (
     CatalogAccepted,
+    CatalogFileIn,
     InboundAccepted,
     InboundListResponse,
     InboundStatusOut,
@@ -47,6 +48,7 @@ from schemas.wms_layout import (
 from schemas.wms_outbound import OutboundAccepted, OutboundListResponse, OutboundStatusOut, PickIn
 from schemas.wms_stock import Allocation, MoveIn, MovementsResponse, PlacementIn, PlacementProposal
 from schemas.wms_stock import SwapIn, WarehouseStockOut
+from services import wms_catalog
 from tests.test_wms_inbound import catalog, receipt
 from tests.test_wms_outbound import _stock, order
 from tests.test_wms_placement import _warehouse
@@ -193,6 +195,26 @@ def test_the_vender_endpoints_return_their_models(
     assert isinstance(listed, InboundListResponse) and len(listed.items) == 1
     assert isinstance(products, ProductsResponse) and len(products.items) == 2
     assert audited[-1] == ('InboundRequest', 'CREATE')
+
+
+def test_the_catalog_file_endpoint_returns_its_model(
+    db,
+    audited,
+    monkeypatch
+):
+    '''The catalog filled in the template; FILES is replaced by the rows it would give.'''
+    common = {'db': db, 'owner': CLIENT, 'request': None, 'current_user': MANAGER}
+    row = {'Código': 'SAL-MIN-25', 'Descripción': 'Sal mineralizada 25 kg', 'Controla lote': 'No',
+           'Controla vencimiento': 'No', 'Presentación': 'BOLSA', 'Factor': 1, 'Largo (cm)': 60,
+           'Ancho (cm)': 40, 'Alto (cm)': 12, 'Peso (kg)': 25.1}
+    monkeypatch.setattr(wms_catalog, 'read_file_rows', lambda key, token: [row])
+    monkeypatch.setattr(wms_catalog, 'delete_stored_file', lambda key, token: None)
+    taken = asyncio.run(inbound_controllers.receive_catalog_file_controller(target = (
+        CatalogFileIn(file_key = 'catalogo.xlsx', document_date = '20261117'), 'Bearer x'),
+        **common))
+
+    assert isinstance(taken, CatalogAccepted) and taken.created == 1
+    assert audited[-1] == ('Catalog', 'UPDATE')
 
 
 def test_the_stock_endpoints_return_their_models(

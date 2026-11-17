@@ -16,10 +16,12 @@ from controllers.wms_inbound import (
     list_inbound_controller,
     list_products_controller,
     receive_catalog_controller,
+    receive_catalog_file_controller,
     receive_inbound_controller
 )
 from schemas.wms_inbound import (
     CatalogAccepted,
+    CatalogFileIn,
     CatalogIn,
     InboundAccepted,
     InboundIn,
@@ -102,6 +104,35 @@ async def receive_catalog_endpoint(
     logger.info(message)
     return await receive_catalog_controller(
         db = db, owner = owner, catalog = catalog, request = request, current_user = current_user
+    )
+
+
+def catalog_file_target(
+    catalog_file: CatalogFileIn = Body(...),
+    authorization: str = Header(...)
+) -> tuple[CatalogFileIn, str]:
+    '''
+        The uploaded file and the caller's token, which FILES needs to read it.
+
+        Returns:
+            tuple[CatalogFileIn, str]: What the controller receives.
+    '''
+    return catalog_file, authorization
+
+
+@router.post('/catalog/file', response_model = CatalogAccepted)
+async def receive_catalog_file_endpoint(
+    request: Request,
+    target: tuple[CatalogFileIn, str] = Depends(catalog_file_target),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(get_current_owner),
+    current_user: str = Depends(get_current_user)
+) -> CatalogAccepted:
+    ''' Endpoint for the catalog filled in the template and uploaded through FILES. '''
+    message = f'{current_user} loads the catalog file {target[0].file_key} for {owner}.'
+    logger.info(message)
+    return await receive_catalog_file_controller(
+        db = db, owner = owner, target = target, request = request, current_user = current_user
     )
 
 

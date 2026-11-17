@@ -9,6 +9,7 @@
     token), the city and the quantities; it never knows the warehouses. A
     receipt waits in the city's facilities until the warehouse places it.
 '''
+from dataclasses import dataclass
 from datetime import date, datetime
 from enum import Enum
 from typing import Annotated
@@ -55,6 +56,8 @@ class InboundError(str, Enum):
     PRODUCT_DATA_REQUIRED = 'PRODUCT_DATA_REQUIRED'
     SKU_REPEATED = 'SKU_REPEATED'
     PRODUCT_NOT_FOUND = 'PRODUCT_NOT_FOUND'
+    PRODUCT_DATA_INVALID = 'PRODUCT_DATA_INVALID'
+    EMPTY_FILE = 'EMPTY_FILE'
     DUPLICATE_REQUEST = 'DUPLICATE_REQUEST'
     IDEMPOTENCY_KEY_REQUIRED = 'IDEMPOTENCY_KEY_REQUIRED'
     REQUEST_NOT_FOUND = 'REQUEST_NOT_FOUND'
@@ -115,6 +118,50 @@ class CatalogIn(BaseModel):
     '''
     document_date: EitherDate
     items: list[CatalogItemIn] = Field(..., min_length = 1, max_length = 5000)
+
+
+class CatalogFileIn(BaseModel):
+    '''
+        A catalog the client filled in the template and uploaded through
+        FILES: the endpoint receives its key, reads it and removes it.
+    '''
+    file_key: str = Field(..., min_length = 1, max_length = 300)
+    document_date: EitherDate
+
+
+@dataclass(frozen = True)
+class CatalogColumn:
+    '''
+        A column of the catalog template: the API field and the Spanish
+        header the client reads.
+    '''
+    field: str
+    header: str
+
+
+# The template: one row per presentation, the product's data repeated on each
+# (a withdrawal is one row with its code and «No» under «Activo»). The single
+# definition of its columns; the reader and the template are derived from it.
+CATALOG_COLUMNS: tuple[CatalogColumn, ...] = (
+    CatalogColumn('sku', 'Código'),
+    CatalogColumn('description', 'Descripción'),
+    CatalogColumn('category', 'Categoría'),
+    CatalogColumn('brand', 'Marca'),
+    CatalogColumn('tracks_lot', 'Controla lote'),
+    CatalogColumn('tracks_expiry', 'Controla vencimiento'),
+    CatalogColumn('active', 'Activo'),
+    CatalogColumn('unit', 'Presentación'),
+    CatalogColumn('factor', 'Factor'),
+    CatalogColumn('barcode', 'Código de barras'),
+    CatalogColumn('length_cm', 'Largo (cm)'),
+    CatalogColumn('width_cm', 'Ancho (cm)'),
+    CatalogColumn('height_cm', 'Alto (cm)'),
+    CatalogColumn('weight_kg', 'Peso (kg)')
+)
+CATALOG_HEADER_TO_FIELD: dict[str, str] = {column.header: column.field
+                                           for column in CATALOG_COLUMNS}
+# The words the client writes under «Controla lote», «Controla vencimiento» and «Activo».
+YES_NO_LABELS: dict[str, bool] = {'sí': True, 'si': True, 'no': False}
 
 
 class LineRejected(BaseModel):
