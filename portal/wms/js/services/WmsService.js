@@ -73,7 +73,7 @@ export function errorText(error, fallback) {
 /** The lines a message set aside, each with why: «línea 2 (NO-EXISTE): el producto no está…». */
 export function rejectedText(rejected) {
     return rejected.map((one) => `línea ${one.line_number} (${one.sku}): ` +
-        `${(ERRORS[one.reason] || 'no entró.').replace(/^./, (first) => first.toLowerCase())}`).join('; ');
+        `${(ERRORS[one.reason] || 'no entró').replace(/^./, (first) => first.toLowerCase()).replace(/\.$/, '')}`).join('; ');
 }
 
 async function call(path, options = {}) {
