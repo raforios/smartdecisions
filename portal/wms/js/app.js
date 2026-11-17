@@ -19,8 +19,8 @@ import { mountCoding } from './pages/CodingPage.js';
 import { mountCatalog } from './pages/CatalogPage.js';
 import { mountHome } from './pages/HomePage.js';
 
-// The WMS opens on Inicio; building the layout is one option of the menu,
-// with its pages inside (Rafael, 16-nov-2026); the operation stays at the top.
+// The WMS opens on Inicio; building the layout and the operation are each one
+// option of the menu, with their pages inside (Rafael, 16 and 17-nov-2026).
 const MENU = [
     { group: '', items: [
         { id: 'home', label: 'Inicio', icon: 'home', mount: mountHome },
@@ -30,13 +30,13 @@ const MENU = [
             { id: 'warehouse', label: 'Layout del almacén', mount: mountWarehouse },
             { id: 'coding', label: 'Codificación', mount: mountCoding },
             { id: 'history', label: 'Historial del layout', mount: mountHistory }
+        ] },
+        { id: 'operation', label: 'Operación', icon: 'commerce', children: [
+            { id: 'catalog', label: 'Catálogo', mount: mountCatalog },
+            { id: 'inbound', label: 'Ingresos', mount: mountInbound },
+            { id: 'outbound', label: 'Salidas', mount: mountOutbound },
+            { id: 'movements', label: 'Movimientos', mount: mountMovements }
         ] }
-    ] },
-    { group: 'Operación', items: [
-        { id: 'catalog', label: 'Catálogo', icon: 'purchases', mount: mountCatalog },
-        { id: 'inbound', label: 'Ingresos', icon: 'download', mount: mountInbound },
-        { id: 'outbound', label: 'Salidas', icon: 'upload', mount: mountOutbound },
-        { id: 'movements', label: 'Movimientos', icon: 'refresh', mount: mountMovements }
     ] }
 ];
 
