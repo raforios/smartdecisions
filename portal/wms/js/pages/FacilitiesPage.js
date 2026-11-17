@@ -15,6 +15,11 @@ import { mountSiteMap } from '../siteMap.js';
 import { errorText } from '../services/WmsService.js';
 import { createSample, deleteFacility, listFacilities, listWarehouses, saveFacility } from '../store.js';
 import { escapeHtml, icon, notify, selection, squareMetres } from '../ui.js';
+import { getRole } from '../../common/js/session/auth.js';
+import { mountMembers } from './membersPanel.js';
+
+// Who gives and takes the roles in a facility: the company's managers.
+const MANAGERS = ['ADMIN', 'MANAGER'];
 
 const FIELDS = [
     ['code', 'Código', 'text'], ['name', 'Nombre', 'text'], ['city', 'Ciudad', 'text'],
@@ -83,6 +88,7 @@ export async function mountFacilities(host, { go }) {
     const facilities = await listFacilities();
     const counts = await Promise.all(facilities.map((one) => listWarehouses(one.id)));
     const inUse = counts.map((warehouses) => warehouses.some((one) => one.in_use));
+    const managing = MANAGERS.includes(getRole());
     host.innerHTML = `
         <header class="sd-page-head"><div>
             <h1>Instalaciones</h1>
@@ -90,10 +96,10 @@ export async function mountFacilities(host, { go }) {
                Cada usuario trabaja en una instalación.</p>
         </div></header>
         <section class="card">
-            <div class="form-actions">
+            ${managing ? `<div class="form-actions">
                 <button type="button" class="btn btn-primary" data-btn-icon="plus" id="facilityNew">Nueva instalación</button>
                 <button type="button" class="btn btn-ghost" data-btn-icon="refresh" id="facilitySample">Crear el ejemplo</button>
-            </div>
+            </div>` : ''}
             <div class="table-wrapper"><table class="data-table">
                 <thead><tr><th>Código</th><th>Nombre</th><th>Ciudad</th><th>Estado</th><th class="numeric">Almacenes</th>
                     <th class="numeric">Superficie</th><th></th></tr></thead>
@@ -109,7 +115,8 @@ export async function mountFacilities(host, { go }) {
                         <td class="row-actions">
                             <button type="button" class="btn-icon open" data-tip="Abrir el plano" aria-label="Abrir el plano">${icon('play')}</button>
                             <button type="button" class="btn-icon edit" data-tip="Corregir" aria-label="Corregir">${icon('edit')}</button>
-                            ${inUse[index] ? '' : `
+                            ${managing ? `<button type="button" class="btn-icon people" data-tip="Personas" aria-label="Personas">${icon('clients')}</button>` : ''}
+                            ${inUse[index] || !managing ? '' : `
                             <button type="button" class="btn-icon remove" data-tip="Eliminar" aria-label="Eliminar">${icon('trash')}</button>`}
                         </td>
                     </tr>`).join('') || '<tr class="empty-row"><td colspan="7">Todavía no hay instalaciones.</td></tr>'}
@@ -239,8 +246,9 @@ export async function mountFacilities(host, { go }) {
         editor.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
 
-    host.querySelector('#facilityNew').addEventListener('click', () => openEditor(null));
-    host.querySelector('#facilitySample').addEventListener('click', async (event) => {
+    // Only the company's managers create facilities (the service refuses anybody else too).
+    host.querySelector('#facilityNew')?.addEventListener('click', () => openEditor(null));
+    host.querySelector('#facilitySample')?.addEventListener('click', async (event) => {
         closeEditor();
         const done = window.SD_UI.setButtonBusy(event.currentTarget, 'Creando…');
         try {
@@ -260,6 +268,10 @@ export async function mountFacilities(host, { go }) {
         if (!row) return;
         const facility = facilities.find((one) => one.id === row.dataset.id);
         if (event.target.closest('.edit')) openEditor(facility);
+        if (event.target.closest('.people')) {
+            closeEditor();
+            mountMembers(editor, facility, closeEditor);
+        }
         if (event.target.closest('.remove')) confirmDelete(facility, counts[facilities.indexOf(facility)].length);
         if (event.target.closest('.open')) {
             selection.facility = facility.id;
