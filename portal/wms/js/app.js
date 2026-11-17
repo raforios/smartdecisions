@@ -16,6 +16,7 @@ import { mountInbound } from './pages/InboundPage.js';
 import { mountOutbound } from './pages/OutboundPage.js';
 import { mountMovements } from './pages/MovementsPage.js';
 import { mountCoding } from './pages/CodingPage.js';
+import { mountCatalog } from './pages/CatalogPage.js';
 
 // Building the layout is one option of the menu, with its pages inside
 // (Rafael, 16-nov-2026); the operation stays at the top.
@@ -30,6 +31,7 @@ const MENU = [
         ] }
     ] },
     { group: 'Operación', items: [
+        { id: 'catalog', label: 'Catálogo', icon: 'purchases', mount: mountCatalog },
         { id: 'inbound', label: 'Ingresos', icon: 'download', mount: mountInbound },
         { id: 'outbound', label: 'Salidas', icon: 'upload', mount: mountOutbound },
         { id: 'movements', label: 'Movimientos', icon: 'refresh', mount: mountMovements }

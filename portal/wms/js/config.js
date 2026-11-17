@@ -23,3 +23,8 @@ export const REMEMBER_EMAIL_KEY = 'wms_login_email';
 // is served from localhost.
 export const WMS_URL = 'https://api.bearsoft.com.bo';
 export const WMS_URL_LOCAL = 'http://localhost:3005';
+
+// FILES signs the upload of a file the WMS reads (the catalog template): the
+// bytes go straight to the bucket, and the WMS reads them through FILES.
+export const FILES_URL = 'https://api.bearsoft.com.bo';
+export const FILES_BUCKET = 'ml-data-file-handler';

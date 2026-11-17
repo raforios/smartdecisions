@@ -6,7 +6,7 @@
  */
 import { resolveBases, request } from '../../common/js/session/apiClient.js';
 import { getToken } from '../../common/js/session/auth.js';
-import { WMS_URL, WMS_URL_LOCAL } from '../config.js';
+import { FILES_BUCKET, FILES_URL, WMS_URL, WMS_URL_LOCAL } from '../config.js';
 
 const BASES = resolveBases({ remote: WMS_URL, local: WMS_URL_LOCAL });
 const ROOT = '/v1/wms';
@@ -41,6 +41,11 @@ export const ERRORS = {
     PRODUCT_NOT_IN_CATALOG: 'El producto no está en el catálogo.',
     LOT_REQUIRED: 'El producto se controla por lote: falta el lote.',
     EXPIRY_REQUIRED: 'El producto se controla por vencimiento: falta la fecha.',
+    PRODUCT_DATA_INVALID: 'Un dato del producto no es válido: un Sí/No, un número o una medida.',
+    EMPTY_FILE: 'El archivo no tiene productos.',
+    FILES_SERVICE_UNREACHABLE: 'El servicio de archivos no respondió.',
+    FILES_SERVICE_REJECTED: 'El servicio de archivos no pudo leer el archivo.',
+    FILES_SERVICE_NOT_CONFIGURED: 'El WMS todavía no está conectado al servicio de archivos.',
     PRODUCT_DATA_REQUIRED: 'Faltan la descripción, el control de lote y vencimiento o las presentaciones.',
     SKU_REPEATED: 'El producto vino dos veces en el mismo envío.',
     DUPLICATE_REQUEST: 'Ya llegó otro ingreso con esa clave.',
@@ -70,10 +75,15 @@ export function errorText(error, fallback) {
     return ERRORS[error?.code] || fallback;
 }
 
+/** Why a line or a product was set aside, in a few words and without the final stop. */
+export function reasonText(code) {
+    return (ERRORS[code] || 'No entró').replace(/\.$/, '');
+}
+
 /** The lines a message set aside, each with why: «línea 2 (NO-EXISTE): el producto no está…». */
 export function rejectedText(rejected) {
     return rejected.map((one) => `línea ${one.line_number} (${one.sku}): ` +
-        `${(ERRORS[one.reason] || 'no entró').replace(/^./, (first) => first.toLowerCase()).replace(/\.$/, '')}`).join('; ');
+        `${reasonText(one.reason).replace(/^./, (first) => first.toLowerCase())}`).join('; ');
 }
 
 async function call(path, options = {}) {
@@ -103,6 +113,34 @@ async function call(path, options = {}) {
 
 const send = (method, body) => ({ method, body: JSON.stringify(body) });
 
+const SHEET_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+/**
+ * Uploads a file the WMS will read: FILES signs the PUT, the bytes go
+ * straight to the bucket's root (a file read once and removed), and only its
+ * key travels to the WMS.
+ */
+async function uploadFile(file) {
+    const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` };
+    const signed = await fetch(`${FILES_URL}/v1/s3/upload-presigned`, { method: 'POST', headers, body: JSON.stringify({
+        bucket_name: FILES_BUCKET, file_path: '', validation: false, content_type: SHEET_TYPE,
+        file_name: `${Date.now()}_${file.name.replace(/[^\w.-]+/g, '_')}` }) });
+    if (!signed.ok) {
+        const error = new Error(`Error ${signed.status} al firmar la subida.`);
+        error.status = signed.status;
+        error.code = 'FILES_SERVICE_REJECTED';
+        throw error;
+    }
+    const { presigned_url: url, file_key: key } = await signed.json();
+    const put = await fetch(url, { method: 'PUT', headers: { 'Content-Type': SHEET_TYPE }, body: file });
+    if (!put.ok) {
+        const error = new Error(`Error ${put.status} al subir el archivo.`);
+        error.code = 'FILES_SERVICE_UNREACHABLE';
+        throw error;
+    }
+    return key;
+}
+
 export const WmsService = {
     listFacilities: () => call('/facilities'),
     createFacility: (body) => call('/facilities', send('POST', body)),
@@ -127,6 +165,9 @@ export const WmsService = {
     warehouseLayoutVersions: (warehouseId) => call(`/warehouses/${warehouseId}/layout-versions`),
 
     sendCatalog: (body) => call('/catalog', send('POST', body)),
+    uploadFile,
+    loadCatalogFile: (body) => call('/catalog/file', send('POST', body)),
+    listProducts: () => call('/products'),
     listInbound: (city) => call(`/inbound?city=${encodeURIComponent(city)}`),
     sendInbound: (body, key) => call('/inbound', { ...send('POST', body), headers: { 'Idempotency-Key': key } }),
     proposal: (requestId, lineNumber, labelId) => call(`/inbound/${requestId}/lines/${lineNumber}/proposal` +
