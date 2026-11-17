@@ -66,8 +66,7 @@ export const ERRORS = {
     SAME_LOCATION: 'Es la misma ubicación.',
     STOCK_NOT_HERE: 'Esa ubicación no tiene tanto de ese producto.',
     STOCK_RESERVED: 'Parte de eso está apartado para un pedido: no se mueve.',
-    PIVOT_REQUIRED: 'El intercambio necesita un área pivote en el almacén.',
-    PIVOT_IN_SWAP: 'El área pivote no puede ser una de las dos ubicaciones que se intercambian.',
+    VEHICLE_NOT_FOUND: 'Ese vehículo no existe o no es de esta instalación.',
     PRODUCT_NOT_FOUND: 'Ese producto no existe.',
     ROLE_NOT_ALLOWED: 'Tu rol no permite esta acción.'
 };
@@ -155,6 +154,10 @@ export const WmsService = {
     saveMember: (facilityId, body) => call(`/facilities/${facilityId}/members`, send('PUT', body)),
     removeMember: (facilityId, email) => call(`/facilities/${facilityId}/members/${encodeURIComponent(email)}`,
                                              { method: 'DELETE' }),
+    listVehicles: (facilityId) => call(`/facilities/${facilityId}/vehicles`),
+    createVehicle: (facilityId, body) => call(`/facilities/${facilityId}/vehicles`, send('POST', body)),
+    updateVehicle: (vehicleId, body) => call(`/vehicles/${vehicleId}`, send('PUT', body)),
+    removeVehicle: (vehicleId) => call(`/vehicles/${vehicleId}`, { method: 'DELETE' }),
 
     listWarehouses: (facilityId) => call(`/facilities/${facilityId}/warehouses`),
     createWarehouse: (facilityId, body) => call(`/facilities/${facilityId}/warehouses`, send('POST', body)),

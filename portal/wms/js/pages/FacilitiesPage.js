@@ -17,6 +17,7 @@ import { createSample, deleteFacility, listFacilities, listWarehouses, saveFacil
 import { escapeHtml, icon, notify, selection, squareMetres } from '../ui.js';
 import { getRole } from '../../common/js/session/auth.js';
 import { mountMembers } from './membersPanel.js';
+import { mountVehicles } from './vehiclesPanel.js';
 
 // Who gives and takes the roles in a facility: the company's managers.
 const MANAGERS = ['ADMIN', 'MANAGER'];
@@ -115,6 +116,7 @@ export async function mountFacilities(host, { go }) {
                         <td class="row-actions">
                             <button type="button" class="btn-icon open" data-tip="Abrir el plano" aria-label="Abrir el plano">${icon('play')}</button>
                             <button type="button" class="btn-icon edit" data-tip="Corregir" aria-label="Corregir">${icon('edit')}</button>
+                            <button type="button" class="btn-icon vehicles" data-tip="Vehículos" aria-label="Vehículos">${icon('routes')}</button>
                             ${managing ? `<button type="button" class="btn-icon people" data-tip="Personas" aria-label="Personas">${icon('clients')}</button>` : ''}
                             ${inUse[index] || !managing ? '' : `
                             <button type="button" class="btn-icon remove" data-tip="Eliminar" aria-label="Eliminar">${icon('trash')}</button>`}
@@ -268,6 +270,10 @@ export async function mountFacilities(host, { go }) {
         if (!row) return;
         const facility = facilities.find((one) => one.id === row.dataset.id);
         if (event.target.closest('.edit')) openEditor(facility);
+        if (event.target.closest('.vehicles')) {
+            closeEditor();
+            mountVehicles(editor, facility, closeEditor);
+        }
         if (event.target.closest('.people')) {
             closeEditor();
             mountMembers(editor, facility, closeEditor);

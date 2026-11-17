@@ -40,7 +40,9 @@ export const selection = {
     get facility() { return sessionStorage.getItem('wms_facility'); },
     set facility(id) { sessionStorage.setItem('wms_facility', id); },
     get warehouse() { return sessionStorage.getItem('wms_warehouse'); },
-    set warehouse(id) { sessionStorage.setItem('wms_warehouse', id); }
+    set warehouse(id) { sessionStorage.setItem('wms_warehouse', id); },
+    get vehicle() { return sessionStorage.getItem('wms_vehicle'); },
+    set vehicle(id) { sessionStorage.setItem('wms_vehicle', id); }
 };
 
 /** A number from a form field, or the fallback when it is empty or not a number. */

@@ -4,9 +4,10 @@
  * Select an element to see what each level holds. «Mover» on a product, or
  * dragging it from the panel onto another element of the plan, moves all or
  * part of it straight to the location chosen (Rafael, 17-nov-2026: the
- * direct move had to be visible). «Intercambiar» exchanges two locations through the
- * pivot area in three steps, all of them recorded. What an order set aside
- * does not move.
+ * direct move had to be visible). «Intercambiar» exchanges two locations
+ * straight, each way recorded. Moving with one of the facility's vehicles
+ * also says how many trips it takes; by hand needs none. What an order set
+ * aside does not move.
  */
 import { WmsService, errorText } from '../services/WmsService.js';
 import { elementTypes, listFacilities, listWarehouses, warehouseLayout } from '../store.js';
@@ -42,21 +43,24 @@ export async function mountMovements(host, { go, view }) {
         return;
     }
     selection.warehouse = current.id;
-    const [types, layout, stock, kardex] = await Promise.all([
+    const [types, layout, stock, kardex, vehicles] = await Promise.all([
         elementTypes(), warehouseLayout(current), WmsService.warehouseStock(current.id),
-        WmsService.movements(current.id)]);
+        WmsService.movements(current.id), WmsService.listVehicles(facility.id).then((one) => one.items)]);
     const warehouse = layout.warehouse;
     const byLabel = new Map(stock.locations.map((one) => [one.label_id, one]));
-    const pivots = layout.elements.filter((one) => (types.find((type) => type.code === one.type) || {}).is_pivot);
     // A swap being chosen: the first location, waiting for the second.
     let swapping = null;
 
     host.innerHTML = `
         <header class="sd-page-head"><div>
             <h1>Movimientos · ${escapeHtml(current.code)} ${escapeHtml(current.name)}</h1>
-            <p>Selecciona un elemento y usa «Mover» en un producto, o arrástralo hasta otro elemento del plano. Para
-               intercambiar dos posiciones, el sistema usa el área pivote en tres pasos y los registra todos.</p>
+            <p>Selecciona un elemento y usa «Mover» en un producto, o arrástralo hasta otro elemento del plano.
+               «Intercambiar con…» cambia lo que guardan dos posiciones. Con un vehículo, el sistema dice cuántos viajes hacen falta.</p>
         </div>
+        <label class="field warehouse-pick"><span>Mover con</span>
+            <select id="vehiclePick"><option value="">A mano, sin vehículo</option>${vehicles.map((one) => `<option
+                value="${escapeHtml(one.vehicle_id)}">${escapeHtml(one.name)} · hasta ${Number(one.capacity_kg).toLocaleString('es-BO')} kg</option>`).join('')}
+            </select></label>
         <label class="field warehouse-pick"><span>Almacén</span>
             <select id="warehousePick">${warehouses.map((one) => `<option value="${escapeHtml(one.id)}"
                 ${one.id === current.id ? 'selected' : ''}>${escapeHtml(one.code)} · ${escapeHtml(one.name)}</option>`).join('')}
@@ -108,8 +112,8 @@ export async function mountMovements(host, { go, view }) {
                     · ${one.quantity} ${escapeHtml(one.base_unit)}
                     <button type="button" class="btn btn-ghost btn-small move">Mover</button></div>`).join('')
                     : '<p class="muted small">Vacío.</p>'}
-                ${typeOf(item).is_pivot ? '' : `<button type="button" class="btn btn-ghost btn-small swap"
-                    data-label="${escapeHtml(spot.label_id)}" data-btn-icon="refresh">Intercambiar con…</button>`}
+                <button type="button" class="btn btn-ghost btn-small swap" data-label="${escapeHtml(spot.label_id)}"
+                    data-btn-icon="refresh">Intercambiar con…</button>
             </div>`;
         }).join('')}`;
         panel.querySelectorAll('.move-item').forEach((row) => {
@@ -122,15 +126,22 @@ export async function mountMovements(host, { go, view }) {
         });
         panel.querySelectorAll('.swap').forEach((button) => {
             button.addEventListener('click', () => {
-                if (!pivots.length) {
-                    notify('Este almacén no tiene área pivote: agrégala en su layout.', 'error');
-                    return;
-                }
                 swapping = { first: button.dataset.label };
                 notify('Elige en el plano el elemento con el que se intercambia.', 'info');
             });
         });
     }
+
+    const vehiclePick = host.querySelector('#vehiclePick');
+    // The vehicle chosen stays chosen while the user keeps moving.
+    if (vehicles.some((one) => String(one.vehicle_id) === String(selection.vehicle))) vehiclePick.value = selection.vehicle;
+    vehiclePick.addEventListener('change', () => { selection.vehicle = vehiclePick.value; });
+    const chosenVehicle = () => (vehiclePick.value ? Number(vehiclePick.value) : null);
+    const tripsText = (made) => {
+        if (made.trips == null) return '';
+        const vehicle = vehicles.find((one) => one.vehicle_id === chosenVehicle());
+        return ` Con ${vehicle ? vehicle.name : 'el vehículo'}: ${made.trips} viaje${made.trips === 1 ? '' : 's'}.`;
+    };
 
     function codeOf(labelId) {
         const spot = layout.elements.flatMap((one) => one.locations).find((one) => one.label_id === labelId);
@@ -139,23 +150,15 @@ export async function mountMovements(host, { go, view }) {
 
     function chooseSecond(item) {
         if (!item || item.entity !== 'ELEMENT') return;
-        if (typeOf(item).is_pivot) {
-            notify('El área pivote no puede ser una de las dos ubicaciones: elige otro elemento.', 'error');
-            return;
-        }
         const first = swapping.first;
         swapping = null;
-        const pivot = pivots[0].locations[0];
         panel.innerHTML = `
             <form id="swapForm" class="panel-form" novalidate>
                 <h3>Intercambiar <span class="code">${escapeHtml(codeOf(first))}</span></h3>
                 <label class="field"><span>con</span><select name="second">${item.locations.map((spot) =>
                     `<option value="${escapeHtml(spot.label_id)}">${escapeHtml(spot.code)}</option>`).join('')}</select></label>
-                <ol class="swap-steps">
-                    <li>Lo de <span class="code">${escapeHtml(codeOf(first))}</span> baja al área pivote <span class="code">${escapeHtml(pivot.code)}</span>.</li>
-                    <li>Lo de la segunda posición sube a <span class="code">${escapeHtml(codeOf(first))}</span>.</li>
-                    <li>Lo del área pivote va a la segunda posición.</li>
-                </ol>
+                <p class="muted small">Lo de <span class="code">${escapeHtml(codeOf(first))}</span> va a la segunda posición y lo de
+                   la segunda viene aquí; cada uno tiene que entrar donde estaba el otro.</p>
                 <div class="form-actions">
                     <button type="button" class="btn btn-cancel btn-small" data-btn-icon="close" id="swapCancel">Cancelar</button>
                     <button type="submit" class="btn btn-save btn-small" data-btn-icon="check">Intercambiar</button>
@@ -167,8 +170,8 @@ export async function mountMovements(host, { go, view }) {
             event.preventDefault();
             try {
                 const made = await WmsService.swap({ first_label: first, second_label: form.elements.second.value,
-                                                     pivot_label: pivot.label_id });
-                notify(`Intercambio hecho en ${made.items.length} paso${made.items.length === 1 ? '' : 's'}.`, 'success');
+                                                     vehicle_id: chosenVehicle() });
+                notify(`Intercambio hecho.${tripsText(made)}`, 'success');
             } catch (error) {
                 notify(errorText(error, 'El servicio no respondió: nada se movió.'), 'error');
                 return;
@@ -202,9 +205,9 @@ export async function mountMovements(host, { go, view }) {
             const quantity = Number(String(form.elements.quantity.value).replace(',', '.'));
             if (!(quantity > 0)) return;
             try {
-                await WmsService.move({ from_label: origin, to_label: form.elements.to.value, sku: item.sku,
-                                        lot: item.lot, quantity });
-                notify('Movido.', 'success');
+                const made = await WmsService.move({ from_label: origin, to_label: form.elements.to.value, sku: item.sku,
+                                                     lot: item.lot, quantity, vehicle_id: chosenVehicle() });
+                notify(`Movido.${tripsText(made)}`, 'success');
             } catch (error) {
                 notify(errorText(error, 'El servicio no respondió: nada se movió.'), 'error');
                 return;

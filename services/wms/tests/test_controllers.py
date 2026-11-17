@@ -53,8 +53,9 @@ from schemas.wms_layout import (
 )
 from schemas.wms_outbound import OutboundAccepted, OutboundListResponse, OutboundStatusOut, PickIn
 from schemas.wms_stock import Allocation, MoveIn, MovementsResponse, PlacementIn, PlacementProposal
-from schemas.wms_stock import SwapIn, WarehouseStockOut
-from services import wms_catalog, wms_members
+from schemas.wms_stock import MovesDone, SwapIn, VehicleIn, VehicleOut, VehiclesResponse
+from schemas.wms_stock import WarehouseStockOut
+from services import wms, wms_catalog, wms_members
 from tests.test_wms_inbound import catalog, receipt
 from tests.test_wms_outbound import _stock, order
 from tests.test_wms_placement import _warehouse
@@ -300,7 +301,7 @@ def test_the_movement_endpoints_return_their_models(
     db,
     audited
 ):
-    '''A move, a swap through the pivot and the kárdex, through the controllers.'''
+    '''A move, a swap, the kárdex and the vehicles, through the controllers.'''
     common = {'db': db, 'owner': CLIENT, 'request': None, 'current_user': MANAGER}
     warehouse_id, elements = _stock(db)
     rack1, rack3 = elements[0].locations, elements[1].locations
@@ -312,9 +313,22 @@ def test_the_movement_endpoints_return_their_models(
     kardex = asyncio.run(stock_controllers.list_movements_controller(
         warehouse_id = warehouse_id, **common))
 
-    assert isinstance(moved, MovementsResponse) and isinstance(swapped, MovementsResponse)
-    assert isinstance(kardex, MovementsResponse) and len(swapped.items) == 3
-    assert audited[-2:] == [('Movement', 'RELOCATE'), ('Movement', 'SWAP')]
+    facility_id = wms.find_warehouse(db, CLIENT, warehouse_id).facility_id
+    added = asyncio.run(stock_controllers.create_vehicle_controller(
+        target = (facility_id, VehicleIn(name = 'Zorra', capacity_kg = 3000)), **common))
+    changed = asyncio.run(stock_controllers.update_vehicle_controller(
+        target = (added.vehicle_id, VehicleIn(name = 'Montacargas', capacity_kg = 3000)), **common))
+    listed = asyncio.run(stock_controllers.list_vehicles_controller(facility_id = facility_id,
+                                                                    **common))
+    left = asyncio.run(stock_controllers.remove_vehicle_controller(vehicle_id = added.vehicle_id,
+                                                                   **common))
+
+    assert isinstance(moved, MovesDone) and isinstance(swapped, MovesDone)
+    assert isinstance(kardex, MovementsResponse) and len(swapped.items) == 2
+    assert isinstance(added, VehicleOut) and isinstance(changed, VehicleOut)
+    assert isinstance(listed, VehiclesResponse) and isinstance(left, VehiclesResponse)
+    assert audited[-5:] == [('Movement', 'RELOCATE'), ('Movement', 'SWAP'), ('Vehicle', 'CREATE'),
+                            ('Vehicle', 'UPDATE'), ('Vehicle', 'DELETE')]
 
 
 def test_the_building_endpoints_return_their_models(

@@ -10,12 +10,16 @@ from schemas.wms_inbound import InboundStatusOut
 from schemas.wms_stock import (
     MoveIn,
     MovementsResponse,
+    MovesDone,
     PlacementIn,
     PlacementProposal,
     SwapIn,
+    VehicleIn,
+    VehicleOut,
+    VehiclesResponse,
     WarehouseStockOut
 )
-from services import wms_moves, wms_placement, wms_stock
+from services import wms, wms_moves, wms_placement, wms_stock, wms_vehicles
 
 SERVICE = 'WMS'
 
@@ -73,7 +77,7 @@ async def move_controller(
     moved: MoveIn,
     request: Request, # pylint: disable=unused-argument
     current_user: str
-) -> MovementsResponse:
+) -> MovesDone:
     '''
         Moves part of what a location holds to another one.
     '''
@@ -88,9 +92,9 @@ async def swap_controller(
     swapped: SwapIn,
     request: Request, # pylint: disable=unused-argument
     current_user: str
-) -> MovementsResponse:
+) -> MovesDone:
     '''
-        Exchanges what two locations hold through the pivot area.
+        Exchanges what two locations hold, straight from one to the other.
     '''
     return wms_moves.swap(db, owner, swapped, current_user)
 
@@ -107,3 +111,66 @@ async def list_movements_controller(
         The kárdex of a warehouse.
     '''
     return wms_moves.list_movements(db, owner, warehouse_id)
+
+
+@handle_service_errors(SERVICE)
+async def list_vehicles_controller(
+    db: Session,
+    owner: str,
+    facility_id: int,
+    request: Request, # pylint: disable=unused-argument
+    current_user: str # pylint: disable=unused-argument
+) -> VehiclesResponse:
+    '''
+        The vehicles of a facility.
+    '''
+    return wms_vehicles.list_vehicles(db, wms.find_facility(db, owner, facility_id))
+
+
+@handle_service_errors(SERVICE)
+@audit_event(SERVICE, 'Vehicle', 'CREATE', id_field = 'vehicle_id')
+async def create_vehicle_controller(
+    db: Session,
+    owner: str,
+    target: tuple[int, VehicleIn],
+    request: Request, # pylint: disable=unused-argument
+    current_user: str
+) -> VehicleOut:
+    '''
+        Adds a vehicle to a facility.
+    '''
+    facility_id, vehicle = target
+    return wms_vehicles.create_vehicle(db, wms.find_facility(db, owner, facility_id), vehicle,
+                                       current_user)
+
+
+@handle_service_errors(SERVICE)
+@audit_event(SERVICE, 'Vehicle', 'UPDATE', id_field = 'vehicle_id')
+async def update_vehicle_controller(
+    db: Session,
+    owner: str,
+    target: tuple[int, VehicleIn],
+    request: Request, # pylint: disable=unused-argument
+    current_user: str
+) -> VehicleOut:
+    '''
+        Changes a vehicle's name or capacity.
+    '''
+    vehicle_id, vehicle = target
+    return wms_vehicles.update_vehicle(db, owner, vehicle_id, vehicle, current_user)
+
+
+@handle_service_errors(SERVICE)
+@audit_event(SERVICE, 'Vehicle', 'DELETE')
+async def remove_vehicle_controller(
+    db: Session,
+    owner: str,
+    vehicle_id: int,
+    request: Request, # pylint: disable=unused-argument
+    current_user: str
+) -> VehiclesResponse:
+    '''
+        Takes a vehicle out of use; answers the facility's that are left.
+    '''
+    facility = wms_vehicles.remove_vehicle(db, owner, vehicle_id, current_user)
+    return wms_vehicles.list_vehicles(db, facility)

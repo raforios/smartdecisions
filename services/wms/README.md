@@ -68,8 +68,12 @@ All of them require `Authorization: Bearer <jwt>` unless stated otherwise.
 | `GET` | `/v1/wms/outbound/{order_id}` | Where an order stands for VENDER: per line done and short; `reason: INVENTORY_BREAK` when it fell short |
 | `GET` | `/v1/wms/outbound?city=` | The orders to pick, each line with the locations set aside (code, lot, expiry, quantity) |
 | `POST` | `/v1/wms/outbound/{order_id}/picks` | A product of the order taken out, like a shopping list (all set aside, or less); the order ends COMPLETED or SHORT |
-| `POST` | `/v1/wms/movements` | Move part of what a location holds to another one, within what fits there; what is set aside for an order does not move |
-| `POST` | `/v1/wms/movements/swap` | Two locations exchange what they hold through the pivot area, in three recorded steps; if one does not fit, nothing moves |
+| `POST` | `/v1/wms/movements` | Move part of what a location holds to another one, within what fits there; what is set aside for an order does not move. With `vehicle_id`, also the trips: the weight over what the vehicle carries, rounded up |
+| `POST` | `/v1/wms/movements/swap` | Two locations exchange what they hold straight, each way recorded; if one does not fit where the other was, nothing moves. With `vehicle_id`, also the trips |
+| `GET` | `/v1/wms/facilities/{facility_id}/vehicles` | The vehicles of a facility and what each carries by weight |
+| `POST` | `/v1/wms/facilities/{facility_id}/vehicles` | Adds a vehicle (managers or the facility's person in charge) |
+| `PUT` | `/v1/wms/vehicles/{vehicle_id}` | Changes a vehicle's name or capacity |
+| `DELETE` | `/v1/wms/vehicles/{vehicle_id}` | Takes a vehicle out of use; the row stays, inactive |
 | `GET` | `/v1/wms/warehouses/{warehouse_id}/movements` | The kárdex of a warehouse: every placement, move and pick, the latest first |
 | `GET` | `/v1/wms/warehouses/{warehouse_id}/stock` | The locations that hold something: products, lots, quantities, how full by volume |
 
@@ -100,6 +104,7 @@ Inside a warehouse everything is in metres on the warehouse's own plan: x along 
 | `wms_lots` | Its lots with their dates |
 | `wms_inbound_requests` | A receipt from VENDER for a city: kind, reference, supplier, idempotency key and the hash of what arrived, status |
 | `wms_inbound_lines` | Its lines: product, presentation, quantity, lot |
+| `wms_vehicles` | A facility's forklifts or similar: name, what it carries in kg, active |
 | `wms_movements` | The kárdex: each quantity of a product and lot, in base units, from a location, to one, or both; what it came from (a receipt line), who and when |
 | `wms_outbound_orders`, `wms_outbound_lines` | A dispatch order from VENDER for a city and its lines as sent (SKU, presentation, lot), with the product when known |
 | `wms_outbound_reservations` | What was set aside for a line in a location; still set aside is it minus its picks (`wms_movements.reservation_id`) |

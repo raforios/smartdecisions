@@ -3,9 +3,10 @@
 
     Stock is not kept as a number anywhere: what a location holds is what
     moved into it minus what moved out. Every movement is immutable and says
-    who did it and what it came from.
+    who did it and what it came from. A facility's vehicles say how many
+    trips a move takes.
 '''
-from sqlalchemy import CheckConstraint, Column, DateTime, Integer, Numeric, String
+from sqlalchemy import Boolean, CheckConstraint, Column, DateTime, Integer, Numeric, String
 from sqlalchemy.orm import relationship
 
 from core.db_connection import Base
@@ -67,3 +68,22 @@ class ArchivedMovement(Base):  # pylint: disable=too-few-public-methods
 
     product = relationship('Product')
     lot = relationship('Lot')
+
+
+class Vehicle(Base):  # pylint: disable=too-few-public-methods
+    '''
+        A forklift or similar vehicle of a facility, with how much it carries
+        by weight (Rafael, 17-nov-2026: it replaces the pivot area, and a
+        move made with it says how many trips it takes). Taken out of use,
+        the row stays, inactive.
+    '''
+    __tablename__ = 'wms_vehicles'
+    __table_args__ = (CheckConstraint('capacity_kg > 0', name = 'ck_wms_vehicle_capacity'),)
+
+    id = Column(Integer, primary_key = True, index = True)
+    facility_id = parent('wms_facilities', cascade = True)
+    name = Column(String(60), nullable = False)
+    capacity_kg = Column(Numeric(10, 3), nullable = False)
+    active = Column(Boolean, nullable = False, default = True)
+    created_by = user()
+    created_at = created_stamp()

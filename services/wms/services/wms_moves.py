@@ -2,11 +2,11 @@
     Moving products between locations, and the kárdex that records it.
 
     A move takes part of what a location holds to another one, within what
-    fits there. Two locations exchange what they hold through the pivot area
-    (Rafael, 13-nov-2026): the first goes down to the pivot, the second takes
-    its place, and what came down goes up to the second; each step is a
-    movement, so the history keeps all three. What is set aside for an order
-    does not move: the order counts on finding it there.
+    fits there. Two locations exchange what they hold straight from one to
+    the other (Rafael, 17-nov-2026: the pivot area was too bureaucratic);
+    each way is a movement. Made with a facility's vehicle, a move or a swap
+    also says how many trips it takes. What is set aside for an order does
+    not move: the order counts on finding it there.
 '''
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
@@ -23,12 +23,14 @@ from schemas.wms_stock import (
     MovementKind,
     MovementOut,
     MovementsResponse,
+    MovesDone,
     StockError,
     SwapIn
 )
 from services.wms import find_warehouse
 from services.wms_outbound import open_reservations
 from services.wms_stock import Holding, Spot, base_unit, fits, holdings, products_by_id, spots_of
+from services.wms_vehicles import trips, vehicle_for
 
 # Quantities come with three decimals: below this, nothing is left.
 _EPSILON = 1e-6
@@ -69,7 +71,8 @@ def _relocate(
     db: Session,
     route: tuple[Spot, Spot],
     item: Holding,
-    author: tuple[str, str]
+    author: tuple[str, str],
+    there: list[Holding] | None = None
 ) -> Movement:
     '''
         Moves a quantity of a product and lot from one location to another,
@@ -80,12 +83,15 @@ def _relocate(
             route (tuple[Spot, Spot]): From and to.
             item (Holding): The product, lot and quantity, in base units.
             author (tuple[str, str]): The client and who moves it.
+            there (list[Holding] | None): What the destination will hold
+                besides; by default what it holds now.
 
         Raises:
             InvalidInputError: EXCEEDS_CAPACITY.
     '''
     origin, destination = route
-    there = holdings(db, [destination.level.id]).get(destination.level.id, [])
+    if there is None:
+        there = holdings(db, [destination.level.id]).get(destination.level.id, [])
     products = products_by_id(db, {item.product_id} | {one.product_id for one in there})
     room = fits(destination, base_unit(products[item.product_id]), there, products)
     if item.quantity > room + _EPSILON:
@@ -123,7 +129,7 @@ def move(
     client: str,
     data: MoveIn,
     user: str
-) -> MovementsResponse:
+) -> MovesDone:
     '''
         Moves part of what a location holds to another one.
 
@@ -134,37 +140,69 @@ def move(
             user (str): Who moves it.
 
         Returns:
-            MovementsResponse: The movement made.
+            MovesDone: The movement made, and the trips with a vehicle.
 
         Raises:
             InvalidInputError: SAME_LOCATION, STOCK_NOT_HERE, STOCK_RESERVED or
                 EXCEEDS_CAPACITY.
-            RegisterNotFoundError: PRODUCT_NOT_FOUND or LOCATION_NOT_FOUND.
+            RegisterNotFoundError: PRODUCT_NOT_FOUND, LOCATION_NOT_FOUND or
+                VEHICLE_NOT_FOUND.
     '''
     if data.from_label == data.to_label:
         raise InvalidInputError(detail = MoveError.SAME_LOCATION.value)
     product = db.scalar(select(Product).where(Product.client == client, Product.sku == data.sku))
     if product is None:
         raise RegisterNotFoundError(detail = MoveError.PRODUCT_NOT_FOUND.value)
-    lot = (db.scalar(select(Lot).where(Lot.product_id == product.id, Lot.lot_code == data.lot))
-           if data.lot else None)
-    _, origin = find_spot(db, client, data.from_label)
+    lot_id = (db.scalar(select(Lot.id).where(Lot.product_id == product.id,
+                                             Lot.lot_code == data.lot)) if data.lot else None)
+    warehouse, origin = find_spot(db, client, data.from_label)
     _, destination = find_spot(db, client, data.to_label)
+    vehicle = vehicle_for(db, client, data.vehicle_id, warehouse)
     held = next((one for one in holdings(db, [origin.level.id]).get(origin.level.id, [])
-                 if one.product_id == product.id and one.lot_id == (lot.id if lot else None)), None)
+                 if one.product_id == product.id and one.lot_id == lot_id), None)
     if held is None or held.quantity + _EPSILON < data.quantity:
         raise InvalidInputError(detail = MoveError.STOCK_NOT_HERE.value)
     reserved = open_reservations(db, [origin.level.id]).get(
-        (origin.level.id, product.id, lot.id if lot else None), 0)
+        (origin.level.id, product.id, lot_id), 0)
     if held.quantity - reserved + _EPSILON < data.quantity:
         raise InvalidInputError(detail = MoveError.STOCK_RESERVED.value)
-    item = Holding(product.id, lot.id if lot else None, data.quantity)
+    item = Holding(product.id, lot_id, data.quantity)
     movement = _relocate(db, (origin, destination), item, (client, user))
     message = (f'{user} moved {data.quantity} of {data.sku} '
                f'from {origin.code} to {destination.code}.')
     logger.info(message)
-    codes = {origin.level.id: origin.code, destination.level.id: destination.code}
-    return MovementsResponse(items = [movement_out(db, movement, codes)])
+    return MovesDone(items = [movement_out(db, movement, {origin.level.id: origin.code,
+                                                          destination.level.id: destination.code})],
+                     trips = trips(db, vehicle, [[item]]))
+
+
+def _exchange(
+    db: Session,
+    ends: tuple[Spot, Spot],
+    loads: tuple[list[Holding], list[Holding]],
+    author: tuple[str, str]
+) -> list[Movement]:
+    '''
+        Records what each of two locations holds going to the other.
+
+        Args:
+            db (Session): The database session.
+            ends (tuple[Spot, Spot]): The two locations.
+            loads (tuple[list[Holding], list[Holding]]): What each holds.
+            author (tuple[str, str]): The client and who moves it.
+
+        Raises:
+            InvalidInputError: EXCEEDS_CAPACITY.
+    '''
+    first, second = ends
+    made = []
+    # Each side is measured as if the other's goods had already left it.
+    for route, load in (((first, second), loads[0]), ((second, first), loads[1])):
+        arrived = []
+        for item in load:
+            made.append(_relocate(db, route, item, author, arrived))
+            arrived.append(item)
+    return made
 
 
 def swap(
@@ -172,46 +210,37 @@ def swap(
     client: str,
     data: SwapIn,
     user: str
-) -> MovementsResponse:
+) -> MovesDone:
     '''
-        Exchanges what two locations hold, through the pivot area, in three
-        recorded steps; if one step does not fit, nothing moves.
+        Exchanges what two locations hold, straight from one to the other;
+        each has to fit where the other's was, or nothing moves.
 
         Args:
             db (Session): The database session.
             client (str): The company the token names.
-            data (SwapIn): The two locations and, if chosen, the pivot area.
+            data (SwapIn): The two locations and, if chosen, the vehicle.
             user (str): Who moves it.
 
         Returns:
-            MovementsResponse: Every movement made, in order.
+            MovesDone: Every movement made, and the trips with a vehicle.
 
         Raises:
-            InvalidInputError: SAME_LOCATION, PIVOT_REQUIRED, PIVOT_IN_SWAP,
-                STOCK_RESERVED or EXCEEDS_CAPACITY.
+            InvalidInputError: SAME_LOCATION, STOCK_RESERVED or EXCEEDS_CAPACITY.
+            RegisterNotFoundError: LOCATION_NOT_FOUND or VEHICLE_NOT_FOUND.
     '''
     if data.first_label == data.second_label:
         raise InvalidInputError(detail = MoveError.SAME_LOCATION.value)
     warehouse, first = find_spot(db, client, data.first_label)
     _, second = find_spot(db, client, data.second_label)
-    pivot = (find_spot(db, client, data.pivot_label)[1] if data.pivot_label else
-             next((one for one in spots_of(db, client, [warehouse]) if one.is_pivot), None))
-    if pivot is None or not pivot.is_pivot:
-        raise InvalidInputError(detail = MoveError.PIVOT_REQUIRED.value)
-    # Through itself the goods only go back and forth: nothing would change.
-    if pivot.level.id in (first.level.id, second.level.id):
-        raise InvalidInputError(detail = MoveError.PIVOT_IN_SWAP.value)
-    author = (client, user)
+    vehicle = vehicle_for(db, client, data.vehicle_id, warehouse)
     down = _free_items(db, first)
     up = _free_items(db, second)
-    made = [_relocate(db, (first, pivot), item, author) for item in down]
-    made += [_relocate(db, (second, first), item, author) for item in up]
-    made += [_relocate(db, (pivot, second), item, author) for item in down]
-    message = (f'{user} swapped {first.code} and {second.code} through {pivot.code}: '
-               f'{len(made)} step(s).')
+    made = _exchange(db, (first, second), (down, up), (client, user))
+    message = f'{user} swapped {first.code} and {second.code}: {len(made)} movement(s).'
     logger.info(message)
-    codes = {spot.level.id: spot.code for spot in (first, second, pivot)}
-    return MovementsResponse(items = [movement_out(db, one, codes) for one in made])
+    codes = {spot.level.id: spot.code for spot in (first, second)}
+    return MovesDone(items = [movement_out(db, one, codes) for one in made],
+                     trips = trips(db, vehicle, [down, up]))
 
 
 def movement_out(

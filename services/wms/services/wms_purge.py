@@ -19,7 +19,7 @@ from models.wms_inbound import InboundLine, InboundRequest
 from models.wms_layout import Aisle, Element, ElementLevel, WarehousePlan
 from models.wms_layout_history import WarehouseLayoutVersion
 from models.wms_outbound import OutboundLine, OutboundOrder, Reservation
-from models.wms_stock import ArchivedMovement, Movement
+from models.wms_stock import ArchivedMovement, Movement, Vehicle
 from schemas.wms import WarehouseStatus, WmsError
 
 
@@ -163,6 +163,7 @@ def delete_facility(
         purge_inside(db, warehouse)
         db.execute(delete(ArchivedMovement).where(ArchivedMovement.warehouse_id == warehouse.id))
     db.execute(delete(FacilityMember).where(FacilityMember.facility_id == facility.id))
+    db.execute(delete(Vehicle).where(Vehicle.facility_id == facility.id))
     versions = db.scalars(select(LayoutVersion).where(LayoutVersion.facility_id == facility.id))
     for version in versions:
         db.delete(version)

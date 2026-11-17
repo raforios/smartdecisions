@@ -116,8 +116,7 @@ class MoveError(str, Enum):
     SAME_LOCATION = 'SAME_LOCATION'
     STOCK_NOT_HERE = 'STOCK_NOT_HERE'
     STOCK_RESERVED = 'STOCK_RESERVED'
-    PIVOT_REQUIRED = 'PIVOT_REQUIRED'
-    PIVOT_IN_SWAP = 'PIVOT_IN_SWAP'
+    VEHICLE_NOT_FOUND = 'VEHICLE_NOT_FOUND'
     PRODUCT_NOT_FOUND = 'PRODUCT_NOT_FOUND'
 
 
@@ -130,18 +129,17 @@ class MoveIn(BaseModel):
     sku: str = Field(..., min_length = 1, max_length = 60)
     lot: str | None = Field(None, max_length = 60)
     quantity: float = Field(..., gt = 0, description = 'In the product\'s base unit.')
+    vehicle_id: int | None = Field(None, ge = 1, description = 'Moved with it: says the trips.')
 
 
 class SwapIn(BaseModel):
     '''
-        Two locations that exchange what they hold, through the pivot area:
-        the first goes down to the pivot, the second takes its place, the
-        pivot's goes up to the second. Each step is a movement.
+        Two locations that exchange what they hold, straight from one to the
+        other; each way is a movement.
     '''
     first_label: str = Field(..., min_length = 1, max_length = 36)
     second_label: str = Field(..., min_length = 1, max_length = 36)
-    pivot_label: str | None = Field(None, max_length = 36,
-                                    description = 'The pivot area; by default the first one.')
+    vehicle_id: int | None = Field(None, ge = 1, description = 'Moved with it: says the trips.')
 
 
 class MovementOut(BaseModel):
@@ -165,3 +163,38 @@ class MovementsResponse(BaseModel):
         Movements, the latest first.
     '''
     items: list[MovementOut]
+
+
+class MovesDone(MovementsResponse):
+    '''
+        The movements a move or a swap made and, made with a vehicle, how
+        many trips it takes: the weight moved over what the vehicle carries.
+    '''
+    trips: int | None = None
+
+
+class VehicleIn(BaseModel):
+    '''
+        A vehicle of a facility and how much it carries by weight.
+    '''
+    name: str = Field(..., min_length = 1, max_length = 60)
+    capacity_kg: float = Field(..., gt = 0)
+
+
+class VehicleOut(BaseModel):
+    '''
+        A vehicle in use.
+    '''
+    vehicle_id: int
+    facility_id: int
+    name: str
+    capacity_kg: float
+    created_by: str
+    created_at: datetime
+
+
+class VehiclesResponse(BaseModel):
+    '''
+        The vehicles of a facility, by name.
+    '''
+    items: list[VehicleOut]

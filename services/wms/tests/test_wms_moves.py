@@ -3,16 +3,22 @@
 
     What they protect: part of a location moves to another within what fits
     there; nothing set aside for an order moves; two locations exchange what
-    they hold through the pivot area in three recorded steps; the kárdex
-    shows every movement of the warehouse.
+    they hold straight, each way recorded; a facility's vehicle says how many
+    trips a move takes; the kárdex shows every movement of the warehouse.
 '''
 import pytest
 
-from core.exceptions import InvalidInputError
-from schemas.wms_stock import MoveError, MoveIn, MovementKind, StockError, SwapIn
-from services import wms_moves, wms_outbound, wms_stock
-from services.wms_stock import spots_of
-from tests.layout_fixtures import CLIENT, MANAGER, _database  # pylint: disable=unused-import
+from core.exceptions import InvalidInputError, RegisterNotFoundError
+from models.wms import Facility
+from schemas.wms_stock import MoveError, MoveIn, MovementKind, StockError, SwapIn, VehicleIn
+from services import wms, wms_moves, wms_outbound, wms_stock, wms_vehicles
+from tests.layout_fixtures import (  # pylint: disable=unused-import
+    CLIENT,
+    MANAGER,
+    OTHER_CLIENT,
+    _database,
+    facility_in
+)
 from tests.test_wms_inbound import VENDER
 from tests.test_wms_outbound import _stock, order
 
@@ -25,6 +31,13 @@ def _held(
 ) -> dict[str, list]:
     return {one.code: [(item.lot, item.quantity) for item in one.items]
             for one in wms_stock.warehouse_stock(db, CLIENT, warehouse_id).locations}
+
+
+def _facility(
+    db,
+    warehouse_id: int
+) -> Facility:
+    return wms.find_facility(db, CLIENT, wms.find_warehouse(db, CLIENT, warehouse_id).facility_id)
 
 
 def test_part_of_a_location_moves_within_what_fits(db):
@@ -62,26 +75,50 @@ def test_a_move_is_refused_when_it_cannot_be_done(db):
         assert refused.value.detail == error.value
 
 
-def test_two_locations_swap_through_the_pivot_in_three_steps(db):
-    '''R1 N2 (49 of L-1) and R3 N1 (20 of L-2) exchange; the pivot ends empty.'''
+def test_two_locations_swap_straight_and_a_vehicle_says_the_trips(db):
+    '''R1 N2 (49 of L-1) and R3 N1 (20 of L-2) exchange; 1 t carries them in 2 + 1 trips.'''
     warehouse_id, elements = _stock(db)
     first, second = elements[0].locations[1], elements[1].locations[0]
-    made = wms_moves.swap(db, CLIENT, SwapIn(first_label = first.label_id,
-                                             second_label = second.label_id), MANAGER).items
-    assert [(one.from_code, one.to_code, one.quantity) for one in made] == [
-        ('A1P1R1N2', 'A1X1', 49), ('A1P1R3N1', 'A1P1R1N2', 20), ('A1X1', 'A1P1R3N1', 49)]
+    vehicle = wms_vehicles.create_vehicle(db, _facility(db, warehouse_id),
+                                          VehicleIn(name = 'Montacargas 1', capacity_kg = 1000),
+                                          MANAGER)
+    done = wms_moves.swap(db, CLIENT, SwapIn(first_label = first.label_id,
+                                             second_label = second.label_id,
+                                             vehicle_id = vehicle.vehicle_id), MANAGER)
+    assert [(one.from_code, one.to_code, one.quantity) for one in done.items] == [
+        ('A1P1R1N2', 'A1P1R3N1', 49), ('A1P1R3N1', 'A1P1R1N2', 20)]
+    # 49 sacks of 40.2 kg are 1969.8 kg: two trips; 20 are 804 kg: one.
+    assert done.trips == 3
     held = _held(db, warehouse_id)
     assert held['A1P1R1N2'] == [('L-2', 20)] and held['A1P1R3N1'] == [('L-1', 49)]
-    assert 'A1X1' not in held
-    with pytest.raises(InvalidInputError) as no_pivot:
-        wms_moves.swap(db, CLIENT, SwapIn(first_label = first.label_id,
-                                          second_label = second.label_id,
-                                          pivot_label = elements[0].locations[2].label_id), MANAGER)
-    assert no_pivot.value.detail == MoveError.PIVOT_REQUIRED.value
-    # The pivot as one of the two: the goods would only go back and forth.
-    warehouse = wms_moves.find_spot(db, CLIENT, first.label_id)[0]
-    pivot = next(one for one in spots_of(db, CLIENT, [warehouse]) if one.is_pivot)
-    with pytest.raises(InvalidInputError) as itself:
-        wms_moves.swap(db, CLIENT, SwapIn(first_label = pivot.level.label_id,
-                                          second_label = second.label_id), MANAGER)
-    assert itself.value.detail == MoveError.PIVOT_IN_SWAP.value
+    by_hand = wms_moves.move(db, CLIENT, MoveIn(from_label = second.label_id,
+                                                to_label = first.label_id, sku = SKU, lot = 'L-1',
+                                                quantity = 9), MANAGER)
+    assert by_hand.trips is None
+
+
+def test_a_facility_keeps_its_vehicles(db):
+    '''Added, changed, listed by name, taken out; another facility's is not found.'''
+    warehouse_id, elements = _stock(db)
+    facility = _facility(db, warehouse_id)
+    added = wms_vehicles.create_vehicle(db, facility, VehicleIn(name = 'Zorra', capacity_kg = 3000),
+                                        MANAGER)
+    changed = wms_vehicles.update_vehicle(db, CLIENT, added.vehicle_id,
+                                          VehicleIn(name = 'Montacargas', capacity_kg = 2500),
+                                          MANAGER)
+    assert (changed.name, changed.capacity_kg) == ('Montacargas', 2500)
+    assert [one.name for one in wms_vehicles.list_vehicles(db, facility).items] == ['Montacargas']
+    other = wms.find_facility(db, CLIENT, wms.create_facility(db, CLIENT, facility_in('PLANTA-02'),
+                                                              MANAGER).facility_id)
+    foreign = wms_vehicles.create_vehicle(db, other, VehicleIn(name = 'Otro', capacity_kg = 1000),
+                                          MANAGER)
+    with pytest.raises(RegisterNotFoundError) as elsewhere:
+        wms_moves.move(db, CLIENT, MoveIn(from_label = elements[0].locations[0].label_id,
+                                          to_label = elements[1].locations[1].label_id, sku = SKU,
+                                          lot = 'L-1', quantity = 1,
+                                          vehicle_id = foreign.vehicle_id), MANAGER)
+    assert elsewhere.value.detail == MoveError.VEHICLE_NOT_FOUND.value
+    wms_vehicles.remove_vehicle(db, CLIENT, added.vehicle_id, MANAGER)
+    assert not wms_vehicles.list_vehicles(db, facility).items
+    with pytest.raises(RegisterNotFoundError):
+        wms_vehicles.find_vehicle(db, OTHER_CLIENT, foreign.vehicle_id)
