@@ -36,7 +36,11 @@
     align-items: start;
 }
 .plan-card { min-width: 0; display: grid; gap: 1rem; }
-.plan-panel { position: sticky; top: calc(var(--topbar-height) + 1rem); display: grid; gap: 0.8rem; }
+/* Its one column never grows past the panel: long lists and fields wrap or shrink inside it. */
+.plan-panel { position: sticky; top: calc(var(--topbar-height) + 1rem); display: grid; gap: 0.8rem;
+              grid-template-columns: minmax(0, 1fr); }
+.plan-panel > * { min-width: 0; }
+.plan-panel .field input { width: 100%; min-width: 0; box-sizing: border-box; }
 .plan-panel h3 { margin: 0; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
 
 .plan-tools { display: grid; gap: 1.1rem; }
@@ -231,7 +235,10 @@
 
 /* An order as a shopping list: each product, where it is, and its pick. */
 .pick-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.8rem; }
-.pick-list > li { padding: 0.7rem 0.8rem; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.pick-list > li { padding: 0.7rem 0.8rem; border: 1px solid var(--border); border-radius: var(--radius-sm);
+                 min-width: 0; }
+.pick-list .form-actions { flex-wrap: wrap; align-items: flex-end; }
+.pick-list .form-actions .field { flex: 1 1 8rem; min-width: 0; }
 .pick-list > li.is-done { background: var(--bg-alt); }
 .pick-list > li.is-done .pick-head strong { text-decoration: line-through; }
 .pick-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; }
