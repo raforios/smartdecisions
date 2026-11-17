@@ -67,8 +67,8 @@ def _layout(*elements: ElementIn) -> LayoutIn:
 
 
 def test_a_client_starts_with_the_common_kinds_and_adds_its_own(db):
-    '''Rack, shelf, pallet, floor and the pivot area; a repeated letter is refused.'''
-    assert set(_types(db)) == {'RACK', 'SHELF', 'PALLET', 'FLOOR', 'PIVOT'}
+    '''Rack, shelf, pallet and floor; a repeated letter is refused.'''
+    assert set(_types(db)) == {'RACK', 'SHELF', 'PALLET', 'FLOOR'}
     added = wms_layout_records.create_element_type(db, CLIENT, ElementTypeIn(
         code = 'CANTILEVER', name = 'Cantilever', code_letter = 'C', has_levels = True,
         color = '#336699'))
@@ -81,21 +81,21 @@ def test_a_client_starts_with_the_common_kinds_and_adds_its_own(db):
 
 
 def test_each_level_is_a_location_with_its_code(db):
-    '''Two racks and the pivot area: codes, levels, heights and labels.'''
+    '''Two racks and a floor area: codes, levels, heights and labels.'''
     warehouse_id = _warehouse(db)
     types = _types(db)
-    pivot = ElementIn(element_type_id = types['PIVOT'], number = 1, pos_x_m = 40, pos_y_m = 30,
+    floor = ElementIn(element_type_id = types['FLOOR'], number = 1, pos_x_m = 40, pos_y_m = 30,
                       width_m = 8, length_m = 6, levels = [LevelIn(height_m = 3)])
     saved = wms_layout.save_layout(db, CLIENT, warehouse_id, _layout(
-        _rack(types, 1, (2, 8.8)), _rack(types, 2, (2, 13.5)), pivot), MANAGER)
+        _rack(types, 1, (2, 8.8)), _rack(types, 2, (2, 13.5)), floor), MANAGER)
 
     assert (saved.plan.width_m, saved.plan.length_m) == pytest.approx((56, 42), abs = 0.05)
-    assert [one.code for one in saved.elements] == ['A1P1R1', 'A1P1R2', 'A1X1']
+    assert [one.code for one in saved.elements] == ['A1P1R1', 'A1P1R2', 'A1Z1']
     rack = saved.elements[0]
     assert [one.code for one in rack.locations] == ['A1P1R1N1', 'A1P1R1N2', 'A1P1R1N3']
     assert rack.height_m == pytest.approx(4.9)
     assert len({one.label_id for one in rack.locations}) == 3
-    assert [one.code for one in saved.elements[2].locations] == ['A1X1']
+    assert [one.code for one in saved.elements[2].locations] == ['A1Z1']
 
 
 def test_a_layout_that_does_not_fit_is_refused(db):

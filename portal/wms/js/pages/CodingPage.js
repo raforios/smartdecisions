@@ -54,7 +54,7 @@ function typesMarkup(types, locked) {
                 <thead><tr><th>Tipo</th><th>Nombre</th><th>Letra</th><th>Color</th><th>Niveles</th><th></th></tr></thead>
                 <tbody>${types.map((one) => `
                     <tr data-id="${escapeHtml(one.element_type_id)}">
-                        <td><strong>${escapeHtml(one.code)}</strong>${one.is_pivot ? ' <span class="badge badge-muted">pivote</span>' : ''}</td>
+                        <td><strong>${escapeHtml(one.code)}</strong></td>
                         <td><input name="name" value="${escapeHtml(one.name)}" maxlength="60" aria-label="Nombre"></td>
                         <td><input name="code_letter" value="${escapeHtml(one.code_letter)}" maxlength="2" size="3"
                                    aria-label="Letra" ${locked ? 'readonly' : ''}></td>
@@ -141,7 +141,7 @@ export async function mountCoding(host, { go, view }) {
         try {
             await saveElementType({ code: value('code').toUpperCase(), name: value('name'),
                                     code_letter: value('code_letter').toUpperCase(), color: value('color'),
-                                    has_levels: value('has_levels') === 'true', is_pivot: false });
+                                    has_levels: value('has_levels') === 'true' });
         } catch (error) {
             notify(errorText(error, 'El servicio no respondió: el tipo no se agregó.'), 'error');
             return;

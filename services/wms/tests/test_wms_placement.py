@@ -3,7 +3,7 @@
 
     What they protect: a level takes what its floor, height, free volume and
     weight limit allow; dropping a line proposes the rest on the same rack
-    first, then the nearest, never the pivot area; placing beyond what is
+    first, then the nearest; placing beyond what is
     pending or what fits is refused; each placement counts in the receipt,
     which completes when every line is placed; the warehouse's stock comes
     from the movements.
@@ -31,7 +31,7 @@ LEVEL = LevelIn(height_m = 1.5, capacity_weight_kg = 2000)
 
 
 def _warehouse(db) -> tuple[int, list]:
-    '''A1 with an aisle, two racks of three levels beside it, the pivot area, and the catalog.'''
+    '''A1 with an aisle, two racks of three levels beside it, and the catalog.'''
     facility_id = wms.create_facility(db, CLIENT, facility_in(), MANAGER).facility_id
     load_catalog(db)
     warehouse_id = wms_warehouses.create_warehouse(db, CLIENT, facility_id, warehouse_in(A1),
@@ -50,9 +50,7 @@ def _warehouse(db) -> tuple[int, list]:
     layout = wms_layout.save_layout(db, CLIENT, warehouse_id, LayoutIn(
         aisles = [AisleIn(key = 'a', number = 1, pos_x_m = 2, pos_y_m = 10, width_m = 40,
                           length_m = 3.5, bay_m = 6)],
-        elements = [rack(1, 2), rack(3, 20), ElementIn(
-            element_type_id = types['PIVOT'], number = 1, pos_x_m = 40, pos_y_m = 30, width_m = 8,
-            length_m = 6, levels = [LevelIn(height_m = 3)])]), MANAGER)
+        elements = [rack(1, 2), rack(3, 20)]), MANAGER)
     return warehouse_id, layout.elements
 
 
@@ -65,7 +63,7 @@ def _receipt(
                                            VENDER).request_id)
 
 
-def test_a_drop_proposes_the_same_rack_first_and_never_the_pivot(db):
+def test_a_drop_proposes_the_same_rack_first(db):
     '''49 sacks per level (the weight limit): 294 on the two racks, 26 without room.'''
     _, elements = _warehouse(db)
     request_id = _receipt(db)

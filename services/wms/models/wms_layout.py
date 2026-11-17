@@ -61,7 +61,6 @@ class ElementType(Base):  # pylint: disable=too-few-public-methods
     name = Column(String(60), nullable = False)
     code_letter = Column(String(2), nullable = False)
     has_levels = Column(Boolean, nullable = False)
-    is_pivot = Column(Boolean, nullable = False, default = False)
     color = Column(String(7), nullable = False)
     created_at = created_stamp()
 
@@ -113,7 +112,7 @@ class Aisle(PlacedColumns, Base):  # pylint: disable=too-few-public-methods
 
 class Element(PlacedColumns, Base):  # pylint: disable=too-few-public-methods
     '''
-        A rack, shelf, pallet, floor area or pivot area, placed on the
+        A rack, shelf, pallet or floor area, placed on the
         warehouse's plan, with the aisle it belongs to and its number there.
         Its height is the sum of its levels.
     '''

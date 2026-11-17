@@ -35,7 +35,6 @@ class Spot:
     level: ElementLevel
     element: Element
     code: str
-    is_pivot: bool
 
 
 @dataclass(frozen = True)
@@ -73,7 +72,7 @@ def spots_of(
         for element in elements:
             kind = types[element.element_type_id]
             code = codes[element.id]
-            spots.extend(Spot(level = level, element = element, is_pivot = kind.is_pivot,
+            spots.extend(Spot(level = level, element = element,
                               code = coding.location(code, kind.has_levels, level.level))
                          for level in element.levels)
     return spots

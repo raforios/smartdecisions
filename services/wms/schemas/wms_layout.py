@@ -1,6 +1,6 @@
 '''
     WMS Schemas: the inside of a warehouse — its aisles, the elements that
-    hold products (racks, shelves, pallets, floor areas, the pivot area),
+    hold products (racks, shelves, pallets, floor areas),
     their levels, and the locations each level is.
 
     Inside a warehouse everything is drawn in metres on the warehouse's own
@@ -67,21 +67,20 @@ class PlanPoint(BaseModel):
 class ElementTypeIn(BaseModel):
     '''
         A kind of element the client uses: rack, shelf, pallet on the
-        floor, floor area, pivot area, or one of its own.
+        floor, floor area, or one of its own.
     '''
     code: str = Field(..., min_length = 1, max_length = 20, pattern = r'^[A-Z0-9_]+$')
     name: str = Field(..., min_length = 1, max_length = 60)
     code_letter: str = Field(..., min_length = 1, max_length = 2, pattern = r'^[A-Z]{1,2}$',
                              description = 'Its letter in the location code (R in A1P3R5N2).')
     has_levels: bool = Field(..., description = 'Racks and shelves have levels; floors not.')
-    is_pivot: bool = Field(False, description = 'An area used to swap products between places.')
     color: str = Field(..., pattern = r'^#[0-9a-fA-F]{6}$', description = 'How the plan paints it.')
 
 
 class ElementTypeChangeIn(BaseModel):
     '''
         What the client changes of a kind of element: its name, its letter
-        and its colour. Whether it has levels or is a pivot stays.
+        and its colour. Whether it has levels stays.
     '''
     name: str = Field(..., min_length = 1, max_length = 60)
     code_letter: str = Field(..., min_length = 1, max_length = 2, pattern = r'^[A-Z]{1,2}$')

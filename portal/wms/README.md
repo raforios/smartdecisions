@@ -36,14 +36,21 @@ portal/wms/
     ├── services/
     │   └── WmsService.js  every call to /v1/wms and the wording of its codes
     ├── ui.js             page helpers and the save bar
+    ├── xlsx.js           a small .xlsx writer for the reports the user downloads
     └── pages/
+        ├── HomePage.js          Inicio: facilities, a warehouse's plan, what each element holds, last receipt and pick
         ├── FacilitiesPage.js    facilities: data, pin, outline and its measures
+        ├── membersPanel.js      the people of a facility and their role
+        ├── vehiclesPanel.js     the vehicles of a facility and what each carries by weight
         ├── FacilityPlanPage.js  warehouses outlined inside the facility ground, on the map
         ├── WarehousePage.js     aisles and elements of a warehouse
+        ├── CodingPage.js        the client's coding: prefixes, separator and its kinds of element
         ├── HistoryPage.js       saved versions and their changes
         ├── InboundPage.js       receipts of the city: drag a line onto the plan, confirm the proposal
         ├── OutboundPage.js      orders of the city: where each product was set aside, picked like a shopping list
-        └── MovementsPage.js     move stock between locations, swap two through the pivot area, the kárdex
+        ├── CatalogPage.js       the client's products, its template and the Excel upload
+        ├── StockReportPage.js   Existencias: what each location holds, downloaded in Excel
+        └── MovementsPage.js     move stock between locations, by hand or with a vehicle, swap two, the kárdex
 ```
 
 ## Run locally

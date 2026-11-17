@@ -19,8 +19,7 @@ const PROPOSED = {
     RACK: { width_m: 6, length_m: 1.2, level_height_m: 1.5, levels: 4 },
     SHELF: { width_m: 3, length_m: 0.6, level_height_m: 0.45, levels: 5 },
     PALLET: { width_m: 1.2, length_m: 1, level_height_m: 1.5, levels: 1 },
-    FLOOR: { width_m: 6, length_m: 4, level_height_m: 1.5, levels: 1 },
-    PIVOT: { width_m: 8, length_m: 6, level_height_m: 3, levels: 1 }
+    FLOOR: { width_m: 6, length_m: 4, level_height_m: 1.5, levels: 1 }
 };
 const GENERIC = { width_m: 2, length_m: 1, level_height_m: 1.5, levels: 1 };
 
@@ -62,8 +61,6 @@ function sampleWarehouseLayout() {
                         length_m: 4, level_heights: [1.5], capacity_pallets: 12,
                         capacity_weight_kg: 12000 });
     }
-    elements.push({ id: newId(), type: 'PIVOT', pos_x_m: 44, pos_y_m: 35, width_m: 8, length_m: 4,
-                    level_heights: [3], capacity_pallets: 8, capacity_weight_kg: null });
     // Numbered as the editor numbers them: by aisle and bay.
     return { aisles, elements: assignAisles(elements.map((one) => ({ ...one, number: 0 })), aisles) };
 }

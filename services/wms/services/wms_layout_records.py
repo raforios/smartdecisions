@@ -41,8 +41,6 @@ STARTER_TYPES = (
                   color = '#a06a12'),
     ElementTypeIn(code = 'FLOOR', name = 'Piso', code_letter = 'Z', has_levels = False,
                   color = '#6b7590'),
-    ElementTypeIn(code = 'PIVOT', name = 'Área pivote', code_letter = 'X', has_levels = False,
-                  is_pivot = True, color = '#b4373a'),
 )
 
 
@@ -55,7 +53,7 @@ def _type_out(row: ElementType) -> ElementTypeOut:
     '''
     return ElementTypeOut(element_type_id = row.id, code = row.code, name = row.name,
                           code_letter = row.code_letter, has_levels = row.has_levels,
-                          is_pivot = row.is_pivot, color = row.color)
+                          color = row.color)
 
 
 def client_types(

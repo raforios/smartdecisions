@@ -5,10 +5,8 @@
 
     Without a location dropped on, the proposal starts with the locations
     that already hold the product (its lot first), as a second receipt of a
-    product fills the spaces beside it. The pivot area is never proposed: it
-    is for moving products, though the warehouse may place there on purpose.
-    Each placement is a movement; a receipt is completed when every line is
-    placed whole.
+    product fills the spaces beside it. Each placement is a movement; a
+    receipt is completed when every line is placed whole.
 '''
 import math
 
@@ -241,8 +239,8 @@ def propose(
         if chosen is None:
             raise RegisterNotFoundError(detail = StockError.LOCATION_NOT_FOUND.value)
     room = _Room(db, line, spots)
-    others = [spot for spot in (_nearest_first(spots, chosen) if chosen
-                                else _holders_first(spots, room.held, line)) if not spot.is_pivot]
+    others = (_nearest_first(spots, chosen) if chosen
+              else _holders_first(spots, room.held, line))
     candidates = [room.fit_of(spot) for spot in ([chosen] if chosen else []) + others]
     proposal, unplaced = _allocate(candidates, _pending(line))
     chosen_fit = room.fit_of(chosen) if chosen else None

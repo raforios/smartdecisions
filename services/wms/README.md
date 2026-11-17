@@ -48,7 +48,7 @@ All of them require `Authorization: Bearer <jwt>` unless stated otherwise.
 | `DELETE` | `/v1/wms/warehouses/{warehouse_id}` | Delete a warehouse being built with everything inside, test stock included; its code is free again; refused in use (ADMIN, MANAGER) |
 | `PUT` | `/v1/wms/warehouses/{warehouse_id}/status` | Put a warehouse in use (`IN_USE`), its layout as it stands the first version of its history; back to being built (`BUILDING`) only empty, its movements archived (ADMIN, MANAGER) |
 | `GET` | `/v1/wms/facilities/{facility_id}/layout-versions` | The saved versions of the plan, latest first |
-| `GET` | `/v1/wms/element-types` | The client's kinds of element; the common ones (rack, shelf, pallet, floor, pivot area) the first time |
+| `GET` | `/v1/wms/element-types` | The client's kinds of element; the common ones (rack, shelf, pallet, floor) the first time |
 | `POST` | `/v1/wms/element-types` | Add a kind of element of the client's own (ADMIN, MANAGER) |
 | `PUT` | `/v1/wms/element-types/{element_type_id}` | Rename a kind, change its colour or, while no warehouse is in use, its letter (ADMIN, MANAGER) |
 | `GET` | `/v1/wms/coding` | The client's coding: prefix of aisles and levels, separator, and whether it is locked |
@@ -62,7 +62,7 @@ All of them require `Authorization: Bearer <jwt>` unless stated otherwise.
 | `GET` | `/v1/wms/inbound/{request_id}` | Where a receipt stands, per line how much was placed; never where |
 | `GET` | `/v1/wms/inbound?city=` | The receipts to place, of a city, latest first, each line with its product and where each part of it went |
 | `GET` | `/v1/wms/products` | The client's products with their presentations and measures, and whether they stand in the catalog |
-| `GET` | `/v1/wms/inbound/{request_id}/lines/{line_number}/proposal?label_id=` | How much of a line fits where it was dropped and where the rest would go, nearest first (the same rack, then its warehouse by distance); without a location, the locations already holding the product first. The pivot area is never proposed |
+| `GET` | `/v1/wms/inbound/{request_id}/lines/{line_number}/proposal?label_id=` | How much of a line fits where it was dropped and where the rest would go, nearest first (the same rack, then its warehouse by distance); without a location, the locations already holding the product first |
 | `POST` | `/v1/wms/inbound/{request_id}/placements` | Place part or all of a line where the warehouse decided; refused beyond what is pending or what fits; the receipt completes when every line is placed |
 | `POST` | `/v1/wms/outbound` | VENDER sends a dispatch order by city; header `Idempotency-Key`; accepted (202) with the lines whose product is in the catalog, set aside at once, oldest expiry first; the rest set aside with its reason |
 | `GET` | `/v1/wms/outbound/{order_id}` | Where an order stands for VENDER: per line done and short; `reason: INVENTORY_BREAK` when it fell short |
@@ -109,9 +109,9 @@ Inside a warehouse everything is in metres on the warehouse's own plan: x along 
 | `wms_outbound_orders`, `wms_outbound_lines` | A dispatch order from VENDER for a city and its lines as sent (SKU, presentation, lot), with the product when known |
 | `wms_outbound_reservations` | What was set aside for a line in a location; still set aside is it minus its picks (`wms_movements.reservation_id`) |
 | `wms_warehouse_plans` | A warehouse's own plan: origin and angle, fixed once |
-| `wms_element_types` | The client's kinds of element: code, name, letter in the codes, levels or not, pivot area, colour |
+| `wms_element_types` | The client's kinds of element: code, name, letter in the codes, levels or not, colour |
 | `wms_aisles` | The aisles of a warehouse: number, name, strip of floor, module length |
-| `wms_elements` | Racks, shelves, pallets, floor and pivot areas: kind, aisle, number, place and size |
+| `wms_elements` | Racks, shelves, pallets and floor areas: kind, aisle, number, place and size |
 | `wms_element_levels` | Each level of an element (a location): height, capacity in pallets and kilograms, label id |
 | `wms_warehouse_layout_versions`, `wms_warehouse_layout_changes` | One save of a warehouse's inside and each of its changes |
 | `wms_version_aisles`, `wms_version_elements`, `wms_version_element_levels` | The inside as it was in a version |
