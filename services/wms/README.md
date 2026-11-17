@@ -53,6 +53,7 @@ All of them require `Authorization: Bearer <jwt>` unless stated otherwise.
 | `PUT` | `/v1/wms/warehouses/{warehouse_id}/layout` | Save the whole inside at once (ADMIN, MANAGER) |
 | `GET` | `/v1/wms/warehouses/{warehouse_id}/layout-versions` | The saved versions of the inside, latest first |
 | `POST` | `/v1/wms/catalog` | VENDER sends the client's catalog of products, whole the first time and then its changes; `active: false` withdraws a product. What cannot be taken is set aside with its reason |
+| `POST` | `/v1/wms/catalog/file` | The catalog filled in the template (`tools/templates/build_wms_catalog_template.py`: Spanish headers, one row per presentation), uploaded through FILES; receives its `file_key`, reads it through FILES and removes it. Rows set aside are reported with their Excel row |
 | `POST` | `/v1/wms/inbound` | VENDER sends a receipt (initial load or goods that arrive) by city, its lines by SKU; header `Idempotency-Key`; answers 202. A line out of the catalog, of a presentation the product lacks, or without the lot or expiry its product tracks is set aside with its reason; with none entering, nothing is recorded (REJECTED) |
 | `GET` | `/v1/wms/inbound/{request_id}` | Where a receipt stands, per line how much was placed; never where |
 | `GET` | `/v1/wms/inbound?city=` | The receipts to place, of a city, latest first, each line with its product and where each part of it went |
@@ -110,7 +111,7 @@ Inside a warehouse everything is in metres on the warehouse's own plan: x along 
 
 ## ⚙️ Configuration
 
-`.env` keeps only configuration (CLAUDE.md §5): `HOST`, `PORT`, `APP_ENV`, `SECRET_KEY`, `ALGORITHM`, `TARGET_TIMEZONE`, `API_URL`, `REQUEST_TIMEOUT_SECONDS` and the database settings (`DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DATABASE`, `DB_DIALECT`, `DB_POOL_SIZE`, `DB_MAX_OVERFLOW`, `DB_SSLMODE`).
+`.env` keeps only configuration (CLAUDE.md §5): `HOST`, `PORT`, `APP_ENV`, `SECRET_KEY`, `ALGORITHM`, `TARGET_TIMEZONE`, `API_URL`, `REQUEST_TIMEOUT_SECONDS` and the database settings (`DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DATABASE`, `DB_DIALECT`, `DB_POOL_SIZE`, `DB_MAX_OVERFLOW`, `DB_SSLMODE`), and for FILES `BUCKET_NAME`, `BUCKET_PATH` and `FILES_TIMEOUT_SECONDS`.
 
 -----
 
