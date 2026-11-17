@@ -2,12 +2,14 @@
  * Inicio: where the WMS opens (Rafael, 16-nov-2026). The facilities with
  * their warehouses and status; choosing a warehouse shows its plan (each
  * element as full as it is), its last receipt placed, its last pick and what
- * it holds, product by product. From here the user goes on to receive or
- * dispatch. Everything is read from what the service already answers.
+ * it holds, product by product, with its locations. Choosing an element of
+ * the plan opens what each of its levels holds and how much room is left
+ * (Rafael, 17-nov-2026). From here the user goes on to receive, dispatch or
+ * move. Everything is read from what the service already answers.
  */
 import { WmsService } from '../services/WmsService.js';
 import { elementTypes, listFacilities, listWarehouses, warehouseLayout } from '../store.js';
-import { escapeHtml, selection, stamp } from '../ui.js';
+import { escapeHtml, icon, selection, stamp } from '../ui.js';
 import { occupancyOf, occupancyTitle, PlanEditor } from '../plan.js';
 import { aislePart, planLabel } from '../codes.js';
 
@@ -58,6 +60,28 @@ function movementMarkup(title, movement) {
         </section>`;
 }
 
+/** What each level of an element holds and how much room it has left. */
+function elementMarkup(element, typeName, byLabel) {
+    return `
+        <div class="sd-panel-head"><h2>${escapeHtml(typeName)} <span class="code">${escapeHtml(element.code)}</span></h2>
+            <button type="button" class="btn-icon" data-close aria-label="Cerrar">${icon('close')}</button></div>
+        ${element.locations.map((spot) => {
+            const held = byLabel.get(spot.label_id);
+            const used = held ? held.used_volume_pct : 0;
+            return `<section class="home-level">
+                <p class="panel-label"><span class="code">${escapeHtml(spot.code)}</span>
+                    · ${Math.round(used)} % ocupado · ${Math.max(0, Math.round(100 - used))} % libre</p>
+                ${held && held.items.length ? `<div class="table-wrapper"><table class="data-table" data-no-pager>
+                    <thead><tr><th>Código</th><th>Producto</th><th>Lote</th><th>Vencimiento</th><th>Cantidad</th></tr></thead>
+                    <tbody>${held.items.map((one) => `<tr><td><span class="code">${escapeHtml(one.sku)}</span></td>
+                        <td>${escapeHtml(one.description)}</td><td>${escapeHtml(one.lot || '—')}</td>
+                        <td>${escapeHtml(one.expiry_date || '—')}</td>
+                        <td>${number(one.quantity)} ${escapeHtml(one.base_unit)}</td></tr>`).join('')}</tbody>
+                    </table></div>` : '<p class="muted small">Vacío.</p>'}
+            </section>`;
+        }).join('')}`;
+}
+
 function holdingsMarkup(holdings) {
     if (!holdings.length) return '<p class="sd-empty">El almacén está vacío.</p>';
     return `
@@ -66,7 +90,8 @@ function holdingsMarkup(holdings) {
             <tbody>${holdings.map((one) => `
                 <tr><td><span class="code">${escapeHtml(one.sku)}</span></td><td>${escapeHtml(one.description)}</td>
                     <td>${number(one.quantity)} ${escapeHtml(one.base_unit)}</td><td>${one.lots.size || '—'}</td>
-                    <td>${one.locations.size}</td></tr>`).join('')}
+                    <td>${[...one.locations].sort((a, b) => a.localeCompare(b, 'es', { numeric: true }))
+                        .map((code) => `<span class="code">${escapeHtml(code)}</span>`).join(' ')}</td></tr>`).join('')}
             </tbody></table></div>`;
 }
 
@@ -117,6 +142,7 @@ export async function mountHome(host, { go, view }) {
             <div class="form-actions">
                 <button type="button" class="btn btn-primary" data-btn-icon="download" id="goInbound">Ingresos</button>
                 <button type="button" class="btn btn-primary" data-btn-icon="upload" id="goOutbound">Salidas</button>
+                <button type="button" class="btn btn-primary" data-btn-icon="refresh" id="goMovements">Movimientos</button>
             </div></div>
         <div class="sd-grid sd-grid-quarters">
             <div class="sd-stat"><p class="sd-stat-label">Ubicaciones</p><p class="sd-stat-value">${levels.length}</p>
@@ -132,20 +158,32 @@ export async function mountHome(host, { go, view }) {
             <section class="card plan-card"><div class="plan-host" id="homePlan"></div></section>
             <div class="sd-grid">${movementMarkup('Último ingreso', lastIn)}${movementMarkup('Última salida', lastOut)}</div>
         </div>
-        <section class="card"><h3>Existencias</h3>${holdingsMarkup(holdings)}</section>`;
+        <section class="card"><h3>Existencias</h3>${holdingsMarkup(holdings)}</section>
+        <dialog class="home-dialog" id="levelDialog"></dialog>`;
 
     const typeOf = (element) => types.find((one) => one.code === element.type) || {};
     const editor = new PlanEditor({
         host: host.querySelector('#homePlan'), width: warehouse.width_m, length: warehouse.length_m,
-        outline: warehouse.outline, readOnly: true,
+        outline: warehouse.outline, locked: true,
         look: (item) => (item.entity === 'AISLE'
             ? { kind: 'aisle', fill: 'var(--plan-aisle)', stroke: 'var(--plan-aisle-line)', label: aislePart(layout.coding, item) }
             : { kind: 'element', fill: typeOf(item).color, stroke: 'var(--plan-element-line)',
                 label: planLabel(warehouse, layout.coding, item.code),
-                used: occupancyOf(item, byLabel).average, title: occupancyTitle(item, byLabel) })
+                used: occupancyOf(item, byLabel).average, title: occupancyTitle(item, byLabel) }),
+        onSelect: (item) => {
+            if (!item || item.entity !== 'ELEMENT') return;
+            dialog.innerHTML = elementMarkup(item, typeOf(item).name || '', byLabel);
+            dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
+            dialog.showModal();
+        }
     });
+    const dialog = host.querySelector('#levelDialog');
+    // A click outside the box closes it, and closing leaves the element free to be chosen again.
+    dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); });
+    dialog.addEventListener('close', () => editor.select(null));
     editor.setItems([...layout.aisles.map((one) => ({ ...one, entity: 'AISLE' })),
                      ...layout.elements.map((one) => ({ ...one, entity: 'ELEMENT' }))]);
     host.querySelector('#goInbound').addEventListener('click', () => go('inbound'));
     host.querySelector('#goOutbound').addEventListener('click', () => go('outbound'));
+    host.querySelector('#goMovements').addEventListener('click', () => go('movements'));
 }

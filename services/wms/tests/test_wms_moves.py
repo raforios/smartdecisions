@@ -11,6 +11,7 @@ import pytest
 from core.exceptions import InvalidInputError
 from schemas.wms_stock import MoveError, MoveIn, MovementKind, StockError, SwapIn
 from services import wms_moves, wms_outbound, wms_stock
+from services.wms_stock import spots_of
 from tests.layout_fixtures import CLIENT, MANAGER, _database  # pylint: disable=unused-import
 from tests.test_wms_inbound import VENDER
 from tests.test_wms_outbound import _stock, order
@@ -77,3 +78,10 @@ def test_two_locations_swap_through_the_pivot_in_three_steps(db):
                                           second_label = second.label_id,
                                           pivot_label = elements[0].locations[2].label_id), MANAGER)
     assert no_pivot.value.detail == MoveError.PIVOT_REQUIRED.value
+    # The pivot as one of the two: the goods would only go back and forth.
+    warehouse = wms_moves.find_spot(db, CLIENT, first.label_id)[0]
+    pivot = next(one for one in spots_of(db, CLIENT, [warehouse]) if one.is_pivot)
+    with pytest.raises(InvalidInputError) as itself:
+        wms_moves.swap(db, CLIENT, SwapIn(first_label = pivot.level.label_id,
+                                          second_label = second.label_id), MANAGER)
+    assert itself.value.detail == MoveError.PIVOT_IN_SWAP.value

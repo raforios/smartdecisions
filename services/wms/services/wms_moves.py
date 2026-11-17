@@ -187,8 +187,8 @@ def swap(
             MovementsResponse: Every movement made, in order.
 
         Raises:
-            InvalidInputError: SAME_LOCATION, PIVOT_REQUIRED, STOCK_RESERVED or
-                EXCEEDS_CAPACITY.
+            InvalidInputError: SAME_LOCATION, PIVOT_REQUIRED, PIVOT_IN_SWAP,
+                STOCK_RESERVED or EXCEEDS_CAPACITY.
     '''
     if data.first_label == data.second_label:
         raise InvalidInputError(detail = MoveError.SAME_LOCATION.value)
@@ -198,6 +198,9 @@ def swap(
              next((one for one in spots_of(db, client, [warehouse]) if one.is_pivot), None))
     if pivot is None or not pivot.is_pivot:
         raise InvalidInputError(detail = MoveError.PIVOT_REQUIRED.value)
+    # Through itself the goods only go back and forth: nothing would change.
+    if pivot.level.id in (first.level.id, second.level.id):
+        raise InvalidInputError(detail = MoveError.PIVOT_IN_SWAP.value)
     author = (client, user)
     down = _free_items(db, first)
     up = _free_items(db, second)

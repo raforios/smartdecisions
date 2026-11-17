@@ -1,9 +1,10 @@
 /**
  * Moving products between locations, and the kárdex.
  *
- * Select an element to see what each level holds. A product is dragged from
- * the panel onto another element of the plan to move it there (all or part,
- * to the level chosen). «Intercambiar» exchanges two locations through the
+ * Select an element to see what each level holds. «Mover» on a product, or
+ * dragging it from the panel onto another element of the plan, moves all or
+ * part of it straight to the location chosen (Rafael, 17-nov-2026: the
+ * direct move had to be visible). «Intercambiar» exchanges two locations through the
  * pivot area in three steps, all of them recorded. What an order set aside
  * does not move.
  */
@@ -53,8 +54,8 @@ export async function mountMovements(host, { go, view }) {
     host.innerHTML = `
         <header class="sd-page-head"><div>
             <h1>Movimientos · ${escapeHtml(current.code)} ${escapeHtml(current.name)}</h1>
-            <p>Arrastra un producto desde el panel hasta otro elemento para moverlo. Para intercambiar dos posiciones,
-               el sistema usa el área pivote en tres pasos y los registra todos.</p>
+            <p>Selecciona un elemento y usa «Mover» en un producto, o arrástralo hasta otro elemento del plano. Para
+               intercambiar dos posiciones, el sistema usa el área pivote en tres pasos y los registra todos.</p>
         </div>
         <label class="field warehouse-pick"><span>Almacén</span>
             <select id="warehousePick">${warehouses.map((one) => `<option value="${escapeHtml(one.id)}"
@@ -104,14 +105,20 @@ export async function mountMovements(host, { go, view }) {
                         data-label="${escapeHtml(spot.label_id)}" data-index="${index}">
                     <span class="drag-grip" aria-hidden="true">⠿</span>
                     <strong>${escapeHtml(one.sku)}</strong>${one.lot ? ` lote ${escapeHtml(one.lot)}` : ''}
-                    · ${one.quantity} ${escapeHtml(one.base_unit)}</div>`).join('') : '<p class="muted small">Vacío.</p>'}
-                <button type="button" class="btn btn-ghost btn-small swap" data-label="${escapeHtml(spot.label_id)}"
-                    data-btn-icon="refresh">Intercambiar con…</button>
+                    · ${one.quantity} ${escapeHtml(one.base_unit)}
+                    <button type="button" class="btn btn-ghost btn-small move">Mover</button></div>`).join('')
+                    : '<p class="muted small">Vacío.</p>'}
+                ${typeOf(item).is_pivot ? '' : `<button type="button" class="btn btn-ghost btn-small swap"
+                    data-label="${escapeHtml(spot.label_id)}" data-btn-icon="refresh">Intercambiar con…</button>`}
             </div>`;
         }).join('')}`;
         panel.querySelectorAll('.move-item').forEach((row) => {
             row.addEventListener('dragstart', (event) => event.dataTransfer.setData('application/x-wms-stock',
                 JSON.stringify({ label: row.dataset.label, index: Number(row.dataset.index) })));
+            row.querySelector('.move').addEventListener('click', () => {
+                const label = row.dataset.label;
+                moveForm(label, byLabel.get(label).items[Number(row.dataset.index)], allSpots.filter((one) => one.label_id !== label));
+            });
         });
         panel.querySelectorAll('.swap').forEach((button) => {
             button.addEventListener('click', () => {
@@ -132,6 +139,10 @@ export async function mountMovements(host, { go, view }) {
 
     function chooseSecond(item) {
         if (!item || item.entity !== 'ELEMENT') return;
+        if (typeOf(item).is_pivot) {
+            notify('El área pivote no puede ser una de las dos ubicaciones: elige otro elemento.', 'error');
+            return;
+        }
         const first = swapping.first;
         swapping = null;
         const pivot = pivots[0].locations[0];
@@ -166,12 +177,16 @@ export async function mountMovements(host, { go, view }) {
         });
     }
 
-    function moveForm(origin, item, target) {
+    // Every location of the warehouse, by code: where «Mover» may send a product.
+    const allSpots = layout.elements.flatMap((one) => one.locations)
+        .sort((one, other) => one.code.localeCompare(other.code, 'es', { numeric: true }));
+
+    function moveForm(origin, item, targets) {
         panel.innerHTML = `
             <form id="moveForm" class="panel-form" novalidate>
                 <h3>Mover <strong>${escapeHtml(item.sku)}</strong>${item.lot ? ` lote ${escapeHtml(item.lot)}` : ''}</h3>
                 <p>Desde <span class="code">${escapeHtml(codeOf(origin))}</span>, hay ${item.quantity} ${escapeHtml(item.base_unit)}.</p>
-                <label class="field"><span>Hasta</span><select name="to">${target.locations.map((spot) =>
+                <label class="field"><span>Hasta</span><select name="to">${targets.map((spot) =>
                     `<option value="${escapeHtml(spot.label_id)}">${escapeHtml(spot.code)}</option>`).join('')}</select></label>
                 <label class="field"><span>Cantidad (${escapeHtml(item.base_unit)})</span>
                     <input type="number" name="quantity" min="1" step="1" value="${item.quantity}"></label>
@@ -211,7 +226,7 @@ export async function mountMovements(host, { go, view }) {
             notify('Suelta el producto sobre un rack, un estante, un palet o una zona de piso.', 'error');
             return;
         }
-        moveForm(label, byLabel.get(label).items[index], target);
+        moveForm(label, byLabel.get(label).items[index], target.locations);
     });
 
     host.querySelector('#warehousePick').addEventListener('change', (event) => {

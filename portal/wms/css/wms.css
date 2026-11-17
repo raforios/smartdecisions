@@ -251,6 +251,7 @@
 
 .move-spot { display: grid; gap: 0.35rem; padding-bottom: 0.6rem; border-bottom: 1px solid var(--border); }
 .move-item { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; padding: 0.35rem 0.5rem;
+.move-item .move { margin-left: auto; }
              border: 1px dashed var(--plan-warehouse-line); border-radius: var(--radius-sm);
              background: var(--plan-warehouse); font-size: var(--fs-table); cursor: grab; }
 .swap-steps { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.3rem; font-size: var(--fs-table); }
@@ -276,3 +277,11 @@
 .home-warehouse:hover { border-color: var(--accent); }
 .home-warehouse.is-active { border-color: var(--accent); background: var(--accent-3); }
 .home-warehouse .badge { margin-left: auto; }
+
+/* What an element of the plan holds, level by level, over the page. */
+.home-dialog {
+    width: min(46rem, calc(100vw - 2rem)); max-height: calc(100vh - 4rem); padding: 1rem 1.2rem;
+    border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); color: var(--text);
+}
+.home-dialog::backdrop { background: rgb(0 0 0 / 0.45); }
+.home-level { display: grid; gap: 0.35rem; padding: 0.6rem 0; border-top: 1px solid var(--border); }

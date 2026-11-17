@@ -67,6 +67,7 @@ export const ERRORS = {
     STOCK_NOT_HERE: 'Esa ubicación no tiene tanto de ese producto.',
     STOCK_RESERVED: 'Parte de eso está apartado para un pedido: no se mueve.',
     PIVOT_REQUIRED: 'El intercambio necesita un área pivote en el almacén.',
+    PIVOT_IN_SWAP: 'El área pivote no puede ser una de las dos ubicaciones que se intercambian.',
     PRODUCT_NOT_FOUND: 'Ese producto no existe.',
     ROLE_NOT_ALLOWED: 'Tu rol no permite esta acción.'
 };
