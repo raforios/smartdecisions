@@ -8,12 +8,12 @@
  * the warehouse gets its proposal beside itself without dragging;
  * «Proponer» asks for it on any line.
  */
-import { WmsService, errorText } from '../services/WmsService.js';
+import { WmsService, errorText, rejectedText } from '../services/WmsService.js';
 import { elementTypes, listFacilities, listWarehouses, warehouseLayout } from '../store.js';
 import { escapeHtml, notify, numberOf, selection, stamp } from '../ui.js';
 import { occupancyOf, occupancyTitle, PlanEditor } from '../plan.js';
 import { aislePart, planLabel } from '../codes.js';
-import { sampleInitialLoad, sampleReceipt } from '../samples.js';
+import { sampleCatalog, sampleInitialLoad, sampleReceipt } from '../samples.js';
 
 const STATUS = {
     RECEIVED: ['Recibido', 'badge-info'], IN_PROGRESS: ['En proceso', 'badge-warn'],
@@ -299,14 +299,21 @@ export async function mountInbound(host, { go, view }) {
         wireLines();
         autoPropose();
     });
-    /** Sends what VENDER would send and opens it. */
+    /** Sends what VENDER would send, its catalog first, and opens it. */
     async function simulate(button, sample) {
         const done = window.SD_UI.setButtonBusy(button, 'Enviando…');
         try {
+            await WmsService.sendCatalog(sampleCatalog());
             const accepted = await WmsService.sendInbound(sample.body, sample.key);
+            const what = `${sample.body.kind === 'INITIAL' ? 'la carga inicial' : 'el ingreso'} ${sample.body.reference}`;
+            if (!accepted.request_id) {
+                notify(`No entró ${what}: ${rejectedText(accepted.lines_rejected)}.`, 'error');
+                return;
+            }
             sessionStorage.setItem('wms_receipt', accepted.request_id);
-            notify(`Llegó ${sample.body.kind === 'INITIAL' ? 'la carga inicial' : 'el ingreso'} ${sample.body.reference} ` +
-                   `con ${accepted.lines_received} línea${accepted.lines_received === 1 ? '' : 's'}.`, 'success');
+            const aside = accepted.lines_rejected.length ? ` Apartadas: ${rejectedText(accepted.lines_rejected)}.` : '';
+            notify(`Llegó ${what} con ${accepted.lines_received} línea${accepted.lines_received === 1 ? '' : 's'}.${aside}`,
+                   aside ? 'info' : 'success');
         } catch (error) {
             notify(errorText(error, 'El servicio no respondió: el ingreso no llegó.'), 'error');
             return;

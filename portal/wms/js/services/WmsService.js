@@ -38,6 +38,11 @@ export const ERRORS = {
     ELEMENT_HAS_HISTORY: 'Un elemento que quitas tiene movimientos en su historial: en un almacén en uso se queda.',
     CITY_NOT_FOUND: 'La empresa no tiene instalaciones en esa ciudad.',
     UNKNOWN_UNIT: 'La presentación de la línea no es del producto.',
+    PRODUCT_NOT_IN_CATALOG: 'El producto no está en el catálogo.',
+    LOT_REQUIRED: 'El producto se controla por lote: falta el lote.',
+    EXPIRY_REQUIRED: 'El producto se controla por vencimiento: falta la fecha.',
+    PRODUCT_DATA_REQUIRED: 'Faltan la descripción, el control de lote y vencimiento o las presentaciones.',
+    SKU_REPEATED: 'El producto vino dos veces en el mismo envío.',
     DUPLICATE_REQUEST: 'Ya llegó otro ingreso con esa clave.',
     IDEMPOTENCY_KEY_REQUIRED: 'Falta la clave del ingreso.',
     REQUEST_NOT_FOUND: 'Ese ingreso no existe.',
@@ -63,6 +68,12 @@ export function errorText(error, fallback) {
     if (error?.status === 401) return 'Tu sesión venció: vuelve a iniciar sesión.';
     if (error?.status === 403) return ERRORS.ROLE_NOT_ALLOWED;
     return ERRORS[error?.code] || fallback;
+}
+
+/** The lines a message set aside, each with why: «línea 2 (NO-EXISTE): el producto no está…». */
+export function rejectedText(rejected) {
+    return rejected.map((one) => `línea ${one.line_number} (${one.sku}): ` +
+        `${(ERRORS[one.reason] || 'no entró.').replace(/^./, (first) => first.toLowerCase())}`).join('; ');
 }
 
 async function call(path, options = {}) {
@@ -115,6 +126,7 @@ export const WmsService = {
     saveWarehouseLayout: (warehouseId, body) => call(`/warehouses/${warehouseId}/layout`, send('PUT', body)),
     warehouseLayoutVersions: (warehouseId) => call(`/warehouses/${warehouseId}/layout-versions`),
 
+    sendCatalog: (body) => call('/catalog', send('POST', body)),
     listInbound: (city) => call(`/inbound?city=${encodeURIComponent(city)}`),
     sendInbound: (body, key) => call('/inbound', { ...send('POST', body), headers: { 'Idempotency-Key': key } }),
     proposal: (requestId, lineNumber, labelId) => call(`/inbound/${requestId}/lines/${lineNumber}/proposal` +

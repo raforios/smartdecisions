@@ -4,7 +4,7 @@
  * product by product like a shopping list. An order that could not be set
  * aside whole is an inventory break and says so.
  */
-import { WmsService, errorText } from '../services/WmsService.js';
+import { WmsService, errorText, rejectedText } from '../services/WmsService.js';
 import { elementTypes, listFacilities, listWarehouses, warehouseLayout } from '../store.js';
 import { escapeHtml, notify, selection, stamp } from '../ui.js';
 import { PlanEditor } from '../plan.js';
@@ -165,8 +165,13 @@ export async function mountOutbound(host, { go, view }) {
         const sample = sampleOrder(facility.city);
         try {
             const accepted = await WmsService.sendOutbound(sample.body, sample.key);
+            if (!accepted.order_id) {
+                notify(`No entró el pedido ${sample.body.order_number}: ${rejectedText(accepted.lines_rejected)}.`, 'error');
+                return;
+            }
             sessionStorage.setItem('wms_order', accepted.order_id);
-            notify(`Llegó el pedido ${sample.body.order_number}.`, 'success');
+            const aside = accepted.lines_rejected.length ? ` Apartadas: ${rejectedText(accepted.lines_rejected)}.` : '';
+            notify(`Llegó el pedido ${sample.body.order_number}.${aside}`, aside ? 'info' : 'success');
         } catch (error) {
             notify(errorText(error, 'El servicio no respondió: el pedido no llegó.'), 'error');
             return;
