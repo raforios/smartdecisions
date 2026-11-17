@@ -3,7 +3,8 @@
 '''
     Who works in each facility and as what (the data model presented on
     12-nov-2026; Rafael, 16-nov-2026: «debemos crear los roles»): its person
-    in charge or an operator, one facility per user at a time.
+    in charge or an operator, one facility per user at a time within each
+    company.
 
     Revision: 0007_facility_members, after 0006_catalog.
 '''

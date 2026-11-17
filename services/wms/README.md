@@ -87,7 +87,7 @@ Inside a warehouse everything is in metres on the warehouse's own plan: x along 
 | :--- | :--- |
 | `wms_parameters` | The service's business values (`docs/parametros.md`) |
 | `wms_facilities` | A client's site: data, coordinates, city (VENDER routes by city) |
-| `wms_facility_members` | Who works in a facility: user e-mail, role (person in charge, who also designs its layout, or operator), active; one active facility per user |
+| `wms_facility_members` | Who works in a facility: user e-mail, role (person in charge, who also designs its layout, or operator), active, and the facility's client (repeated so the rule holds per company); one active facility per user within each company |
 | `wms_facility_vertices` | The vertices of its ground, in order |
 | `wms_warehouses` | A warehouse of a facility: the client's code (unique among the standing ones), name, height, status; inactive when removed |
 | `wms_codings` | How a client codes its locations: aisle prefix, level prefix, separator |

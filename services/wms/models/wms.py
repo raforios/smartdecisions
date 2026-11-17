@@ -126,12 +126,17 @@ class FacilityMember(Base):  # pylint: disable=too-few-public-methods
         the row, inactive. The company's managers need no row: they see all.
     '''
     __tablename__ = 'wms_facility_members'
-    __table_args__ = (Index('uq_wms_facility_members_active_user', 'user_email', unique = True,
-                            postgresql_where = text('active'), sqlite_where = text('active')),)
+    __table_args__ = (Index('uq_wms_facility_members_active_user', 'client', 'user_email',
+                            unique = True, postgresql_where = text('active'),
+                            sqlite_where = text('active')),)
 
     facility_id = Column(Integer, ForeignKey('wms_facilities.id', ondelete = 'CASCADE'),
                          primary_key = True)
     user_email = Column(String(120), primary_key = True)
+    # Repeats the facility's client on purpose: the rule «one facility per
+    # user» holds within each company, and an index cannot reach the facility.
+    # A company's rows never block nor reveal another's users.
+    client = Column(String(120), nullable = False)
     role = Column(enum_of(FacilityRole), nullable = False)
     active = Column(Boolean, nullable = False, default = True)
     created_by = user()

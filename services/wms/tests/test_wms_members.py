@@ -18,6 +18,7 @@ from tests.layout_fixtures import (  # pylint: disable=unused-import
     A2,
     CLIENT,
     MANAGER,
+    OTHER_CLIENT,
     _database,
     facility_in,
     warehouse_in
@@ -76,6 +77,13 @@ def test_a_user_works_in_one_facility_at_a_time(db):
     moved = wms_members.save_member(db, second, MemberIn(user_email = OPERATOR,
                                                          role = FacilityRole.OPERATOR), MANAGER)
     assert moved.facility_id == second.id
+    # Another company's memberships never block nor reveal this one's users.
+    foreign = wms.find_facility(db, OTHER_CLIENT, wms.create_facility(
+        db, OTHER_CLIENT, facility_in(), MANAGER).facility_id)
+    taken = wms_members.save_member(db, foreign, MemberIn(user_email = OPERATOR,
+                                                          role = FacilityRole.RESPONSIBLE), MANAGER)
+    assert taken.facility_id == foreign.id
+    assert _as(db, OPERATOR).facility_id == second.id
 
 
 def test_each_user_sees_only_their_facility(db):

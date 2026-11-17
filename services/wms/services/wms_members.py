@@ -65,9 +65,9 @@ def load_caller(
     if payload.get('role') in MANAGERS:
         caller = Caller(email = email, sees_all = True)
     else:
-        member = db.scalar(select(FacilityMember).join(Facility).where(
-            FacilityMember.user_email == email, FacilityMember.active.is_(True),
-            Facility.client == (payload.get('client') or payload['email'])))
+        member = db.scalar(select(FacilityMember).where(
+            FacilityMember.client == (payload.get('client') or payload['email']),
+            FacilityMember.user_email == email, FacilityMember.active.is_(True)))
         caller = Caller(email = email, sees_all = False,
                         facility_id = member.facility_id if member else None,
                         facility_role = member.role if member else None)
@@ -182,7 +182,8 @@ def save_member(
 ) -> MemberOut:
     '''
         Gives a user a role in a facility, or changes it. A user who works in
-        another facility leaves it first.
+        another facility of the company leaves it first; another company's
+        memberships are never looked at.
 
         Args:
             db (Session): The database session.
@@ -198,13 +199,14 @@ def save_member(
     '''
     email = data.user_email.strip().lower()
     elsewhere = db.scalar(select(FacilityMember).where(
-        FacilityMember.user_email == email, FacilityMember.active.is_(True),
-        FacilityMember.facility_id != facility.id))
+        FacilityMember.client == facility.client, FacilityMember.user_email == email,
+        FacilityMember.active.is_(True), FacilityMember.facility_id != facility.id))
     if elsewhere is not None:
         raise InvalidInputError(detail = WmsError.USER_IN_OTHER_FACILITY.value)
     row = db.get(FacilityMember, (facility.id, email))
     if row is None:
-        row = FacilityMember(facility_id = facility.id, user_email = email)
+        row = FacilityMember(facility_id = facility.id, user_email = email,
+                             client = facility.client)
         db.add(row)
     row.role, row.active, row.created_by = data.role, True, user
     db.flush()
