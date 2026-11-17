@@ -33,7 +33,11 @@ All of them require `Authorization: Bearer <jwt>` unless stated otherwise.
 | `GET` | `/v1/wms/health` | Public healthcheck |
 | `GET` | `/v1/wms/health/tables` | State of every table (ADMIN) |
 | `GET` | `/v1/wms/docs` | Swagger UI |
-| `GET` | `/v1/wms/facilities` | The client's facilities, each with its ground and measures |
+| `GET` | `/v1/wms/me` | Who is calling: every facility (ADMIN, MANAGER) or the one they work in, with their role there |
+| `GET` | `/v1/wms/facilities` | The facilities the caller sees, each with its ground and measures: all for the company's managers, theirs for anybody else; another answers as if it did not exist, and so do its warehouses and the receipts and orders of another city |
+| `GET` | `/v1/wms/facilities/{facility_id}/members` | Who works in a facility and as what (`RESPONSIBLE`, `OPERATOR`) |
+| `PUT` | `/v1/wms/facilities/{facility_id}/members` | ADMIN, MANAGER: give a user a role in a facility; refused while they work in another |
+| `DELETE` | `/v1/wms/facilities/{facility_id}/members/{email}` | ADMIN, MANAGER: take a user out of a facility (the row stays, inactive) |
 | `POST` | `/v1/wms/facilities` | Register a facility with its closed ground (ADMIN, MANAGER) |
 | `GET` | `/v1/wms/facilities/{facility_id}` | One facility |
 | `PUT` | `/v1/wms/facilities/{facility_id}` | Correct a facility or reshape its ground; every warehouse must still fit (ADMIN, MANAGER) |
@@ -83,6 +87,7 @@ Inside a warehouse everything is in metres on the warehouse's own plan: x along 
 | :--- | :--- |
 | `wms_parameters` | The service's business values (`docs/parametros.md`) |
 | `wms_facilities` | A client's site: data, coordinates, city (VENDER routes by city) |
+| `wms_facility_members` | Who works in a facility: user e-mail, role (person in charge, who also designs its layout, or operator), active; one active facility per user |
 | `wms_facility_vertices` | The vertices of its ground, in order |
 | `wms_warehouses` | A warehouse of a facility: the client's code (unique among the standing ones), name, height, status; inactive when removed |
 | `wms_codings` | How a client codes its locations: aisle prefix, level prefix, separator |
