@@ -10,6 +10,7 @@ from sqlalchemy import (
     CheckConstraint,
     Column,
     DateTime,
+    ForeignKey,
     Index,
     Integer,
     String,
@@ -21,7 +22,7 @@ from sqlalchemy.orm import relationship
 
 from core.db_connection import Base
 from models.wms_columns import coordinate, created_stamp, enum_of, metres, parent, user
-from schemas.wms import ParameterType, WarehouseStatus
+from schemas.wms import FacilityRole, ParameterType, WarehouseStatus
 
 
 class Parameter(Base):  # pylint: disable=too-few-public-methods
@@ -115,6 +116,26 @@ class Warehouse(Base):  # pylint: disable=too-few-public-methods
     facility = relationship('Facility', back_populates = 'warehouses')
     vertices = relationship('WarehouseVertex', order_by = 'WarehouseVertex.position',
                             cascade = 'all, delete-orphan')
+
+
+class FacilityMember(Base):  # pylint: disable=too-few-public-methods
+    '''
+        Who works in a facility and as what (the data model presented on
+        12-nov-2026): its person in charge, who also designs its layout, or
+        an operator. A user works in one facility at a time; leaving it keeps
+        the row, inactive. The company's managers need no row: they see all.
+    '''
+    __tablename__ = 'wms_facility_members'
+    __table_args__ = (Index('uq_wms_facility_members_active_user', 'user_email', unique = True,
+                            postgresql_where = text('active'), sqlite_where = text('active')),)
+
+    facility_id = Column(Integer, ForeignKey('wms_facilities.id', ondelete = 'CASCADE'),
+                         primary_key = True)
+    user_email = Column(String(120), primary_key = True)
+    role = Column(enum_of(FacilityRole), nullable = False)
+    active = Column(Boolean, nullable = False, default = True)
+    created_by = user()
+    created_at = created_stamp()
 
 
 class WarehouseVertex(Base):  # pylint: disable=too-few-public-methods

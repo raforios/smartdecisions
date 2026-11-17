@@ -44,6 +44,56 @@ class WmsError(str, Enum):
     WAREHOUSE_CODE_EXISTS = 'WAREHOUSE_CODE_EXISTS'
     CODE_LOCKED = 'CODE_LOCKED'
     WAREHOUSE_NOT_EMPTY = 'WAREHOUSE_NOT_EMPTY'
+    USER_IN_OTHER_FACILITY = 'USER_IN_OTHER_FACILITY'
+    MEMBER_NOT_FOUND = 'MEMBER_NOT_FOUND'
+    DESIGN_NOT_ALLOWED = 'DESIGN_NOT_ALLOWED'
+
+
+class FacilityRole(str, Enum):
+    '''
+        What a user does in a facility (the data model presented on
+        12-nov-2026): the person in charge, who also designs its layout, or
+        an operator, who receives, places and dispatches. The company's
+        managers (ADMIN and MANAGER in AUTH) see every facility.
+    '''
+    RESPONSIBLE = 'RESPONSIBLE'
+    OPERATOR = 'OPERATOR'
+
+
+class MemberIn(BaseModel):
+    '''
+        A user of AUTH given a role in a facility. A user works in one
+        facility at a time.
+    '''
+    user_email: str = Field(..., min_length = 3, max_length = 120, pattern = r'^[^@\s]+@[^@\s]+$')
+    role: FacilityRole
+
+
+class MemberOut(MemberIn):
+    '''
+        A member of a facility.
+    '''
+    facility_id: int
+    created_by: str | None
+    created_at: datetime
+
+
+class MembersResponse(BaseModel):
+    '''
+        The members of a facility, by e-mail.
+    '''
+    items: list[MemberOut]
+
+
+class CallerOut(BaseModel):
+    '''
+        Who is calling and what they see: every facility (a manager of the
+        company) or the one they work in, with their role there.
+    '''
+    email: str
+    sees_all: bool
+    facility_id: int | None
+    facility_role: FacilityRole | None
 
 
 class WarehouseStatus(str, Enum):

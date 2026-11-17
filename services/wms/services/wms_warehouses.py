@@ -33,6 +33,7 @@ from services.wms import (
     vertices_of
 )
 from services.wms_layout_records import layout_fits
+from services.wms_members import check_design
 from services.wms_purge import purge_inside
 
 
@@ -157,6 +158,7 @@ def create_warehouse(
             RegisterAlreadyExistsError: WAREHOUSE_CODE_EXISTS.
     '''
     facility = find_facility(db, client, facility_id)
+    check_design(facility.id)
     _check_code(facility, data.code)
     outline = _placed(facility, data)
     warehouse = Warehouse(facility_id = facility.id, code = data.code, name = data.name,
@@ -198,6 +200,7 @@ def update_warehouse(
             RegisterAlreadyExistsError: WAREHOUSE_CODE_EXISTS.
     '''
     warehouse = find_warehouse(db, client, warehouse_id)
+    check_design(warehouse.facility_id)
     facility = warehouse.facility
     old_code = warehouse.code
     if data.code != old_code:
@@ -250,6 +253,7 @@ def remove_warehouse(
             WarehouseOut: The warehouse as it was.
     '''
     warehouse = find_warehouse(db, client, warehouse_id)
+    check_design(warehouse.facility_id)
     purge_inside(db, warehouse)
     warehouse.is_active = False
     warehouse.updated_by = user

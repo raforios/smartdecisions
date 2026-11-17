@@ -35,6 +35,7 @@ from models.wms import MODEL_TABLES
 from routes.wms import router as wms_router
 from routes.wms_inbound import router as wms_inbound_router
 from routes.wms_layout import router as wms_layout_router
+from routes.wms_members import router as wms_members_router
 from routes.wms_outbound import router as wms_outbound_router
 from routes.wms_stock import router as wms_stock_router
 
@@ -297,6 +298,7 @@ app.add_middleware(
 
 app.include_router(wms_router)
 app.include_router(wms_layout_router)
+app.include_router(wms_members_router)
 app.include_router(wms_inbound_router)
 app.include_router(wms_stock_router)
 app.include_router(wms_outbound_router)

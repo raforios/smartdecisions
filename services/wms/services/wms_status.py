@@ -17,6 +17,7 @@ from models.wms_stock import ArchivedMovement, Movement
 from schemas.wms import WarehouseOut, WarehouseStatus, WarehouseStatusIn, WmsError
 from services import wms_history, wms_layout_history
 from services.wms import find_warehouse
+from services.wms_members import check_design
 from services.wms_outbound import open_reservations
 from services.wms_purge import purge_levels
 from services.wms_stock import holdings, spots_of
@@ -101,6 +102,7 @@ def set_status(
             InvalidInputError: WAREHOUSE_NOT_EMPTY to go back to being built.
     '''
     warehouse = find_warehouse(db, client, warehouse_id)
+    check_design(warehouse.facility_id)
     if data.status is warehouse.status:
         return warehouse_out(warehouse)
     note = wms_history.VersionNote(None, user)

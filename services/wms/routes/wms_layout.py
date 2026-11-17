@@ -22,6 +22,7 @@ from controllers.wms_layout import (
     set_coding_controller
 )
 from routes.wms import MANAGERS, WAREHOUSE_ID
+from routes.wms_members import load_caller
 from schemas.wms_layout import (
     CodingIn,
     CodingOut,
@@ -34,7 +35,8 @@ from schemas.wms_layout import (
     WarehouseLayoutVersionsResponse
 )
 
-router = APIRouter(prefix = '/v1/wms', tags = ['WMS — Warehouse inside'])
+router = APIRouter(prefix = '/v1/wms', tags = ['WMS — Warehouse inside'],
+                   dependencies = [Depends(load_caller)])
 
 
 def layout_target(
@@ -159,7 +161,7 @@ async def save_layout_endpoint(
     request: Request,
     target: tuple[int, LayoutIn] = Depends(layout_target),
     db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
-    owner: str = Depends(require_roles(*MANAGERS)),
+    owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> LayoutOut:
     ''' Endpoint to save the whole inside of a warehouse. '''

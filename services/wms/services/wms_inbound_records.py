@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from models.wms_inbound import InboundLine, InboundRequest
 from schemas.wms_inbound import InboundLineView, InboundListResponse, InboundSummary, PlacedPart
+from services.wms_members import NOWHERE, scoped_city
 from services.wms_inbound import placed_of, same_city
 from services.wms_stock import city_warehouses, spots_of
 
@@ -45,11 +46,14 @@ def list_inbound(
         Args:
             db (Session): The database session.
             client (str): The company the token names.
-            city (str | None): Only this city's.
+            city (str | None): Only this city's; for someone working in a facility, always its own.
 
         Returns:
             InboundListResponse: Each receipt with its detail.
     '''
+    city = scoped_city(db, city)
+    if city == NOWHERE:
+        return InboundListResponse(items = [])
     query = select(InboundRequest).where(InboundRequest.client == client)
     if city:
         query = query.where(same_city(InboundRequest.city, city))

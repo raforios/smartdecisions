@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from models.wms_outbound import OutboundOrder
 from schemas.wms_outbound import OutboundLineView, OutboundListResponse, OutboundSummary
 from schemas.wms_outbound import PickLocation
+from services.wms_members import NOWHERE, scoped_city
 from services.wms_inbound import same_city
 from services.wms_outbound import factor_of, has_break, line_figures
 from services.wms_stock import city_warehouses, spots_of
@@ -25,11 +26,14 @@ def list_outbound(
         Args:
             db (Session): The database session.
             client (str): The company the token names.
-            city (str | None): Only this city's.
+            city (str | None): Only this city's; for someone working in a facility, always its own.
 
         Returns:
             OutboundListResponse: Each order with its lines and locations.
     '''
+    city = scoped_city(db, city)
+    if city == NOWHERE:
+        return OutboundListResponse(items = [])
     query = select(OutboundOrder).where(OutboundOrder.client == client)
     if city:
         query = query.where(same_city(OutboundOrder.city, city))

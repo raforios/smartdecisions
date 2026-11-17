@@ -3,8 +3,10 @@
 
     Every route lives under `/v1/wms`, the prefix the gateway sends to this
     Lambda. The client is the company the token names, never a parameter.
-    Anybody of the client reads the layout; whoever runs it (ADMIN, MANAGER)
-    draws it.
+    Each user reads the facility they work in, the company's managers (ADMIN,
+    MANAGER) all of them. The managers create and delete facilities; a
+    facility's layout (its ground, its warehouses, their status) is also
+    drawn by its person in charge, which the service checks.
 '''
 from sqlalchemy.orm import Session
 from fastapi import APIRouter, Body, Depends, Path, Request, status
@@ -25,6 +27,8 @@ from controllers.wms import (
     update_facility_controller,
     update_warehouse_controller
 )
+from routes.wms_members import load_caller
+from services.wms_members import MANAGERS
 from schemas.wms import (
     FacilitiesResponse,
     FacilityIn,
@@ -36,10 +40,9 @@ from schemas.wms import (
     WarehouseStatusIn
 )
 
-router = APIRouter(prefix = '/v1/wms', tags = ['WMS — Layout'])
+router = APIRouter(prefix = '/v1/wms', tags = ['WMS — Layout'],
+                   dependencies = [Depends(load_caller)])
 
-# Who draws the layout: the same pair that runs a shop in BILLING.
-MANAGERS = ('ADMIN', 'MANAGER')
 
 FACILITY_ID = Path(..., ge = 1, description = 'The facility.')
 WAREHOUSE_ID = Path(..., ge = 1, description = 'The warehouse.')
@@ -133,7 +136,7 @@ async def update_facility_endpoint(
     request: Request,
     target: tuple[int, FacilityIn] = Depends(facility_target),
     db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
-    owner: str = Depends(require_roles(*MANAGERS)),
+    owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> FacilityOut:
     ''' Endpoint to correct a facility or reshape its ground. '''
@@ -165,7 +168,7 @@ async def create_warehouse_endpoint(
     request: Request,
     target: tuple[int, WarehouseIn] = Depends(new_warehouse_target),
     db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
-    owner: str = Depends(require_roles(*MANAGERS)),
+    owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> WarehouseOut:
     ''' Endpoint to add a warehouse to a facility's plan. '''
@@ -181,7 +184,7 @@ async def update_warehouse_endpoint(
     request: Request,
     target: tuple[int, WarehouseIn] = Depends(warehouse_target),
     db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
-    owner: str = Depends(require_roles(*MANAGERS)),
+    owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> WarehouseOut:
     ''' Endpoint to rename, change the height of or reshape a warehouse. '''
@@ -197,7 +200,7 @@ async def remove_warehouse_endpoint(
     request: Request,
     warehouse_id: int = WAREHOUSE_ID,
     db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
-    owner: str = Depends(require_roles(*MANAGERS)),
+    owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> WarehouseOut:
     ''' Endpoint to take a warehouse off the plan. '''
@@ -259,7 +262,7 @@ async def set_warehouse_status_endpoint(
     request: Request,
     target: tuple[int, WarehouseStatusIn] = Depends(status_target),
     db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
-    owner: str = Depends(require_roles(*MANAGERS)),
+    owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> WarehouseOut:
     ''' Endpoint to put a warehouse in use, or back to being built when empty. '''

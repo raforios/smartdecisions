@@ -19,6 +19,7 @@ from controllers.wms_stock import (
     warehouse_stock_controller
 )
 from routes.wms import WAREHOUSE_ID
+from routes.wms_members import load_caller
 from schemas.wms_inbound import InboundStatusOut
 from schemas.wms_stock import (
     MoveIn,
@@ -29,7 +30,8 @@ from schemas.wms_stock import (
     WarehouseStockOut
 )
 
-router = APIRouter(prefix = '/v1/wms', tags = ['WMS — Stock'])
+router = APIRouter(prefix = '/v1/wms', tags = ['WMS — Stock'],
+                   dependencies = [Depends(load_caller)])
 
 REQUEST_ID = Path(..., ge = 1, description = 'The receipt.')
 

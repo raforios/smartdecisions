@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import InvalidInputError
 from core.logger_config import custom_logger as logger
-from models.wms import Facility, Warehouse
+from models.wms import Facility, FacilityMember, Warehouse
 from models.wms_history import LayoutVersion
 from models.wms_inbound import InboundLine, InboundRequest
 from models.wms_layout import Aisle, Element, ElementLevel, WarehousePlan
@@ -162,6 +162,7 @@ def delete_facility(
         warehouse.status = WarehouseStatus.BUILDING
         purge_inside(db, warehouse)
         db.execute(delete(ArchivedMovement).where(ArchivedMovement.warehouse_id == warehouse.id))
+    db.execute(delete(FacilityMember).where(FacilityMember.facility_id == facility.id))
     versions = db.scalars(select(LayoutVersion).where(LayoutVersion.facility_id == facility.id))
     for version in versions:
         db.delete(version)

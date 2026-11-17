@@ -16,6 +16,7 @@ from controllers.wms_outbound import (
     pick_controller,
     receive_outbound_controller
 )
+from routes.wms_members import load_caller
 from schemas.wms_outbound import (
     OutboundAccepted,
     OutboundIn,
@@ -24,7 +25,8 @@ from schemas.wms_outbound import (
     PickIn
 )
 
-router = APIRouter(prefix = '/v1/wms', tags = ['WMS — VENDER'])
+router = APIRouter(prefix = '/v1/wms', tags = ['WMS — VENDER'],
+                   dependencies = [Depends(load_caller)])
 
 ORDER_ID = Path(..., ge = 1, description = 'The order.')
 

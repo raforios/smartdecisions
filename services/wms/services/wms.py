@@ -26,6 +26,7 @@ from schemas.wms import (
     WmsError
 )
 from services import wms_geometry, wms_purge
+from services.wms_members import check_design, sees
 
 
 def vertices_of(rows: list) -> list[tuple[float, float]]:
@@ -107,7 +108,8 @@ def find_facility(
     '''
     facility = db.scalar(select(Facility).where(Facility.id == facility_id,
                                                 Facility.client == client))
-    if facility is None:
+    # One the caller does not work in answers as if it did not exist.
+    if facility is None or not sees(facility.id):
         raise RegisterNotFoundError(detail = WmsError.FACILITY_NOT_FOUND.value)
     return facility
 
@@ -194,7 +196,7 @@ def list_facilities(
     client: str
 ) -> FacilitiesResponse:
     '''
-        The client's facilities, by code.
+        The client's facilities the caller sees, by code.
 
         Args:
             db (Session): The database session.
@@ -205,7 +207,7 @@ def list_facilities(
     '''
     rows = db.scalars(select(Facility).where(Facility.client == client)
                       .order_by(Facility.code)).all()
-    return FacilitiesResponse(items = [facility_out(row) for row in rows])
+    return FacilitiesResponse(items = [facility_out(row) for row in rows if sees(row.id)])
 
 
 def get_facility(
@@ -282,6 +284,7 @@ def update_facility(
                 be left out of the new ground.
     '''
     facility = find_facility(db, client, facility_id)
+    check_design(facility.id)
     outline = _outline(data.boundary)
     _check_code(db, client, data.code, facility_id)
     centre = wms_geometry.centre_of(outline)
@@ -355,7 +358,7 @@ def find_warehouse(
     '''
     warehouse = db.scalar(select(Warehouse).join(Facility).where(
         Warehouse.id == warehouse_id, Warehouse.is_active.is_(True), Facility.client == client))
-    if warehouse is None:
+    if warehouse is None or not sees(warehouse.facility_id):
         raise RegisterNotFoundError(detail = WmsError.WAREHOUSE_NOT_FOUND.value)
     return warehouse
 

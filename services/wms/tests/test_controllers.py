@@ -14,12 +14,18 @@ from core import utils
 from controllers import wms as controllers
 from controllers import wms_inbound as inbound_controllers
 from controllers import wms_layout as layout_controllers
+from controllers import wms_members as members_controllers
 from controllers import wms_outbound as outbound_controllers
 from controllers import wms_stock as stock_controllers
 from schemas.wms import (
+    CallerOut,
     FacilitiesResponse,
     FacilityOut,
+    FacilityRole,
     LayoutVersionsResponse,
+    MemberIn,
+    MemberOut,
+    MembersResponse,
     WarehouseOut,
     WarehousesResponse,
     WarehouseStatus,
@@ -48,7 +54,7 @@ from schemas.wms_layout import (
 from schemas.wms_outbound import OutboundAccepted, OutboundListResponse, OutboundStatusOut, PickIn
 from schemas.wms_stock import Allocation, MoveIn, MovementsResponse, PlacementIn, PlacementProposal
 from schemas.wms_stock import SwapIn, WarehouseStockOut
-from services import wms_catalog
+from services import wms_catalog, wms_members
 from tests.test_wms_inbound import catalog, receipt
 from tests.test_wms_outbound import _stock, order
 from tests.test_wms_placement import _warehouse
@@ -215,6 +221,33 @@ def test_the_catalog_file_endpoint_returns_its_model(
 
     assert isinstance(taken, CatalogAccepted) and taken.created == 1
     assert audited[-1] == ('Catalog', 'UPDATE')
+
+
+def test_the_members_endpoints_return_their_models(
+    db,
+    audited
+):
+    '''Who is calling, a role given, the members, and one taken out.'''
+    common = {'db': db, 'owner': CLIENT, 'request': None, 'current_user': MANAGER}
+    token = wms_members.CALLER.set(None)
+    try:
+        wms_members.load_caller(db, {'email': MANAGER, 'role': 'MANAGER', 'client': CLIENT})
+        facility_id = asyncio.run(controllers.create_facility_controller(
+            facility = facility_in(), **common)).facility_id
+        caller = asyncio.run(members_controllers.caller_controller(**common))
+        member = MemberIn(user_email = 'operador@proani.com.bo', role = FacilityRole.OPERATOR)
+        saved = asyncio.run(members_controllers.save_member_controller(
+            target = (facility_id, member), **common))
+        listed = asyncio.run(members_controllers.list_members_controller(
+            facility_id = facility_id, **common))
+        left = asyncio.run(members_controllers.remove_member_controller(
+            target = (facility_id, 'operador@proani.com.bo'), **common))
+    finally:
+        wms_members.CALLER.reset(token)
+
+    assert isinstance(caller, CallerOut) and caller.sees_all and isinstance(saved, MemberOut)
+    assert isinstance(listed, MembersResponse) and len(listed.items) == 1 and not left.items
+    assert audited[-2:] == [('FacilityMember', 'UPDATE'), ('FacilityMember', 'DELETE')]
 
 
 def test_the_stock_endpoints_return_their_models(

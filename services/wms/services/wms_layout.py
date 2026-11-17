@@ -25,6 +25,7 @@ from services import wms_geometry, wms_layout_history
 from services.wms_purge import purge_levels
 from services.wms_stock import holdings
 from services.wms import find_warehouse
+from services.wms_members import check_design
 from services.wms_coding import coding_of
 from services.wms_layout_records import (
     LayoutState,
@@ -345,6 +346,7 @@ def save_layout(
             LayoutOut: The layout as stored.
     '''
     warehouse = find_warehouse(db, client, warehouse_id)
+    check_design(warehouse.facility_id)
     types = client_types(db, client)
     _check(warehouse, data, walls_on_plan(warehouse, plan_of(db, warehouse)), types)
     before = _state(warehouse, types)

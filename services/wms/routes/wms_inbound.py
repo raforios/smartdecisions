@@ -19,6 +19,7 @@ from controllers.wms_inbound import (
     receive_catalog_file_controller,
     receive_inbound_controller
 )
+from routes.wms_members import load_caller
 from schemas.wms_inbound import (
     CatalogAccepted,
     CatalogFileIn,
@@ -30,7 +31,8 @@ from schemas.wms_inbound import (
     ProductsResponse
 )
 
-router = APIRouter(prefix = '/v1/wms', tags = ['WMS — VENDER'])
+router = APIRouter(prefix = '/v1/wms', tags = ['WMS — VENDER'],
+                   dependencies = [Depends(load_caller)])
 
 
 def inbound_target(

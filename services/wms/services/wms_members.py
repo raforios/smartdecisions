@@ -1,0 +1,240 @@
+'''
+    Who works in each facility and what they see (the data model presented
+    on 12-nov-2026). The company's managers (ADMIN and MANAGER in AUTH) see
+    every facility and design every layout; anybody else sees only the
+    facility they work in: its person in charge also designs its layout, an
+    operator receives, places and dispatches. A user who works in none sees
+    nothing.
+
+    Every request loads its caller once; finding a facility or a warehouse
+    then answers as if it did not exist when it is not the caller's, so no
+    endpoint can forget the check.
+'''
+from contextvars import ContextVar
+from dataclasses import dataclass
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from core.exceptions import ForbiddenError, InvalidInputError, RegisterNotFoundError
+from core.logger_config import custom_logger as logger
+from models.wms import Facility, FacilityMember
+from schemas.wms import CallerOut, FacilityRole, MemberIn, MemberOut, MembersResponse, WmsError
+
+# The AUTH roles of the company's managers: they see and design everything.
+MANAGERS = ('ADMIN', 'MANAGER')
+
+
+@dataclass(frozen = True)
+class Caller:
+    '''
+        Who is calling: their e-mail, whether they see every facility, and
+        the facility they work in with their role there.
+    '''
+    email: str
+    sees_all: bool
+    facility_id: int | None = None
+    facility_role: FacilityRole | None = None
+
+
+# What someone who works in no facility, or asks for another city, may list:
+# nothing. The lists answer empty on it.
+NOWHERE = ''
+
+# The caller of the request being served. Without one (the service's own
+# work, the tests) nothing is restricted.
+CALLER: ContextVar[Caller | None] = ContextVar('wms_caller', default = None)
+
+
+def load_caller(
+    db: Session,
+    payload: dict
+) -> Caller:
+    '''
+        Works out who is calling from their token and keeps it for the rest
+        of the request.
+
+        Args:
+            db (Session): The database session.
+            payload (dict): The token's claims: email, role, client.
+
+        Returns:
+            Caller: Who is calling.
+    '''
+    email = payload['email'].lower()
+    if payload.get('role') in MANAGERS:
+        caller = Caller(email = email, sees_all = True)
+    else:
+        member = db.scalar(select(FacilityMember).join(Facility).where(
+            FacilityMember.user_email == email, FacilityMember.active.is_(True),
+            Facility.client == (payload.get('client') or payload['email'])))
+        caller = Caller(email = email, sees_all = False,
+                        facility_id = member.facility_id if member else None,
+                        facility_role = member.role if member else None)
+    CALLER.set(caller)
+    return caller
+
+
+def sees(facility_id: int) -> bool:
+    '''
+        Whether the caller sees a facility.
+
+        Args:
+            facility_id (int): The facility.
+    '''
+    caller = CALLER.get()
+    return caller is None or caller.sees_all or caller.facility_id == facility_id
+
+
+def check_design(facility_id: int) -> None:
+    '''
+        Refuses a change to the layout of a facility the caller does not
+        design: only the company's managers and its person in charge do.
+
+        Args:
+            facility_id (int): The facility.
+
+        Raises:
+            ForbiddenError: DESIGN_NOT_ALLOWED.
+    '''
+    caller = CALLER.get()
+    if caller is None or caller.sees_all:
+        return
+    if caller.facility_id != facility_id or caller.facility_role is not FacilityRole.RESPONSIBLE:
+        error_msg = f'{caller.email} may not design the layout of facility {facility_id}.'
+        logger.warning(error_msg)
+        raise ForbiddenError(detail = WmsError.DESIGN_NOT_ALLOWED.value)
+
+
+def scoped_city(
+    db: Session,
+    city: str | None
+) -> str | None:
+    '''
+        The city whose receipts and orders the caller may list: the one
+        asked for, or, for someone working in a facility, its city (asking
+        for another one finds nothing).
+
+        Args:
+            db (Session): The database session.
+            city (str | None): The city asked for, if any.
+
+        Returns:
+            str | None: The city to list; NOWHERE when there is none.
+    '''
+    caller = CALLER.get()
+    if caller is None or caller.sees_all:
+        return city
+    facility = db.get(Facility, caller.facility_id) if caller.facility_id else None
+    if facility is None or (city and city.strip().lower() != facility.city.strip().lower()):
+        return NOWHERE
+    return facility.city
+
+
+def caller_out() -> CallerOut:
+    '''
+        Who is calling and what they see.
+
+        Returns:
+            CallerOut: Every facility, or theirs with their role.
+    '''
+    caller = CALLER.get()
+    return CallerOut(email = caller.email, sees_all = caller.sees_all,
+                     facility_id = caller.facility_id, facility_role = caller.facility_role)
+
+
+def _member_out(row: FacilityMember) -> MemberOut:
+    '''
+        A member as the API answers it.
+
+        Args:
+            row (FacilityMember): The row.
+    '''
+    return MemberOut(facility_id = row.facility_id, user_email = row.user_email, role = row.role,
+                     created_by = row.created_by, created_at = row.created_at)
+
+
+def list_members(
+    db: Session,
+    facility: Facility
+) -> MembersResponse:
+    '''
+        The people working in a facility, by e-mail.
+
+        Args:
+            db (Session): The database session.
+            facility (Facility): The facility.
+
+        Returns:
+            MembersResponse: Each with their role.
+    '''
+    rows = db.scalars(select(FacilityMember).where(
+        FacilityMember.facility_id == facility.id, FacilityMember.active.is_(True))
+        .order_by(FacilityMember.user_email)).all()
+    return MembersResponse(items = [_member_out(row) for row in rows])
+
+
+def save_member(
+    db: Session,
+    facility: Facility,
+    data: MemberIn,
+    user: str
+) -> MemberOut:
+    '''
+        Gives a user a role in a facility, or changes it. A user who works in
+        another facility leaves it first.
+
+        Args:
+            db (Session): The database session.
+            facility (Facility): The facility.
+            data (MemberIn): The user and the role.
+            user (str): Who gives it.
+
+        Returns:
+            MemberOut: The member.
+
+        Raises:
+            InvalidInputError: USER_IN_OTHER_FACILITY.
+    '''
+    email = data.user_email.strip().lower()
+    elsewhere = db.scalar(select(FacilityMember).where(
+        FacilityMember.user_email == email, FacilityMember.active.is_(True),
+        FacilityMember.facility_id != facility.id))
+    if elsewhere is not None:
+        raise InvalidInputError(detail = WmsError.USER_IN_OTHER_FACILITY.value)
+    row = db.get(FacilityMember, (facility.id, email))
+    if row is None:
+        row = FacilityMember(facility_id = facility.id, user_email = email)
+        db.add(row)
+    row.role, row.active, row.created_by = data.role, True, user
+    db.flush()
+    message = f'{user} gave {email} the role {data.role.value} in facility {facility.code}.'
+    logger.info(message)
+    return _member_out(row)
+
+
+def remove_member(
+    db: Session,
+    facility: Facility,
+    email: str,
+    user: str
+) -> None:
+    '''
+        Takes a user out of a facility; the row stays, inactive.
+
+        Args:
+            db (Session): The database session.
+            facility (Facility): The facility.
+            email (str): The user.
+            user (str): Who takes them out.
+
+        Raises:
+            RegisterNotFoundError: MEMBER_NOT_FOUND.
+    '''
+    row = db.get(FacilityMember, (facility.id, email.strip().lower()))
+    if row is None or not row.active:
+        raise RegisterNotFoundError(detail = WmsError.MEMBER_NOT_FOUND.value)
+    row.active = False
+    db.flush()
+    message = f'{user} took {row.user_email} out of facility {facility.code}.'
+    logger.info(message)
