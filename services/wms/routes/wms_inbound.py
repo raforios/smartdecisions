@@ -1,5 +1,6 @@
 '''
-    Receipts from VENDER and the client's products: HTTP layer.
+    What VENDER describes (suppliers, warehouses, catalog) and the receipts
+    it sends: HTTP layer.
 
     VENDER sends with its technical user; the client is the company its token
     names, never part of the message. Anybody of the client reads the
@@ -15,9 +16,13 @@ from controllers.wms_inbound import (
     inbound_status_controller,
     list_inbound_controller,
     list_products_controller,
+    list_wms_suppliers_controller,
+    list_vender_warehouses_controller,
     receive_catalog_controller,
     receive_catalog_file_controller,
-    receive_inbound_controller
+    receive_inbound_controller,
+    receive_suppliers_controller,
+    receive_vender_warehouses_controller
 )
 from routes.wms_members import load_caller
 from schemas.wms_inbound import (
@@ -28,7 +33,12 @@ from schemas.wms_inbound import (
     InboundIn,
     InboundListResponse,
     InboundStatusOut,
-    ProductsResponse
+    MastersAccepted,
+    ProductsResponse,
+    SuppliersIn,
+    SuppliersResponse,
+    VenderWarehousesIn,
+    VenderWarehousesResponse
 )
 
 router = APIRouter(prefix = '/v1/wms', tags = ['WMS — VENDER'],
@@ -40,7 +50,8 @@ def inbound_target(
     idempotency_key: str | None = Header(None, alias = 'Idempotency-Key', max_length = 120)
 ) -> tuple[InboundIn, str | None]:
     '''
-        The receipt and the key that makes a resend harmless.
+        The receipt and the key, when VENDER sends one, that makes a resend
+        harmless.
 
         Returns:
             tuple[InboundIn, str | None]: What the controller receives.
@@ -56,8 +67,9 @@ async def receive_inbound_endpoint(
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> InboundAccepted:
-    ''' Endpoint for VENDER to send a receipt (initial load or goods that arrive). '''
-    message = f'{current_user} sends receipt {target[0].reference} for {owner}.'
+    ''' Endpoint for VENDER to send a receipt: goods of a supplier into a warehouse. '''
+    message = (f'{current_user} sends a receipt of {target[0].supplier} into warehouse '
+               f'{target[0].warehouse_code} for {owner}.')
     logger.info(message)
     return await receive_inbound_controller(
         db = db, owner = owner, target = target, request = request, current_user = current_user
@@ -67,14 +79,15 @@ async def receive_inbound_endpoint(
 @router.get('/inbound', response_model = InboundListResponse)
 async def list_inbound_endpoint(
     request: Request,
-    city: str | None = Query(None, max_length = 80),
+    warehouse_id: int | None = Query(None, ge = 1),
     db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> InboundListResponse:
-    ''' Endpoint for the receipts to place, of a city. '''
+    ''' Endpoint for the receipts to place, of a warehouse. '''
     return await list_inbound_controller(
-        db = db, owner = owner, city = city, request = request, current_user = current_user
+        db = db, owner = owner, warehouse_id = warehouse_id, request = request,
+        current_user = current_user
     )
 
 
@@ -101,7 +114,7 @@ async def receive_catalog_endpoint(
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> CatalogAccepted:
-    ''' Endpoint for VENDER to send the catalog of products, whole or its changes. '''
+    ''' Endpoint for VENDER to send the catalog of products, always whole. '''
     message = f'{current_user} sends {len(catalog.items)} catalog item(s) for {owner}.'
     logger.info(message)
     return await receive_catalog_controller(
@@ -145,7 +158,67 @@ async def list_products_endpoint(
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> ProductsResponse:
-    ''' Endpoint for the client's products and their presentations. '''
+    ''' Endpoint for the client's products, with their supplier and measures. '''
     return await list_products_controller(
+        db = db, owner = owner, request = request, current_user = current_user
+    )
+
+
+@router.post('/suppliers', response_model = MastersAccepted)
+async def receive_suppliers_endpoint(
+    request: Request,
+    suppliers: SuppliersIn = Body(...),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(get_current_owner),
+    current_user: str = Depends(get_current_user)
+) -> MastersAccepted:
+    ''' Endpoint for VENDER to send its suppliers. '''
+    message = f'{current_user} sends {len(suppliers.items)} supplier(s) for {owner}.'
+    logger.info(message)
+    return await receive_suppliers_controller(
+        db = db, owner = owner, suppliers = suppliers, request = request,
+        current_user = current_user
+    )
+
+
+@router.get('/suppliers', response_model = SuppliersResponse)
+async def list_suppliers_endpoint(
+    request: Request,
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(get_current_owner),
+    current_user: str = Depends(get_current_user)
+) -> SuppliersResponse:
+    ''' Endpoint for the client's suppliers. '''
+    return await list_wms_suppliers_controller(
+        db = db, owner = owner, request = request, current_user = current_user
+    )
+
+
+@router.post('/vender-warehouses', response_model = MastersAccepted)
+async def receive_vender_warehouses_endpoint(
+    request: Request,
+    warehouses: VenderWarehousesIn = Body(...),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(get_current_owner),
+    current_user: str = Depends(get_current_user)
+) -> MastersAccepted:
+    ''' Endpoint for VENDER to send its warehouses, to match them to the layout's. '''
+    message = f'{current_user} sends {len(warehouses.items)} VENDER warehouse(s) for {owner}.'
+    logger.info(message)
+    return await receive_vender_warehouses_controller(
+        db = db, owner = owner, warehouses = warehouses, request = request,
+        current_user = current_user
+    )
+
+
+@router.get('/vender-warehouses', response_model = VenderWarehousesResponse)
+async def list_vender_warehouses_endpoint(
+    request: Request,
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(get_current_owner),
+    current_user: str = Depends(get_current_user)
+) -> VenderWarehousesResponse:
+    ''' Endpoint for VENDER's warehouses, each with the layout's warehouse matched to it. '''
+    return await list_vender_warehouses_controller(
         db = db, owner = owner, request = request, current_user = current_user
     )

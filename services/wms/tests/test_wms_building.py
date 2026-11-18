@@ -133,10 +133,10 @@ def test_a_facility_with_a_warehouse_in_use_is_not_deleted(db):
 
 
 def test_its_test_receipts_and_orders_go_with_a_warehouse_being_built(db):
-    '''Placed or set aside only there: gone with it; a receipt not yet placed stays.'''
+    '''Each receipt and order of the warehouse, placed or not: gone with it.'''
     warehouse_id, _ = _stock(db)
     wms_outbound.receive_outbound(db, CLIENT, order('PD-1', 30), 'PD-1', VENDER)
     wms_inbound.receive_inbound(db, CLIENT, receipt('NI-3', 10), 'NI-3', VENDER)
     wms_warehouses.remove_warehouse(db, CLIENT, warehouse_id, MANAGER)
-    assert [one.reference for one in db.scalars(select(InboundRequest))] == ['NI-3']
+    assert not db.scalars(select(InboundRequest)).all()
     assert not db.scalars(select(OutboundOrder)).all()

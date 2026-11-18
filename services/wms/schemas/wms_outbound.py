@@ -1,20 +1,30 @@
 '''
     WMS Schemas: the dispatch orders VENDER sends and how the warehouse
-    picks them (`docs/wms/contrato_api.md`).
+    picks them (`docs/wms/contrato_api.md`, version 4).
 
-    An order is always accepted: what it asks for is set aside in its
-    locations, oldest expiry first, as soon as it arrives. What cannot be set
-    aside is an inventory break (Rafael, 13-nov-2026): one of the two systems
-    or someone failed. The warehouse sees it on the order; VENDER reads it in
+    An order is accepted with the lines that can enter: what it asks for is
+    set aside in its warehouse as soon as it arrives, the lot VENDER names
+    first and then, if that lot is short, the oldest expiry of the others.
+    What cannot be set aside is an inventory break (Rafael, 13-nov-2026):
+    one of the two systems or someone failed. The warehouse sees it on the order; VENDER reads it in
     the order's status. The pick is recorded product by product, like a
     shopping list.
 '''
 from datetime import date, datetime
 from enum import Enum
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, BeforeValidator, Field
 
-from schemas.wms_inbound import EitherDate, EitherDateOrNone, LineProgress, LineRejected, PartyIn
+from schemas.wms_inbound import (
+    DocumentIn,
+    DocumentSummary,
+    EitherDateOrNone,
+    LineAsked,
+    LineProgress,
+    LineRejected
+)
+from schemas.wms import as_upper
 
 # The reason VENDER reads when an order could not be served whole.
 INVENTORY_BREAK = 'INVENTORY_BREAK'
@@ -43,29 +53,25 @@ class OutboundStatus(str, Enum):
     REJECTED = 'REJECTED'
 
 
-class OutboundLineIn(BaseModel):
+class PartyIn(BaseModel):
     '''
-        One line of an order: the product by its SKU, in which presentation,
-        how much, and the lot when VENDER names one.
+        A customer, by its code and name in VENDER.
     '''
-    sku: str = Field(..., min_length = 1, max_length = 60)
-    unit: str = Field(..., min_length = 1, max_length = 20)
-    quantity: float = Field(..., gt = 0)
-    lot: str | None = Field(None, max_length = 60)
+    code: str | None = Field(None, max_length = 40)
+    name: str | None = Field(None, max_length = 120)
 
 
-class OutboundIn(BaseModel):
+class OutboundIn(DocumentIn):
     '''
-        A dispatch order from VENDER.
+        A dispatch order from VENDER: goods of one supplier out of one
+        warehouse. The customer, route, truck and delivery date are kept
+        when they come; nothing uses them for now (Rafael, 18-nov-2026).
     '''
-    city: str = Field(..., min_length = 1, max_length = 80)
-    order_number: str = Field(..., min_length = 1, max_length = 60)
-    document_date: EitherDate
+    kind: Annotated[Literal['SALIDA'], BeforeValidator(as_upper)]
     delivery_date: EitherDateOrNone = None
     customer: PartyIn | None = None
     route_code: str | None = Field(None, max_length = 40)
     truck_code: str | None = Field(None, max_length = 40)
-    lines: list[OutboundLineIn] = Field(..., min_length = 1, max_length = 500)
 
 
 class OutboundAccepted(BaseModel):
@@ -78,11 +84,23 @@ class OutboundAccepted(BaseModel):
     lines_rejected: list[LineRejected]
 
 
+class LotPart(BaseModel):
+    '''
+        What was set aside of a lot other than the one VENDER asked for, in
+        units: its lot was short and another one has it (Rafael,
+        18-nov-2026: no inventory break while there is stock to serve).
+    '''
+    lot: str | None
+    expiry_date: date | None
+    quantity: float
+
+
 class OutboundLineStatus(LineProgress):
     '''
-        One line of an order as VENDER reads it, in its presentation.
+        One line of an order as VENDER reads it, in units.
     '''
     shortage: float = Field(..., description = 'What could not be set aside: an inventory break.')
+    other_lots: list[LotPart] = Field(..., description = 'Set aside of another lot.')
 
 
 class OutboundStatusOut(BaseModel):
@@ -90,7 +108,8 @@ class OutboundStatusOut(BaseModel):
         Where an order stands, as VENDER reads it: never where it came from.
     '''
     order_id: str
-    order_number: str
+    supplier: str
+    warehouse_code: str = Field(..., description = 'VENDER\'s code of the warehouse.')
     status: OutboundStatus
     reason: str | None = Field(None, description = 'INVENTORY_BREAK when a line fell short.')
     completed_at: datetime | None
@@ -99,7 +118,7 @@ class OutboundStatusOut(BaseModel):
 
 class PickLocation(BaseModel):
     '''
-        A location a line is picked from, in the line's presentation.
+        A location a line is picked from, in units.
     '''
     label_id: str
     code: str
@@ -109,41 +128,29 @@ class PickLocation(BaseModel):
     picked: float
 
 
-class OutboundLineView(BaseModel):
+class OutboundLineView(LineAsked):
     '''
         One line of an order as the warehouse picks it: where each part is.
     '''
     line_number: int
-    sku: str
-    description: str | None
-    unit: str
-    quantity: float
-    lot: str | None
     picked: float
     shortage: float
     locations: list[PickLocation]
 
 
-class OutboundSummary(BaseModel):
+class OutboundSummary(DocumentSummary):
     '''
         An order as the warehouse lists it, to pick it.
     '''
     order_id: str
-    order_number: str
-    city: str
-    customer_name: str | None
-    route_code: str | None
-    truck_code: str | None
-    delivery_date: date | None
     status: OutboundStatus
     inventory_break: bool
-    received_at: datetime
     lines: list[OutboundLineView]
 
 
 class OutboundListResponse(BaseModel):
     '''
-        The orders of a city, the latest first.
+        The orders, the latest first.
     '''
     items: list[OutboundSummary]
 
@@ -154,4 +161,4 @@ class PickIn(BaseModel):
         everything set aside for it unless a smaller quantity is given.
     '''
     line_number: int = Field(..., ge = 1)
-    quantity: float | None = Field(None, gt = 0, description = 'In the line\'s presentation.')
+    quantity: float | None = Field(None, gt = 0, description = 'In units.')

@@ -3,7 +3,7 @@
 
     Stock is never stored as a number: it is what the movements brought into
     a location minus what they took out. A location holds as many products
-    and lots as the warehouse decides. How much more of a presentation fits
+    and lots as the warehouse decides. How many more units of a product fit
     comes from the level's measures, what it already holds and its weight
     limit.
 '''
@@ -37,18 +37,18 @@ class MovementKind(str, Enum):
 
 class LocationFit(BaseModel):
     '''
-        A location and how much more of a line's presentation fits in it.
+        A location and how much more of a line fits in it.
     '''
     label_id: str
     code: str
     warehouse_id: int
-    fits: int = Field(..., description = 'In the line\'s presentation.')
+    fits: int = Field(..., description = 'In units.')
     holds_product: bool = Field(..., description = 'Whether it already holds this product.')
 
 
 class Allocation(BaseModel):
     '''
-        How much of a line goes to a location, in the line's presentation.
+        How much of a line goes to a location, in units.
     '''
     label_id: str = Field(..., min_length = 1, max_length = 36)
     quantity: float = Field(..., gt = 0)
@@ -61,8 +61,7 @@ class PlacementProposal(BaseModel):
         warehouse decides.
     '''
     line_number: int
-    unit: str
-    pending: float = Field(..., description = 'Still to place, in the line\'s presentation.')
+    pending: float = Field(..., description = 'Still to place, in units.')
     chosen: LocationFit | None
     fits_all: bool = Field(..., description = 'Whether the chosen location takes all of it.')
     proposal: list[Allocation] = Field(..., description = 'The chosen one first, then the nearest.')
@@ -79,14 +78,13 @@ class PlacementIn(BaseModel):
 
 class StockItem(BaseModel):
     '''
-        A product and lot in a location, in its base unit.
+        A product and lot in a location, in units.
     '''
     sku: str
-    description: str
+    supplier: str = Field(..., description = 'The product\'s supplier, by name.')
     lot: str | None
     expiry_date: date | None
     quantity: float
-    base_unit: str
 
 
 class LocationStock(BaseModel):
@@ -128,7 +126,7 @@ class MoveIn(BaseModel):
     to_label: str = Field(..., min_length = 1, max_length = 36)
     sku: str = Field(..., min_length = 1, max_length = 60)
     lot: str | None = Field(None, max_length = 60)
-    quantity: float = Field(..., gt = 0, description = 'In the product\'s base unit.')
+    quantity: float = Field(..., gt = 0, description = 'In units.')
     vehicle_id: int | None = Field(None, ge = 1, description = 'Moved with it: says the trips.')
 
 
@@ -144,14 +142,13 @@ class SwapIn(BaseModel):
 
 class MovementOut(BaseModel):
     '''
-        One movement of the kárdex, in the product's base unit.
+        One movement of the kárdex, in units.
     '''
     movement_id: int
     kind: MovementKind
     sku: str
     lot: str | None
     quantity: float
-    base_unit: str
     from_code: str | None
     to_code: str | None
     created_by: str
@@ -214,15 +211,14 @@ class SuggestionKind(str, Enum):
 class Suggestion(BaseModel):
     '''
         A move the warehouse may make or ignore: a product and lot, how much
-        (in its base unit), from where and to where.
+        (in units), from where and to where.
     '''
     kind: SuggestionKind
     sku: str
-    description: str
+    supplier: str = Field(..., description = 'The product\'s supplier, by name.')
     lot: str | None
     expiry_date: date | None
     quantity: float
-    base_unit: str
     from_label: str
     from_code: str
     to_label: str

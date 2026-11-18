@@ -2,10 +2,10 @@
     What each location holds and how much more fits in it.
 
     A location's stock is what the movements brought in minus what they took
-    out, per product and lot. How much more of a presentation fits is the
-    smallest of three: how many of it the level's floor and height take when
-    empty (turned either way on the floor), how many the free volume takes,
-    and how many the free weight takes when the level has a limit.
+    out, per product and lot, in units. How many more units of a product fit
+    is the smallest of three: how many the level's floor and height take
+    when empty (turned either way on the floor), how many the free volume
+    takes, and how many the free weight takes when the level has a limit.
 '''
 import math
 from collections import defaultdict
@@ -14,13 +14,12 @@ from dataclasses import dataclass
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from models.wms import Facility, Warehouse
-from models.wms_inbound import Lot, Product, ProductUnit
+from models.wms import Warehouse
+from models.wms_inbound import Lot, Product
 from models.wms_layout import Element, ElementLevel
 from models.wms_stock import Movement
 from schemas.wms_stock import LocationStock, StockItem, WarehouseStockOut
-from services.wms import code_order, find_warehouse
-from services.wms_inbound import same_city
+from services.wms import find_warehouse
 from services.wms_coding import coding_of
 from services.wms_layout_records import client_types, codes_of
 
@@ -35,6 +34,17 @@ class Spot:
     level: ElementLevel
     element: Element
     code: str
+
+
+@dataclass(frozen = True)
+class Presentation:
+    '''
+        The outer measures of one unit of a product.
+    '''
+    length_cm: float
+    width_cm: float
+    height_cm: float
+    weight_kg: float
 
 
 @dataclass(frozen = True)
@@ -78,28 +88,6 @@ def spots_of(
     return spots
 
 
-def city_warehouses(
-    db: Session,
-    client: str,
-    city: str
-) -> list[Warehouse]:
-    '''
-        The active warehouses of the client's facilities in a city.
-
-        Args:
-            db (Session): The database session.
-            client (str): The company the token names.
-            city (str): The city.
-
-        Returns:
-            list[Warehouse]: By facility and code, A2 before A10.
-    '''
-    rows = db.scalars(select(Warehouse).join(Facility).where(
-        Facility.client == client, same_city(Facility.city, city), Warehouse.is_active.is_(True)
-    )).all()
-    return sorted(rows, key = lambda row: (row.facility_id, code_order(row.code)))
-
-
 def holdings(
     db: Session,
     level_ids: list[int]
@@ -129,24 +117,27 @@ def holdings(
     return held
 
 
-def base_unit(product: Product) -> ProductUnit:
+def unit_of(product: Product) -> Presentation:
     '''
-        The presentation the product's stock is kept in.
+        One unit of the product, the one its stock is kept in.
 
         Args:
             product (Product): The product.
     '''
-    return next(unit for unit in product.units if unit.unit == product.base_unit)
+    return Presentation(length_cm = float(product.length_cm_uni),
+                        width_cm = float(product.width_cm_uni),
+                        height_cm = float(product.height_cm_uni),
+                        weight_kg = float(product.weight_kg_uni))
 
 
-def _volume_cm3(unit: ProductUnit) -> float:
+def _volume_cm3(unit: Presentation) -> float:
     '''
-        The outer volume of a presentation.
+        The outer volume of a unit.
 
         Args:
-            unit (ProductUnit): The presentation.
+            unit (Presentation): The unit.
     '''
-    return float(unit.length_cm) * float(unit.width_cm) * float(unit.height_cm)
+    return unit.length_cm * unit.width_cm * unit.height_cm
 
 
 def _capacity_cm3(spot: Spot) -> float:
@@ -171,55 +162,55 @@ def _used_cm3(
             held (list[Holding]): What it holds.
             products (dict[int, Product]): The products it holds, by id.
     '''
-    return sum(one.quantity * _volume_cm3(base_unit(products[one.product_id])) for one in held)
+    return sum(one.quantity * _volume_cm3(unit_of(products[one.product_id])) for one in held)
 
 
 def _empty_fit(
     spot: Spot,
-    unit: ProductUnit
+    unit: Presentation
 ) -> int:
     '''
-        How many of a presentation an empty level takes: on its floor turned
-        either way, times how many layers its height takes.
+        How many units an empty level takes: on its floor turned either way,
+        times how many layers its height takes.
 
         Args:
             spot (Spot): The location.
-            unit (ProductUnit): The presentation.
+            unit (Presentation): The unit.
     '''
     width = float(spot.element.width_m) * CM_PER_M
     depth = float(spot.element.length_m) * CM_PER_M
     height = float(spot.level.height_m) * CM_PER_M
-    length, breadth = float(unit.length_cm), float(unit.width_cm)
+    length, breadth = unit.length_cm, unit.width_cm
     floor = max(math.floor(width / length) * math.floor(depth / breadth),
                 math.floor(width / breadth) * math.floor(depth / length))
-    return floor * math.floor(height / float(unit.height_cm))
+    return floor * math.floor(height / unit.height_cm)
 
 
 def fits(
     spot: Spot,
-    unit: ProductUnit,
+    unit: Presentation,
     held: list[Holding],
     products: dict[int, Product]
 ) -> int:
     '''
-        How many more of a presentation fit in a location.
+        How many more units of a product fit in a location.
 
         Args:
             spot (Spot): The location.
-            unit (ProductUnit): The presentation to place.
+            unit (Presentation): One unit of the product to place.
             held (list[Holding]): What the location already holds.
             products (dict[int, Product]): The products it holds, by id.
 
         Returns:
-            int: How many of the presentation, never below zero.
+            int: How many units, never below zero.
     '''
     free_cm3 = _capacity_cm3(spot) - _used_cm3(held, products)
     room = [_empty_fit(spot, unit), math.floor(free_cm3 / _volume_cm3(unit))]
     if spot.level.capacity_weight_kg is not None:
-        used_kg = sum(one.quantity * float(base_unit(products[one.product_id]).weight_kg)
+        used_kg = sum(one.quantity * unit_of(products[one.product_id]).weight_kg
                       for one in held)
         room.append(math.floor((float(spot.level.capacity_weight_kg) - used_kg)
-                               / float(unit.weight_kg)))
+                               / unit.weight_kg))
     return max(0, min(room))
 
 
@@ -281,10 +272,10 @@ def warehouse_stock(
         level = spot.level.level,
         used_volume_pct = used_volume_pct(spot, held[spot.level.id], products),
         items = [StockItem(sku = products[one.product_id].sku,
-                           description = products[one.product_id].description,
+                           supplier = products[one.product_id].supplier.name,
                            lot = lots[one.lot_id].lot_code if one.lot_id else None,
                            expiry_date = lots[one.lot_id].expiry_date if one.lot_id else None,
-                           quantity = one.quantity, base_unit = products[one.product_id].base_unit)
+                           quantity = one.quantity)
                  for one in held[spot.level.id]]
     ) for spot in spots if held.get(spot.level.id)])
 

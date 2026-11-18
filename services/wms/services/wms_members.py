@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import ForbiddenError, InvalidInputError, RegisterNotFoundError
 from core.logger_config import custom_logger as logger
-from models.wms import Facility, FacilityMember
+from models.wms import Facility, FacilityMember, Warehouse
 from schemas.wms import CallerOut, FacilityRole, MemberIn, MemberOut, MembersResponse, WmsError
 
 # The AUTH roles of the company's managers: they see and design everything.
@@ -36,10 +36,6 @@ class Caller:
     facility_id: int | None = None
     facility_role: FacilityRole | None = None
 
-
-# What someone who works in no facility, or asks for another city, may list:
-# nothing. The lists answer empty on it.
-NOWHERE = ''
 
 # The caller of the request being served. Without one (the service's own
 # work, the tests) nothing is restricted.
@@ -106,29 +102,30 @@ def check_design(facility_id: int) -> None:
         raise ForbiddenError(detail = WmsError.DESIGN_NOT_ALLOWED.value)
 
 
-def scoped_city(
+def scoped_warehouses(
     db: Session,
-    city: str | None
-) -> str | None:
+    warehouse_id: int | None
+) -> list[int] | None:
     '''
-        The city whose receipts and orders the caller may list: the one
-        asked for, or, for someone working in a facility, its city (asking
-        for another one finds nothing).
+        The warehouses whose receipts and orders the caller may list: the one
+        asked for, or, for someone working in a facility, its warehouses
+        (asking for another one finds nothing).
 
         Args:
             db (Session): The database session.
-            city (str | None): The city asked for, if any.
+            warehouse_id (int | None): The warehouse asked for, if any.
 
         Returns:
-            str | None: The city to list; NOWHERE when there is none.
+            list[int] | None: The warehouses to list; None for all of them.
     '''
     caller = CALLER.get()
     if caller is None or caller.sees_all:
-        return city
-    facility = db.get(Facility, caller.facility_id) if caller.facility_id else None
-    if facility is None or (city and city.strip().lower() != facility.city.strip().lower()):
-        return NOWHERE
-    return facility.city
+        return None if warehouse_id is None else [warehouse_id]
+    own = list(db.scalars(select(Warehouse.id).where(
+        Warehouse.facility_id == caller.facility_id))) if caller.facility_id else []
+    if warehouse_id is None:
+        return own
+    return [warehouse_id] if warehouse_id in own else []
 
 
 def caller_out() -> CallerOut:

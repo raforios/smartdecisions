@@ -52,14 +52,14 @@ async def order_status_controller(
 async def list_outbound_controller(
     db: Session,
     owner: str,
-    city: str | None,
+    warehouse_id: int | None,
     request: Request, # pylint: disable=unused-argument
     current_user: str # pylint: disable=unused-argument
 ) -> OutboundListResponse:
     '''
-        The orders to pick, of a city, with where to pick each line.
+        The orders to pick, of a warehouse, with where to pick each line.
     '''
-    return wms_outbound_records.list_outbound(db, owner, city)
+    return wms_outbound_records.list_outbound(db, owner, warehouse_id)
 
 
 @handle_service_errors(SERVICE)

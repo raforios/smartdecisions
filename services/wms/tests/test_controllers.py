@@ -37,7 +37,10 @@ from schemas.wms_inbound import (
     InboundAccepted,
     InboundListResponse,
     InboundStatusOut,
-    ProductsResponse
+    MastersAccepted,
+    ProductsResponse,
+    SuppliersResponse,
+    VenderWarehousesResponse
 )
 from schemas.wms_layout import (
     AisleIn,
@@ -60,7 +63,13 @@ from schemas.wms_stock import MovesDone, SuggestionsResponse, SwapIn, VehicleIn,
 from schemas.wms_stock import VehiclesResponse
 from schemas.wms_stock import WarehouseStockOut
 from services import wms, wms_catalog, wms_labels, wms_members
-from tests.test_wms_inbound import catalog, receipt
+from tests.test_wms_inbound import (
+    catalog,
+    matched_warehouse,
+    receipt,
+    suppliers,
+    vender_warehouses
+)
 from tests.test_wms_outbound import _stock, order
 from tests.test_wms_placement import _warehouse
 from tests.layout_fixtures import (  # pylint: disable=unused-import
@@ -189,22 +198,35 @@ def test_the_vender_endpoints_return_their_models(
     db,
     audited
 ):
-    '''The catalog, a receipt, its status, the receipts of a city and the products.'''
+    '''Suppliers, warehouses, the catalog, a receipt, its status, the lists and the products.'''
     common = {'db': db, 'owner': CLIENT, 'request': None, 'current_user': MANAGER}
-    asyncio.run(controllers.create_facility_controller(facility = facility_in(), **common))
+    facility_id = asyncio.run(controllers.create_facility_controller(
+        facility = facility_in(), **common)).facility_id
+    sent = asyncio.run(inbound_controllers.receive_suppliers_controller(
+        suppliers = suppliers(), **common))
+    assert isinstance(sent, MastersAccepted) and audited[-1] == ('Supplier', 'UPDATE')
+    sent = asyncio.run(inbound_controllers.receive_vender_warehouses_controller(
+        warehouses = vender_warehouses(), **common))
+    assert isinstance(sent, MastersAccepted) and audited[-1] == ('VenderWarehouse', 'UPDATE')
     taken = asyncio.run(inbound_controllers.receive_catalog_controller(catalog = catalog(),
                                                                        **common))
     assert isinstance(taken, CatalogAccepted) and audited[-1] == ('Catalog', 'UPDATE')
+    warehouse_id = matched_warehouse(db, facility_id)
     accepted = asyncio.run(inbound_controllers.receive_inbound_controller(
         target = (receipt(), 'NI-000123'), **common))
     status = asyncio.run(inbound_controllers.inbound_status_controller(
         request_id = int(accepted.request_id), **common))
-    listed = asyncio.run(inbound_controllers.list_inbound_controller(city = 'Cochabamba', **common))
+    listed = asyncio.run(inbound_controllers.list_inbound_controller(
+        warehouse_id = warehouse_id, **common))
     products = asyncio.run(inbound_controllers.list_products_controller(**common))
+    known = asyncio.run(inbound_controllers.list_wms_suppliers_controller(**common))
+    theirs = asyncio.run(inbound_controllers.list_vender_warehouses_controller(**common))
 
     assert isinstance(accepted, InboundAccepted) and isinstance(status, InboundStatusOut)
     assert isinstance(listed, InboundListResponse) and len(listed.items) == 1
-    assert isinstance(products, ProductsResponse) and len(products.items) == 2
+    assert isinstance(products, ProductsResponse) and len(products.items) == 3
+    assert isinstance(known, SuppliersResponse) and len(known.items) == 2
+    assert isinstance(theirs, VenderWarehousesResponse) and theirs.items[0].warehouse_id
     assert audited[-1] == ('InboundRequest', 'CREATE')
 
 
@@ -215,14 +237,16 @@ def test_the_catalog_file_endpoint_returns_its_model(
 ):
     '''The catalog filled in the template; FILES is replaced by the rows it would give.'''
     common = {'db': db, 'owner': CLIENT, 'request': None, 'current_user': MANAGER}
-    row = {'Código': 'SAL-MIN-25', 'Descripción': 'Sal mineralizada 25 kg', 'Controla lote': 'No',
-           'Controla vencimiento': 'No', 'Presentación': 'BOLSA', 'Factor': 1, 'Largo (cm)': 60,
-           'Ancho (cm)': 40, 'Alto (cm)': 12, 'Peso (kg)': 25.1}
+    asyncio.run(inbound_controllers.receive_suppliers_controller(suppliers = suppliers(),
+                                                                 **common))
+    row = {'Id VENDER': 2, 'SKU': 'SAL-MIN-25', 'Proveedor': 'UNI01', 'Factor': 1,
+           'Largo unidad (cm)': 60, 'Ancho unidad (cm)': 40, 'Alto unidad (cm)': 12,
+           'Peso unidad (kg)': 25.1, 'Largo paquete (cm)': 60, 'Ancho paquete (cm)': 40,
+           'Alto paquete (cm)': 12, 'Peso paquete (kg)': 25.1}
     monkeypatch.setattr(wms_catalog, 'read_file_rows', lambda key, token: [row])
     monkeypatch.setattr(wms_catalog, 'delete_stored_file', lambda key, token: None)
     taken = asyncio.run(inbound_controllers.receive_catalog_file_controller(target = (
-        CatalogFileIn(file_key = 'catalogo.xlsx', document_date = '20261117'), 'Bearer x'),
-        **common))
+        CatalogFileIn(file_key = 'catalogo.xlsx'), 'Bearer x'), **common))
 
     assert isinstance(taken, CatalogAccepted) and taken.created == 1
     assert audited[-1] == ('Catalog', 'UPDATE')
@@ -282,7 +306,7 @@ def test_the_outbound_endpoints_return_their_models(
     db,
     audited
 ):
-    '''An order, its status, the city's orders and a pick, through the controllers.'''
+    '''An order, its status, the warehouse's orders and a pick, through the controllers.'''
     common = {'db': db, 'owner': CLIENT, 'request': None, 'current_user': MANAGER}
     _warehouse(db)
     accepted = asyncio.run(outbound_controllers.receive_outbound_controller(
@@ -291,7 +315,7 @@ def test_the_outbound_endpoints_return_their_models(
     status = asyncio.run(outbound_controllers.order_status_controller(
         order_id = order_id, **common))
     listed = asyncio.run(outbound_controllers.list_outbound_controller(
-        city = 'Cochabamba', **common))
+        warehouse_id = None, **common))
     picked = asyncio.run(outbound_controllers.pick_controller(
         target = (order_id, PickIn(line_number = 1)), **common))
 

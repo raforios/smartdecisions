@@ -4,8 +4,8 @@
     What they protect: a user works in one facility at a time, with its
     role; the company's managers see every facility, anybody else only the
     one they work in (another answers as if it did not exist, and so do its
-    warehouses and the receipts of another city); only managers and the
-    facility's person in charge change its layout.
+    warehouses and their receipts); only managers and the facility's person
+    in charge change its layout.
 '''
 import pytest
 
@@ -14,7 +14,6 @@ from schemas.wms import FacilityRole, MemberIn, WmsError
 from services import wms, wms_inbound, wms_inbound_records, wms_members, wms_warehouses
 from services.wms_members import CALLER
 from tests.layout_fixtures import (  # pylint: disable=unused-import
-    A1,
     A2,
     CLIENT,
     MANAGER,
@@ -23,7 +22,7 @@ from tests.layout_fixtures import (  # pylint: disable=unused-import
     facility_in,
     warehouse_in
 )
-from tests.test_wms_inbound import VENDER, load_catalog, receipt
+from tests.test_wms_inbound import VENDER, load_catalog, matched_warehouse, receipt
 
 OPERATOR = 'operador@proani.com.bo'
 CHIEF = 'encargado@proani.com.bo'
@@ -52,8 +51,8 @@ def _two_facilities(db) -> tuple:
                                                               MANAGER).facility_id)
     second = wms.find_facility(db, CLIENT, wms.create_facility(db, CLIENT, facility_in('PLANTA-02'),
                                                                MANAGER).facility_id)
-    warehouse_id = wms_warehouses.create_warehouse(db, CLIENT, first.id, warehouse_in(A1),
-                                                   MANAGER).warehouse_id
+    load_catalog(db)
+    warehouse_id = matched_warehouse(db, first.id)
     chief = MemberIn(user_email = CHIEF, role = FacilityRole.RESPONSIBLE)
     wms_members.save_member(db, first, chief, MANAGER)
     wms_members.save_member(db, first, MemberIn(user_email = OPERATOR.upper(),
@@ -87,9 +86,8 @@ def test_a_user_works_in_one_facility_at_a_time(db):
 
 
 def test_each_user_sees_only_their_facility(db):
-    '''The manager sees both; the operator one, not the other nor its city; nobody, nothing.'''
+    '''The manager sees both; the operator one, not the other's warehouses; nobody, nothing.'''
     first, second, warehouse_id = _two_facilities(db)
-    load_catalog(db)
     _as(db, MANAGER, 'MANAGER')
     assert len(wms.list_facilities(db, CLIENT).items) == 2
     wms.find_facility(db, CLIENT, second.id)
@@ -103,7 +101,7 @@ def test_each_user_sees_only_their_facility(db):
     assert hidden.value.detail == WmsError.FACILITY_NOT_FOUND.value
     wms_inbound.receive_inbound(db, CLIENT, receipt(), 'NI-1', VENDER)
     assert len(wms_inbound_records.list_inbound(db, CLIENT, None).items) == 1
-    assert not wms_inbound_records.list_inbound(db, CLIENT, 'La Paz').items
+    assert not wms_inbound_records.list_inbound(db, CLIENT, warehouse_id + 1).items
 
     _as(db, 'nadie@proani.com.bo')
     assert not wms.list_facilities(db, CLIENT).items

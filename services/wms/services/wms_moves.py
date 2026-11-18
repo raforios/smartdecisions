@@ -29,7 +29,7 @@ from schemas.wms_stock import (
 )
 from services.wms import find_warehouse
 from services.wms_outbound import open_reservations
-from services.wms_stock import Holding, Spot, base_unit, fits, holdings, products_by_id, spots_of
+from services.wms_stock import Holding, Spot, fits, holdings, products_by_id, spots_of, unit_of
 from services.wms_vehicles import trips, vehicle_for
 
 # Quantities come with three decimals: below this, nothing is left.
@@ -93,7 +93,7 @@ def _relocate(
     if there is None:
         there = holdings(db, [destination.level.id]).get(destination.level.id, [])
     products = products_by_id(db, {item.product_id} | {one.product_id for one in there})
-    room = fits(destination, base_unit(products[item.product_id]), there, products)
+    room = fits(destination, unit_of(products[item.product_id]), there, products)
     if item.quantity > room + _EPSILON:
         raise InvalidInputError(detail = StockError.EXCEEDS_CAPACITY.value)
     movement = Movement(client = author[0], kind = MovementKind.RELOCATE,
@@ -260,7 +260,6 @@ def movement_out(
     return MovementOut(
         movement_id = movement.id, kind = movement.kind, sku = movement.product.sku,
         lot = movement.lot.lot_code if movement.lot else None, quantity = float(movement.quantity),
-        base_unit = movement.product.base_unit,
         from_code = codes.get(movement.from_level_id) if movement.from_level_id else None,
         to_code = codes.get(movement.to_level_id) if movement.to_level_id else None,
         created_by = movement.created_by or '', created_at = movement.created_at)
@@ -306,5 +305,5 @@ def _archived_out(row: ArchivedMovement) -> MovementOut:
     return MovementOut(
         movement_id = row.id, kind = row.kind, sku = row.product.sku,
         lot = row.lot.lot_code if row.lot else None, quantity = float(row.quantity),
-        base_unit = row.product.base_unit, from_code = row.from_code, to_code = row.to_code,
+        from_code = row.from_code, to_code = row.to_code,
         created_by = row.created_by or '', created_at = row.moved_at)

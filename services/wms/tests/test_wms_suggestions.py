@@ -23,11 +23,11 @@ def _place(
     line: dict,
     where: list[tuple[str, float]]
 ) -> None:
-    '''Receives one line in Cochabamba and places it where asked.'''
+    '''Receives one line into VENDER's warehouse 1 and places it where asked.'''
     key = f'NI-{len(where)}-{line["sku"]}-{line.get("lot")}'
     request_id = int(wms_inbound.receive_inbound(db, CLIENT, InboundIn.model_validate({
-        'kind': 'RECEIPT', 'city': 'Cochabamba', 'reference': key,
-        'document_date': date(2026, 11, 17), 'lines': [line]}), key, VENDER).request_id)
+        'kind': 'INGRESO', 'supplier': 'UNI01', 'warhouseCode': '1',
+        'document_date': date(2026, 11, 17), 'items': [line]}), key, VENDER).request_id)
     wms_placement.place(db, CLIENT, request_id, PlacementIn(line_number = 1, allocations = [
         Allocation(label_id = label, quantity = quantity) for label, quantity in where]), MANAGER)
 
@@ -36,12 +36,12 @@ def _stocked(db) -> int:
     '''R1: 40 of L-1 on N1, 5 on N2, 10 of L-2 (expires first) on N3; R3 N2: 3 sacks of salt.'''
     warehouse_id, elements = _warehouse(db)
     rack1, rack3 = elements[0].locations, elements[1].locations
-    gall = {'sku': 'NUT-GALL-40', 'unit': 'SACO'}
-    _place(db, {**gall, 'quantity': 45, 'lot': 'L-1', 'expiry_date': '2027-05-07'},
+    gall = {'sku': 'NUT-GALL-40'}
+    _place(db, {**gall, 'units': 45, 'lot': 'L-1', 'expiry_date': '2027-05-07'},
            [(rack1[0].label_id, 40), (rack1[1].label_id, 5)])
-    _place(db, {**gall, 'quantity': 10, 'lot': 'L-2', 'expiry_date': '2027-01-10'},
+    _place(db, {**gall, 'units': 10, 'lot': 'L-2', 'expiry_date': '2027-01-10'},
            [(rack1[2].label_id, 10)])
-    _place(db, {'sku': 'SAL-MIN-25', 'unit': 'SACO', 'quantity': 3}, [(rack3[1].label_id, 3)])
+    _place(db, {'sku': 'SAL-MIN-25', 'units': 3}, [(rack3[1].label_id, 3)])
     return warehouse_id
 
 
@@ -65,12 +65,12 @@ def test_what_an_order_set_aside_is_not_suggested(db):
 
 
 def test_a_location_that_takes_counts_what_the_earlier_suggestions_bring(db):
-    '''R1 N1 has room for 360 kg: 5 sacks of feed (200 kg) leave none for 7 of salt (175 kg).'''
+    '''R1 N1 has 392 kg free: 5 sacks of feed (201 kg) leave too little for 8 of salt (201 kg).'''
     warehouse_id, elements = _warehouse(db)
     rack1, rack3 = elements[0].locations, elements[1].locations
-    _place(db, {'sku': 'NUT-GALL-40', 'unit': 'SACO', 'quantity': 45, 'lot': 'L-1',
+    _place(db, {'sku': 'NUT-GALL-40', 'units': 45, 'lot': 'L-1',
                 'expiry_date': '2027-05-07'}, [(rack1[0].label_id, 40), (rack1[1].label_id, 5)])
-    _place(db, {'sku': 'SAL-MIN-25', 'unit': 'SACO', 'quantity': 7}, [(rack3[1].label_id, 7)])
+    _place(db, {'sku': 'SAL-MIN-25', 'units': 8}, [(rack3[1].label_id, 8)])
     found = wms_suggestions.suggestions(db, CLIENT, warehouse_id).items
     assert [(one.from_code, one.to_code, one.quantity) for one in found
             if one.to_code == 'A1P1R1N1'] == [('A1P1R1N2', 'A1P1R1N1', 5)]

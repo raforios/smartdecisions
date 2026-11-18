@@ -1,15 +1,18 @@
 '''
     Dispatch orders from VENDER and how the warehouse picks them.
 
-    An order is accepted with the lines that can enter (Rafael, 13 and
-    16-nov-2026): a line whose product is not in the catalog or whose
-    presentation the product lacks is set aside with its reason. A product
-    withdrawn from the catalog is still dispatched from what it left in
-    stock. As soon as the order arrives,
-    each line is set aside in the locations of its city that hold its
-    product (its lot when VENDER names one), oldest expiry first and, at the
-    same expiry, the location holding least, so it empties first; what is
-    set aside no other order can count on. What cannot be set aside is an
+    An order is of one supplier out of one warehouse (the contract of
+    18-nov-2026), never one whose VENDER warehouse is not for sale. It is
+    accepted with the lines that can enter: a line whose product is not in
+    the catalog or is another supplier's, that brings no quantity, or whose
+    expiry is not its lot's is set aside with its reason. A product withdrawn
+    from the catalog is still dispatched from what it left in stock. As soon
+    as the order arrives, each line is set aside in the warehouse's
+    locations: the lot VENDER names first and, when it is short, the others
+    (Rafael, 18-nov-2026: no inventory break while there is stock to serve;
+    VENDER is told which other lot), oldest expiry first and, at the same
+    expiry, the location holding least, so it empties first; what is set
+    aside no other order can count on. What cannot be set aside is an
     inventory break: the order carries it and VENDER reads it in the status.
     The warehouse picks product by product, like a shopping list; each pick
     is a movement out of the locations set aside.
@@ -22,7 +25,8 @@ from sqlalchemy.orm import Session
 from core.exceptions import InvalidInputError, RegisterNotFoundError
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt
-from models.wms_inbound import Lot, Product
+from models.wms import Warehouse
+from models.wms_inbound import Lot, Supplier
 from models.wms_outbound import OutboundLine, OutboundOrder, Reservation
 from models.wms_stock import Movement
 from schemas.wms_inbound import InboundError, LineRejected
@@ -31,15 +35,25 @@ from schemas.wms_outbound import (
     OutboundAccepted,
     OutboundError,
     OutboundIn,
-    OutboundLineIn,
     OutboundLineStatus,
     OutboundStatus,
     OutboundStatusOut,
+    LotPart,
     PickIn
 )
 from schemas.wms_stock import MovementKind
-from services.wms_inbound import check_request, still_rejected
-from services.wms_stock import Spot, city_warehouses, code_order, holdings, spots_of
+from services.wms import code_order
+from services.wms_inbound import (
+    check_request,
+    clean_key,
+    document_parties,
+    line_reason,
+    products_of,
+    still_rejected,
+    units_of,
+    warehouse_code_of
+)
+from services.wms_stock import Spot, holdings, spots_of
 
 # Quantities come with three decimals: below this, nothing is left.
 _EPSILON = 1e-6
@@ -47,7 +61,7 @@ _EPSILON = 1e-6
 
 def still_reserved(reservation: Reservation) -> float:
     '''
-        What is still set aside: the reservation minus its picks, in base units.
+        What is still set aside: the reservation minus its picks, in units.
 
         Args:
             reservation (Reservation): The reservation.
@@ -56,21 +70,9 @@ def still_reserved(reservation: Reservation) -> float:
     return round(float(reservation.quantity) - picked, 3)
 
 
-def factor_of(line: OutboundLine) -> float:
-    '''
-        How many base units one of the line's presentation holds; 1 when the
-        product or presentation is unknown (nothing of it can be set aside).
-
-        Args:
-            line (OutboundLine): The line.
-    '''
-    return float(line.unit.factor) if line.unit else 1.0
-
-
 def line_figures(line: OutboundLine) -> tuple[float, float, float]:
     '''
-        What a line asked, what was picked and what fell short, in its
-        presentation.
+        What a line asked, what was picked and what fell short, in units.
 
         Args:
             line (OutboundLine): The line.
@@ -78,11 +80,30 @@ def line_figures(line: OutboundLine) -> tuple[float, float, float]:
         Returns:
             tuple[float, float, float]: Asked, picked, short.
     '''
-    factor = factor_of(line)
-    reserved = sum(float(one.quantity) for one in line.reservations) / factor
-    picked = sum(float(pick.quantity) for one in line.reservations for pick in one.picks) / factor
-    return (float(line.quantity), round(picked, 3),
-            round(max(0.0, float(line.quantity) - reserved), 3))
+    asked = units_of(line)
+    reserved = sum(float(one.quantity) for one in line.reservations)
+    picked = sum(float(pick.quantity) for one in line.reservations for pick in one.picks)
+    return asked, round(picked, 3), round(max(0.0, asked - reserved), 3)
+
+
+def other_lots(line: OutboundLine) -> list[LotPart]:
+    '''
+        What was set aside for a line of lots other than the one it asked for.
+
+        Args:
+            line (OutboundLine): The line.
+    '''
+    if not line.lot_code:
+        return []
+    parts: dict[int | None, LotPart] = {}
+    for one in line.reservations:
+        if one.lot is not None and one.lot.lot_code == line.lot_code:
+            continue
+        part = parts.setdefault(one.lot_id, LotPart(
+            lot = one.lot.lot_code if one.lot else None,
+            expiry_date = one.lot.expiry_date if one.lot else None, quantity = 0))
+        part.quantity = round(part.quantity + float(one.quantity), 3)
+    return list(parts.values())
 
 
 def open_reservations(
@@ -90,7 +111,7 @@ def open_reservations(
     level_ids: list[int]
 ) -> dict[tuple, float]:
     '''
-        What is still set aside per location, product and lot, in base units.
+        What is still set aside per location, product and lot, in units.
 
         Args:
             db (Session): The database session.
@@ -110,16 +131,17 @@ def _candidates(
     spots: list[Spot]
 ) -> list[tuple[Spot, int | None, float]]:
     '''
-        Where the line's product is free to set aside, oldest expiry first
-        and, at the same expiry, the location holding least.
+        Where the line's product is free to set aside: the lot it asks for
+        first, then oldest expiry first and, at the same expiry, the location
+        holding least.
 
         Args:
             db (Session): The database session.
             line (OutboundLine): The line.
-            spots (list[Spot]): The city's locations.
+            spots (list[Spot]): The warehouse's locations.
 
         Returns:
-            list[tuple[Spot, int | None, float]]: Location, lot and free base units.
+            list[tuple[Spot, int | None, float]]: Location, lot and free units.
     '''
     by_level = {spot.level.id: spot for spot in spots}
     held = holdings(db, list(by_level))
@@ -129,7 +151,7 @@ def _candidates(
     free = []
     for level_id, items in held.items():
         for one in items:
-            if one.product_id != line.product_id or (line.lot_code and one.lot_id != wanted):
+            if one.product_id != line.product_id:
                 continue
             available = one.quantity - taken[(level_id, one.product_id, one.lot_id)]
             if available > _EPSILON:
@@ -138,7 +160,8 @@ def _candidates(
     def order(candidate: tuple) -> tuple:
         lot = lots.get(candidate[1])
         expiry = lot.expiry_date if lot and lot.expiry_date else None
-        return (expiry is None, expiry or '', candidate[2], code_order(candidate[0].code))
+        other = bool(line.lot_code) and candidate[1] != wanted
+        return (other, expiry is None, expiry or '', candidate[2], code_order(candidate[0].code))
 
     return sorted(free, key = order)
 
@@ -153,13 +176,13 @@ def _set_aside(
 
         Args:
             db (Session): The database session.
-            line (OutboundLine): The line, with its product and presentation.
-            spots (list[Spot]): The city's locations.
+            line (OutboundLine): The line, with its product.
+            spots (list[Spot]): The warehouse's locations.
 
         Returns:
-            float: What could not be set aside, in base units.
+            float: What could not be set aside, in units.
     '''
-    remaining = float(line.quantity) * factor_of(line)
+    remaining = units_of(line)
     for spot, lot_id, available in _candidates(db, line, spots):
         if remaining <= _EPSILON:
             break
@@ -171,52 +194,83 @@ def _set_aside(
     return max(0.0, remaining)
 
 
-def _line_reason(
-    product: Product | None,
-    item: OutboundLineIn
-) -> InboundError | None:
-    '''
-        Why a line of an order cannot enter, if it cannot.
-
-        Args:
-            product (Product | None): Its product, when the catalog has it.
-            item (OutboundLineIn): The line received.
-    '''
-    if product is None:
-        return InboundError.PRODUCT_NOT_IN_CATALOG
-    if item.unit not in {unit.unit for unit in product.units}:
-        return InboundError.UNKNOWN_UNIT
-    return None
-
-
 def _sort_lines(
     db: Session,
     client: str,
-    data: OutboundIn
+    data: OutboundIn,
+    supplier: Supplier
 ) -> tuple[list[OutboundLine], list[LineRejected]]:
     '''
-        The lines of an order that enter, with their product and
-        presentation, and those set aside with their reason.
+        The lines of an order that enter, with their product, and those set
+        aside with their reason.
 
         Args:
             db (Session): The database session.
             client (str): The company the token names.
             data (OutboundIn): The order.
+            supplier (Supplier): Its supplier.
     '''
-    products = {row.sku: row for row in db.scalars(select(Product).where(
-        Product.client == client, Product.sku.in_({item.sku for item in data.lines})))}
+    products = products_of(db, client, data)
     entering, rejected = [], []
-    for number, item in enumerate(data.lines, start = 1):
+    for number, item in enumerate(data.items, start = 1):
         product = products.get(item.sku)
-        reason = _line_reason(product, item)
+        reason = line_reason(db, product, supplier, item)
         if reason is not None:
-            rejected.append(LineRejected(line_number = number, sku = item.sku, reason = reason))
+            rejected.append(LineRejected(line_number = number, code = item.sku, reason = reason))
             continue
-        entering.append(OutboundLine(
-            line_number = number, sku = item.sku, unit_name = item.unit, lot_code = item.lot,
-            quantity = item.quantity, product = product,
-            unit = next(one for one in product.units if one.unit == item.unit)))
+        entering.append(OutboundLine(line_number = number, product = product,
+                                     lot_code = item.lot, units = item.units,
+                                     packages = item.packages))
     return entering, rejected
+
+
+def _check_for_sale(
+    warehouse: Warehouse,
+    client: str
+) -> None:
+    '''
+        Refuses an order out of a warehouse VENDER keeps not for sale
+        (prizes, exchanges, expired…): its stock only moves inside the WMS.
+
+        Args:
+            warehouse (Warehouse): The warehouse, matched to VENDER's.
+            client (str): The company the token names.
+
+        Raises:
+            InvalidInputError: WAREHOUSE_NOT_FOR_SALE.
+    '''
+    if not warehouse.vender_warehouse.sale:
+        error_msg = (f'Order of {client} out of warehouse {warehouse.code} refused: '
+                     f'it is not for sale.')
+        logger.warning(error_msg)
+        raise InvalidInputError(detail = InboundError.WAREHOUSE_NOT_FOR_SALE.value)
+
+
+def _set_aside_all(
+    db: Session,
+    order: OutboundOrder,
+    entering: list[OutboundLine],
+    spots: list[Spot]
+) -> None:
+    '''
+        Adds the lines to the order and sets each aside; what falls short is
+        an inventory break, logged.
+
+        Args:
+            db (Session): The database session.
+            order (OutboundOrder): The order, just recorded.
+            entering (list[OutboundLine]): Its lines.
+            spots (list[Spot]): The warehouse's locations.
+    '''
+    shortfall = 0.0
+    for line in entering:
+        order.lines.append(line)
+        db.flush()
+        shortfall += _set_aside(db, line, spots)
+    if shortfall > _EPSILON:
+        error_msg = (f'Inventory break on order {order.id} of {order.client}: '
+                     f'{shortfall} unit(s) could not be set aside.')
+        logger.warning(error_msg)
 
 
 def receive_outbound(
@@ -233,15 +287,22 @@ def receive_outbound(
             db (Session): The database session.
             client (str): The company the token names.
             data (OutboundIn): The order.
-            idempotency_key (str | None): The `Idempotency-Key` header.
+            idempotency_key (str | None): The `Idempotency-Key` header, optional.
             user (str): VENDER's technical user.
 
         Returns:
             OutboundAccepted: The order's id, its status, its lines and those
                 set aside; REJECTED with no id when none entered.
+
+        Raises:
+            InvalidInputError: WAREHOUSE_NOT_FOR_SALE.
+            RegisterAlreadyExistsError: DUPLICATE_REQUEST.
+            RegisterNotFoundError: WAREHOUSE_NOT_MATCHED or SUPPLIER_NOT_FOUND.
     '''
     digest, sent = check_request(db, (client, OutboundOrder), data, idempotency_key)
-    entering, rejected = _sort_lines(db, client, data)
+    warehouse, supplier = document_parties(db, client, data)
+    _check_for_sale(warehouse, client)
+    entering, rejected = _sort_lines(db, client, data, supplier)
     if sent is not None:
         return OutboundAccepted(order_id = str(sent.id), status = sent.status,
                                 lines_received = len(sent.lines),
@@ -250,25 +311,17 @@ def receive_outbound(
         return OutboundAccepted(order_id = None, status = OutboundStatus.REJECTED,
                                 lines_received = 0, lines_rejected = rejected)
     order = OutboundOrder(
-        client = client, city = data.city.strip(), order_number = data.order_number,
-        document_date = data.document_date, delivery_date = data.delivery_date,
+        client = client, warehouse_id = warehouse.id, supplier_id = supplier.id,
+        document_date = data.document_date, description = data.description,
+        delivery_date = data.delivery_date,
         customer_code = data.customer.code if data.customer else None,
         customer_name = data.customer.name if data.customer else None,
         route_code = data.route_code, truck_code = data.truck_code,
-        idempotency_key = idempotency_key, request_hash = digest, received_by = user)
+        idempotency_key = clean_key(idempotency_key), request_hash = digest, received_by = user)
     db.add(order)
-    spots = spots_of(db, client, city_warehouses(db, client, data.city))
-    shortfall = 0.0
-    for line in entering:
-        order.lines.append(line)
-        db.flush()
-        shortfall += _set_aside(db, line, spots)
-    if shortfall > _EPSILON:
-        error_msg = (f'Inventory break on order {data.order_number} ({order.id}) of {client}: '
-                     f'{shortfall} base unit(s) could not be set aside.')
-        logger.warning(error_msg)
-    message = (f'{user} sent order {data.order_number} ({order.id}) for {client} in '
-               f'{data.city}; {len(rejected)} line(s) set aside.')
+    _set_aside_all(db, order, entering, spots_of(db, client, [warehouse]))
+    message = (f'{user} sent order {order.id} of {supplier.code} from warehouse '
+               f'{warehouse.code} for {client}; {len(rejected)} line(s) set aside.')
     logger.info(message)
     return OutboundAccepted(order_id = str(order.id), status = order.status,
                             lines_received = len(order.lines), lines_rejected = rejected)
@@ -327,9 +380,12 @@ def order_status(
     lines = []
     for line in order.lines:
         asked, picked, short = line_figures(line)
-        lines.append(OutboundLineStatus(sku = line.sku, lot = line.lot_code, unit = line.unit_name,
-                                        quantity = asked, quantity_done = picked, shortage = short))
-    return OutboundStatusOut(order_id = str(order.id), order_number = order.order_number,
+        lines.append(OutboundLineStatus(
+            sku = line.product.sku, lot = line.lot_code, units = float(line.units),
+            packages = float(line.packages), quantity = asked, quantity_done = picked,
+            shortage = short, other_lots = other_lots(line)))
+    return OutboundStatusOut(order_id = str(order.id), supplier = order.supplier.code,
+                             warehouse_code = warehouse_code_of(order.warehouse),
                              status = order.status,
                              reason = INVENTORY_BREAK if has_break(order) else None,
                              completed_at = order.completed_at, lines = lines)
@@ -368,7 +424,7 @@ def pick(
     if line is None:
         raise RegisterNotFoundError(detail = OutboundError.ORDER_LINE_NOT_FOUND.value)
     open_base = sum(still_reserved(one) for one in line.reservations)
-    wanted = open_base if data.quantity is None else round(data.quantity * factor_of(line), 3)
+    wanted = open_base if data.quantity is None else round(data.quantity, 3)
     if wanted > open_base + _EPSILON:
         raise InvalidInputError(detail = OutboundError.PICK_EXCEEDS_RESERVED.value)
     for reservation in line.reservations:

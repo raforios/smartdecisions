@@ -16,7 +16,7 @@ from models.wms_stock import Vehicle
 from schemas.wms_stock import MoveError, VehicleIn, VehicleOut, VehiclesResponse
 from services.wms import find_facility
 from services.wms_members import check_design
-from services.wms_stock import Holding, base_unit, products_by_id
+from services.wms_stock import Holding, products_by_id, unit_of
 
 
 def _vehicle_out(row: Vehicle) -> VehicleOut:
@@ -106,7 +106,7 @@ def trips(
         return None
     products = products_by_id(db, {item.product_id for load in loads for item in load})
     capacity = float(vehicle.capacity_kg)
-    return sum(math.ceil(sum(item.quantity * float(base_unit(products[item.product_id]).weight_kg)
+    return sum(math.ceil(sum(item.quantity * unit_of(products[item.product_id]).weight_kg
                              for item in load) / capacity) for load in loads)
 
 

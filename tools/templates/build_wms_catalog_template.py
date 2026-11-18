@@ -3,13 +3,12 @@
 
     It is generated **from the contract** and not by hand: `CATALOG_COLUMNS`
     in the WMS's `schemas/wms_inbound.py` is the single definition of which
-    columns exist and in what order, and the words the client may write under
-    the Sí/No columns come from the same module the reader uses. A template
-    written apart diverges from the reader the day a column is added.
+    columns exist and in what order. A template written apart diverges from
+    the reader the day a column is added.
 
-    One row per presentation, the product's data on its first row; a
-    withdrawal is one row with the code and «No» under «Activo». The code
-    columns are text, so Excel never turns a barcode into 7,77E+12.
+    One row per product, the whole catalog every time (the contract of
+    18-nov-2026): a product it no longer has is withdrawn. The code columns
+    are text, so Excel never turns a barcode into 7,77E+12.
 
         python -m tools.templates.build_wms_catalog_template
         python -m tools.templates.build_wms_catalog_template --out /ruta/plantilla.xlsx
@@ -19,7 +18,6 @@ import sys
 from pathlib import Path
 
 from openpyxl import Workbook
-from openpyxl.worksheet.datavalidation import DataValidation
 
 ROOT = Path(__file__).resolve().parents[2]
 WMS_PATH = ROOT / 'services' / 'wms'
@@ -36,43 +34,37 @@ _FILLABLE_ROWS = 5000
 
 # What each column asks for, in the client's words. Keyed by API field, so a
 # column added to the contract without its explanation fails here, loudly.
+_UNIT = 'Medida exterior de una unidad'
+_PACK = 'Medida exterior del paquete; si se vende por unidad, la misma de la unidad'
 _GUIDE: dict[str, tuple[str, str, str]] = {
-    'sku': ('Sí', 'Texto', 'El código del producto en tu sistema; se repite en cada presentación'),
-    'description': ('Sí, en la primera fila del producto', 'Texto', 'El nombre del producto'),
-    'category': ('No', 'Texto', 'Para agrupar en las pantallas'),
-    'brand': ('No', 'Texto', 'Para agrupar en las pantallas'),
-    'tracks_lot': ('Sí, en la primera fila del producto', 'Lista',
-                   'Sí / No. Con Sí, cada ingreso exige el lote'),
-    'tracks_expiry': ('Sí, en la primera fila del producto', 'Lista',
-                      'Sí / No. Con Sí, cada lote nuevo exige su vencimiento'),
-    'active': ('No', 'Lista', 'No da de baja el producto: basta el código. Vacío o Sí: activo'),
-    'unit': ('Sí, una por fila', 'Texto', 'UNIDAD, PAQUETE, CAJA, SACO, PALET…'),
-    'factor': ('Sí', 'Número', 'Cuántas unidades base contiene; la base lleva 1'),
-    'barcode': ('No', 'Texto', 'El código de barras de esa presentación'),
-    'length_cm': ('Sí', 'Número, en centímetros', 'Medida exterior de la presentación'),
-    'width_cm': ('Sí', 'Número, en centímetros', 'Medida exterior de la presentación'),
-    'height_cm': ('Sí', 'Número, en centímetros', 'Medida exterior de la presentación'),
-    'weight_kg': ('Sí', 'Número, en kilogramos', 'Peso bruto de la presentación'),
+    'vender_id': ('Sí', 'Número', 'El Id del producto en tu sistema'),
+    'sku': ('Sí', 'Texto', 'El código del producto que llega en los ingresos y salidas'),
+    'supplier': ('Sí', 'Texto', 'El código del proveedor, ya enviado en la lista de proveedores'),
+    'factor': ('Sí', 'Número entero', 'Cuántas unidades trae el paquete; 1 si se vende por unidad'),
+    'barcode': ('No', 'Texto', 'El código de barras del producto'),
+    'length_cm_uni': ('Sí', 'Número, en centímetros', _UNIT),
+    'width_cm_uni': ('Sí', 'Número, en centímetros', _UNIT),
+    'height_cm_uni': ('Sí', 'Número, en centímetros', _UNIT),
+    'weight_kg_uni': ('Sí', 'Número, en kilogramos', 'Peso de una unidad; 0,3 son 300 g'),
+    'length_cm_pack': ('Sí', 'Número, en centímetros', _PACK),
+    'width_cm_pack': ('Sí', 'Número, en centímetros', _PACK),
+    'height_cm_pack': ('Sí', 'Número, en centímetros', _PACK),
+    'weight_kg_pack': ('Sí', 'Número, en kilogramos', 'Peso del paquete'),
 }
 
-# Plausible rows, so the format is understood at a glance: a product in two
-# presentations, one in a single one, and a withdrawal.
+# Plausible rows, so the format is understood at a glance: a product sold in
+# packages of 40 and one sold by the unit.
 _SAMPLE_ROWS: list[dict[str, object]] = [
-    {'sku': 'NUT-GALL-40', 'description': 'Alimento balanceado gallinas ponedoras 40 kg',
-     'category': 'Avícola', 'brand': 'PROANI', 'tracks_lot': 'Sí', 'tracks_expiry': 'Sí',
-     'unit': 'SACO', 'factor': 1, 'barcode': '7771234500012', 'length_cm': 80,
-     'width_cm': 50, 'height_cm': 15, 'weight_kg': 40.2},
-    {'sku': 'NUT-GALL-40', 'unit': 'PALET', 'factor': 40, 'length_cm': 120, 'width_cm': 100,
-     'height_cm': 165, 'weight_kg': 1630},
-    {'sku': 'SAL-MIN-25', 'description': 'Sal mineralizada 25 kg', 'category': 'Suplementos',
-     'tracks_lot': 'No', 'tracks_expiry': 'No', 'unit': 'BOLSA', 'factor': 1,
-     'length_cm': 60, 'width_cm': 40, 'height_cm': 12, 'weight_kg': 25.1},
-    {'sku': 'OMO01', 'active': 'No'},
+    {'vender_id': 1, 'sku': 'NUT-GALL-40', 'supplier': 'UNI01', 'factor': 40,
+     'barcode': '7771234500012', 'length_cm_uni': 80, 'width_cm_uni': 50, 'height_cm_uni': 15,
+     'weight_kg_uni': 40.2, 'length_cm_pack': 120, 'width_cm_pack': 100, 'height_cm_pack': 165,
+     'weight_kg_pack': 1630},
+    {'vender_id': 2, 'sku': 'XYZ', 'supplier': 'NES01', 'factor': 1, 'length_cm_uni': 80,
+     'width_cm_uni': 50, 'height_cm_uni': 15, 'weight_kg_uni': 40.2, 'length_cm_pack': 80,
+     'width_cm_pack': 50, 'height_cm_pack': 15, 'weight_kg_pack': 40.2},
 ]
 
-_YES_NO = '"Sí,No"'
-_LISTS = ('tracks_lot', 'tracks_expiry', 'active')
-_TEXT = ('sku', 'barcode')
+_TEXT = ('sku', 'supplier', 'barcode')
 
 
 def build(path: Path) -> list[str]:
@@ -101,10 +93,6 @@ def build(path: Path) -> list[str]:
         if column.field in _TEXT:
             for row in data[cells]:
                 row[0].number_format = '@'
-        if column.field in _LISTS:
-            choice = DataValidation(type = 'list', formula1 = _YES_NO, allow_blank = True)
-            data.add_data_validation(choice)
-            choice.add(cells)
 
     guide = workbook.create_sheet('Instrucciones')
     guide.append(['Columna', 'Obligatoria', 'Formato', 'Qué va'])

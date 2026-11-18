@@ -1,108 +1,182 @@
 '''
-    Receipts from VENDER and the client's products.
+    Receipts from VENDER (the contract of 18-nov-2026).
 
-    A receipt is accepted at once (202) and waits in the facilities of its
-    city until the warehouse places it. Each line names a product of the
-    catalog by its SKU; a line that cannot enter (a product out of the
-    catalog, a presentation it lacks, a lot or expiry it requires) is set
-    aside with its reason and the rest enters (Rafael, 16-nov-2026). A
-    resend under the same idempotency key answers the same and records
-    nothing; another message under that key is refused. VENDER only learns
-    whether a receipt was processed, never where it went.
+    A receipt is of one supplier into one warehouse: the warehouse of the
+    layout matched to VENDER's warehouse of the code it names. It is
+    accepted at once (202) and waits there until the warehouse places it.
+    Each line names a product of the catalog by its SKU, with how many units
+    and packages; a line that cannot enter (a product out of the catalog or
+    of another supplier, no quantity, an expiry that is not its lot's) is set
+    aside with its reason and the rest enters. When VENDER sends an
+    idempotency key, a resend under it answers the same and records nothing;
+    another message under that key is refused. VENDER only learns whether a
+    receipt was processed, never where it went.
 '''
 import hashlib
 
-from sqlalchemy import ColumnElement, func, select
-from sqlalchemy.orm import InstrumentedAttribute, Session
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-from core.exceptions import InvalidInputError, RegisterAlreadyExistsError, RegisterNotFoundError
+from core.exceptions import RegisterAlreadyExistsError, RegisterNotFoundError
 from core.logger_config import custom_logger as logger
-from models.wms import Facility
-from models.wms_inbound import InboundLine, InboundRequest, Lot, Product
-from models.wms_outbound import OutboundOrder
+from models.wms import Warehouse
+from models.wms_inbound import InboundLine, InboundRequest, Lot, Product, Supplier
+from models.wms_outbound import OutboundLine, OutboundOrder
 from schemas.wms_inbound import (
+    DocumentIn,
+    DocumentLineIn,
     InboundAccepted,
     InboundError,
     InboundIn,
-    InboundLineIn,
-    InboundLineStatus,
     InboundStatus,
     InboundStatusOut,
+    LineProgress,
     LineRejected,
-    PresentationOut,
     ProductOut,
     ProductsResponse
 )
-from schemas.wms_outbound import OutboundIn
+from services.wms_vender import document_warehouse, find_supplier
 
 
-def same_city(
-    column: InstrumentedAttribute,
-    city: str
-) -> ColumnElement[bool]:
+# The outer measures of a product's unit and package.
+MEASURE_FIELDS = ('length_cm_uni', 'width_cm_uni', 'height_cm_uni', 'weight_kg_uni',
+                  'length_cm_pack', 'width_cm_pack', 'height_cm_pack', 'weight_kg_pack')
+
+
+def units_of(line: InboundLine | OutboundLine) -> float:
     '''
-        A city compared the way VENDER and the facilities may write it:
-        trimmed and without case.
+        A line in units: its packages times the product's factor plus its units.
 
         Args:
-            column (InstrumentedAttribute): The column holding a city.
-            city (str): The city asked for.
+            line (InboundLine | OutboundLine): The line, with its product.
     '''
-    return func.lower(func.trim(column)) == city.strip().lower()
+    return round(float(line.packages) * line.product.factor + float(line.units), 3)
 
 
-def _line_reason(
+def warehouse_code_of(warehouse: Warehouse) -> str:
+    '''
+        VENDER's code of a warehouse of the layout; empty if it was unmatched
+        after the document came.
+
+        Args:
+            warehouse (Warehouse): The warehouse.
+    '''
+    return warehouse.vender_warehouse.code if warehouse.vender_warehouse else ''
+
+
+def document_parties(
+    db: Session,
+    client: str,
+    data: DocumentIn
+) -> tuple[Warehouse, Supplier]:
+    '''
+        The warehouse and the supplier a receipt or an order names.
+
+        Args:
+            db (Session): The database session.
+            client (str): The company the token names.
+            data (DocumentIn): The receipt or order.
+
+        Raises:
+            RegisterNotFoundError: WAREHOUSE_NOT_MATCHED (no warehouse of the
+                layout is matched to that code) or SUPPLIER_NOT_FOUND.
+    '''
+    warehouse = document_warehouse(db, client, data.warehouse_code)
+    if warehouse is None:
+        raise RegisterNotFoundError(detail = InboundError.WAREHOUSE_NOT_MATCHED.value)
+    supplier = find_supplier(db, client, data.supplier)
+    if supplier is None:
+        raise RegisterNotFoundError(detail = InboundError.SUPPLIER_NOT_FOUND.value)
+    return warehouse, supplier
+
+
+def lot_of(
+    db: Session,
+    product: Product,
+    code: str | None
+) -> Lot | None:
+    '''
+        A product's lot by its code, if recorded.
+
+        Args:
+            db (Session): The database session.
+            product (Product): The product.
+            code (str | None): The lot's code.
+    '''
+    if not code:
+        return None
+    return db.scalar(select(Lot).where(Lot.product_id == product.id, Lot.lot_code == code))
+
+
+def line_reason(
     db: Session,
     product: Product | None,
-    line: InboundLineIn
+    supplier: Supplier,
+    line: DocumentLineIn
 ) -> InboundError | None:
     '''
-        Why a line cannot enter, if it cannot: its product is not in the
-        catalog (or was withdrawn), its presentation is not one of the
-        product's, or it lacks the lot or the expiry its product tracks. A
-        lot already recorded with its expiry needs no expiry again.
+        Why a line of a receipt or an order cannot enter, if it cannot: its
+        product is not in the catalog or is another supplier's, it brings no
+        quantity, or its expiry is not the one its lot already has (both
+        came from VENDER: they must match, Rafael, 18-nov-2026).
 
         Args:
             db (Session): The database session.
             product (Product | None): The line's product, when recorded.
-            line (InboundLineIn): The line received.
+            supplier (Supplier): The document's supplier.
+            line (DocumentLineIn): The line received.
     '''
-    if product is None or not product.active:
+    if product is None:
         return InboundError.PRODUCT_NOT_IN_CATALOG
-    if line.unit not in {unit.unit for unit in product.units}:
-        return InboundError.UNKNOWN_UNIT
-    if product.tracks_lot and not line.lot:
-        return InboundError.LOT_REQUIRED
-    if product.tracks_expiry and line.expiry_date is None:
-        known = db.scalar(select(Lot.expiry_date).where(
-            Lot.product_id == product.id, Lot.lot_code == line.lot)) if line.lot else None
-        if known is None:
-            return InboundError.EXPIRY_REQUIRED
+    if product.supplier_id != supplier.id:
+        return InboundError.OTHER_SUPPLIER
+    if line.units + line.packages <= 0:
+        return InboundError.QUANTITY_REQUIRED
+    lot = lot_of(db, product, line.lot)
+    if (lot is not None and lot.expiry_date is not None and line.expiry_date is not None
+            and lot.expiry_date != line.expiry_date):
+        return InboundError.EXPIRY_MISMATCH
     return None
+
+
+def products_of(
+    db: Session,
+    client: str,
+    data: DocumentIn
+) -> dict[str, Product]:
+    '''
+        The products a document names, by SKU.
+
+        Args:
+            db (Session): The database session.
+            client (str): The company the token names.
+            data (DocumentIn): The receipt or order.
+    '''
+    return {row.sku: row for row in db.scalars(select(Product).where(
+        Product.client == client, Product.sku.in_({line.sku for line in data.items})))}
 
 
 def _lot(
     db: Session,
     product: Product,
-    line: InboundLineIn
+    line: DocumentLineIn
 ) -> Lot | None:
     '''
-        The line's lot, created the first time; its dates come from the
-        message when it gives them.
+        The line's lot, created the first time; its expiry comes from the
+        message when the lot had none.
 
         Args:
             db (Session): The database session.
             product (Product): The product.
-            line (InboundLineIn): The line received.
+            line (DocumentLineIn): The line received.
     '''
     if not line.lot:
         return None
-    lot = db.scalar(select(Lot).where(Lot.product_id == product.id, Lot.lot_code == line.lot))
+    lot = lot_of(db, product, line.lot)
     if lot is None:
         lot = Lot(product_id = product.id, lot_code = line.lot)
         db.add(lot)
-    lot.production_date = line.production_date or lot.production_date
-    lot.expiry_date = line.expiry_date or lot.expiry_date
+    lot.expiry_date = lot.expiry_date or line.expiry_date
     db.flush()
     return lot
 
@@ -125,28 +199,49 @@ def _accepted(
 def _sort_lines(
     db: Session,
     client: str,
-    data: InboundIn
-) -> tuple[list[tuple[int, InboundLineIn, Product]], list[LineRejected]]:
+    data: InboundIn,
+    supplier: Supplier
+) -> tuple[list[tuple[int, DocumentLineIn, Product]], list[LineRejected]]:
     '''
         The lines of a receipt that enter, each with its number and product,
-        and those set aside with their reason.
+        and those set aside with their reason. A product withdrawn from the
+        catalog receives nothing more.
 
         Args:
             db (Session): The database session.
             client (str): The company the token names.
             data (InboundIn): The receipt.
+            supplier (Supplier): Its supplier.
     '''
-    products = {row.sku: row for row in db.scalars(select(Product).where(
-        Product.client == client, Product.sku.in_({line.sku for line in data.lines})))}
+    products = products_of(db, client, data)
     entering, rejected = [], []
-    for number, line in enumerate(data.lines, start = 1):
+    for number, line in enumerate(data.items, start = 1):
         product = products.get(line.sku)
-        reason = _line_reason(db, product, line)
+        if product is not None and not product.active:
+            product = None
+        reason = line_reason(db, product, supplier, line)
         if reason is None:
             entering.append((number, line, product))
         else:
-            rejected.append(LineRejected(line_number = number, sku = line.sku, reason = reason))
+            rejected.append(LineRejected(line_number = number, code = line.sku, reason = reason))
     return entering, rejected
+
+
+def _lines(
+    db: Session,
+    entering: list[tuple[int, DocumentLineIn, Product]]
+) -> list[InboundLine]:
+    '''
+        The lines of a receipt that enter, with their lot.
+
+        Args:
+            db (Session): The database session.
+            entering (list): Each line with its number and product.
+    '''
+    return [InboundLine(line_number = number, product_id = product.id,
+                        lot = _lot(db, product, line), units = line.units,
+                        packages = line.packages)
+            for number, line, product in entering]
 
 
 def still_rejected(
@@ -168,37 +263,42 @@ def still_rejected(
 def check_request(
     db: Session,
     target: tuple[str, type[InboundRequest] | type[OutboundOrder]],
-    data: InboundIn | OutboundIn,
+    data: DocumentIn,
     idempotency_key: str | None
 ) -> tuple[str, InboundRequest | OutboundOrder | None]:
     '''
         The hash of a message from VENDER and what was already recorded
-        under its key: a receipt or an order.
+        under its key, when it sent one: a receipt or an order.
 
         Args:
             db (Session): The database session.
             target (tuple): The company the token names and the kind of
                 message (InboundRequest or OutboundOrder).
-            data (InboundIn | OutboundIn): The message.
+            data (DocumentIn): The message.
             idempotency_key (str | None): The `Idempotency-Key` header.
 
         Raises:
-            InvalidInputError: IDEMPOTENCY_KEY_REQUIRED.
             RegisterAlreadyExistsError: DUPLICATE_REQUEST.
-            RegisterNotFoundError: CITY_NOT_FOUND.
     '''
     client, model = target
-    if not idempotency_key or not idempotency_key.strip():
-        raise InvalidInputError(detail = InboundError.IDEMPOTENCY_KEY_REQUIRED.value)
     digest = hashlib.sha256(data.model_dump_json().encode()).hexdigest()
+    if not idempotency_key or not idempotency_key.strip():
+        return digest, None
     sent = db.scalar(select(model).where(model.client == client,
                                          model.idempotency_key == idempotency_key))
     if sent is not None and sent.request_hash != digest:
         raise RegisterAlreadyExistsError(detail = InboundError.DUPLICATE_REQUEST.value)
-    if sent is None and db.scalar(select(Facility.id).where(
-            Facility.client == client, same_city(Facility.city, data.city))) is None:
-        raise RegisterNotFoundError(detail = InboundError.CITY_NOT_FOUND.value)
     return digest, sent
+
+
+def clean_key(idempotency_key: str | None) -> str | None:
+    '''
+        The idempotency key as recorded: none when VENDER sent none.
+
+        Args:
+            idempotency_key (str | None): The `Idempotency-Key` header.
+    '''
+    return idempotency_key.strip() if idempotency_key and idempotency_key.strip() else None
 
 
 def receive_inbound(
@@ -215,7 +315,7 @@ def receive_inbound(
             db (Session): The database session.
             client (str): The company the token names.
             data (InboundIn): The receipt.
-            idempotency_key (str | None): The `Idempotency-Key` header.
+            idempotency_key (str | None): The `Idempotency-Key` header, optional.
             user (str): VENDER's technical user.
 
         Returns:
@@ -223,57 +323,50 @@ def receive_inbound(
                 set aside; REJECTED with no id when none entered.
 
         Raises:
-            InvalidInputError: IDEMPOTENCY_KEY_REQUIRED.
             RegisterAlreadyExistsError: DUPLICATE_REQUEST.
-            RegisterNotFoundError: CITY_NOT_FOUND.
+            RegisterNotFoundError: WAREHOUSE_NOT_MATCHED or SUPPLIER_NOT_FOUND.
     '''
     digest, sent = check_request(db, (client, InboundRequest), data, idempotency_key)
-    entering, rejected = _sort_lines(db, client, data)
+    warehouse, supplier = document_parties(db, client, data)
+    entering, rejected = _sort_lines(db, client, data, supplier)
     if sent is not None:
         return _accepted(sent, still_rejected(sent, rejected))
     if not entering:
         return InboundAccepted(request_id = None, status = InboundStatus.REJECTED,
                                lines_received = 0, lines_rejected = rejected)
     request = InboundRequest(
-        client = client, city = data.city.strip(), kind = data.kind, reference = data.reference,
-        document_date = data.document_date, idempotency_key = idempotency_key,
-        supplier_code = data.supplier.code if data.supplier else None,
-        supplier_name = data.supplier.name if data.supplier else None,
-        request_hash = digest, received_by = user)
-    for number, line, product in entering:
-        request.lines.append(InboundLine(
-            line_number = number, product_id = product.id,
-            unit_id = next(one.id for one in product.units if one.unit == line.unit),
-            lot = _lot(db, product, line), quantity = line.quantity))
+        client = client, warehouse_id = warehouse.id, supplier_id = supplier.id,
+        document_date = data.document_date, description = data.description,
+        idempotency_key = clean_key(idempotency_key), request_hash = digest, received_by = user)
+    request.lines.extend(_lines(db, entering))
     db.add(request)
     db.flush()
-    message = (f'{user} sent receipt {data.reference} ({request.id}) for {client} in '
-               f'{data.city}; {len(rejected)} line(s) set aside.')
+    message = (f'{user} sent receipt {request.id} of {supplier.code} into warehouse '
+               f'{warehouse.code} for {client}; {len(rejected)} line(s) set aside.')
     logger.info(message)
     return _accepted(request, rejected)
 
 
 def placed_of(line: InboundLine) -> float:
     '''
-        How much of a line was placed, in its presentation: its placements
-        are in base units.
+        How many units of a line were placed.
 
         Args:
             line (InboundLine): The line.
     '''
-    return round(sum(float(one.quantity) for one in line.placements) / float(line.unit.factor), 3)
+    return round(sum(float(one.quantity) for one in line.placements), 3)
 
 
-def _line_status(line: InboundLine) -> InboundLineStatus:
+def line_progress(line: InboundLine) -> LineProgress:
     '''
         A line and how much of it was placed.
 
         Args:
             line (InboundLine): The line.
     '''
-    return InboundLineStatus(sku = line.product.sku, lot = line.lot.lot_code if line.lot else None,
-                             unit = line.unit.unit, quantity = float(line.quantity),
-                             quantity_done = placed_of(line))
+    return LineProgress(sku = line.product.sku, lot = line.lot.lot_code if line.lot else None,
+                        units = float(line.units), packages = float(line.packages),
+                        quantity = units_of(line), quantity_done = placed_of(line))
 
 
 def find_request(
@@ -316,9 +409,10 @@ def inbound_status(
             InboundStatusOut: Its status and, per line, how much was placed.
     '''
     request = find_request(db, client, request_id)
-    return InboundStatusOut(request_id = str(request.id), reference = request.reference,
+    return InboundStatusOut(request_id = str(request.id), supplier = request.supplier.code,
+                            warehouse_code = warehouse_code_of(request.warehouse),
                             status = request.status, completed_at = request.completed_at,
-                            lines = [_line_status(line) for line in request.lines])
+                            lines = [line_progress(line) for line in request.lines])
 
 
 def list_products(
@@ -326,7 +420,7 @@ def list_products(
     client: str
 ) -> ProductsResponse:
     '''
-        The client's products, by SKU, with their presentations.
+        The client's products, by SKU, with their supplier and measures.
 
         Args:
             db (Session): The database session.
@@ -337,12 +431,8 @@ def list_products(
     '''
     rows = db.scalars(select(Product).where(Product.client == client).order_by(Product.sku)).all()
     return ProductsResponse(items = [ProductOut(
-        product_id = row.id, sku = row.sku, description = row.description, category = row.category,
-        brand = row.brand, tracks_lot = row.tracks_lot, tracks_expiry = row.tracks_expiry,
-        base_unit = row.base_unit, active = row.active,
-        presentations = [PresentationOut(
-            unit = unit.unit, factor = float(unit.factor), barcode = unit.barcode,
-            length_cm = float(unit.length_cm), width_cm = float(unit.width_cm),
-            height_cm = float(unit.height_cm), weight_kg = float(unit.weight_kg)
-        ) for unit in row.units]
+        product_id = row.id, vender_id = row.vender_id, sku = row.sku,
+        supplier_code = row.supplier.code, supplier_name = row.supplier.name,
+        factor = row.factor, barcode = row.barcode, active = row.active,
+        **{field: float(getattr(row, field)) for field in MEASURE_FIELDS}
     ) for row in rows])

@@ -2,11 +2,13 @@
     Dispatch orders from VENDER.
 
     What they protect: an order is accepted with the lines whose product is
-    in the catalog, and set aside at once,
-    oldest expiry first, never counting twice on the same stock; what cannot
-    be set aside is an inventory break that VENDER reads; the pick is
-    recorded product by product out of the locations set aside, and the
-    order ends completed or short.
+    in the catalog and of its supplier, never from a warehouse not for sale,
+    and set aside at once, the lot asked for first and then the oldest
+    expiry, never counting twice on the same stock; a lot short is served
+    from another and VENDER is told which; what cannot be set aside is an
+    inventory break that VENDER reads; the pick is recorded product by
+    product out of the locations set aside, and the order ends completed or
+    short.
 '''
 from datetime import date
 
@@ -15,11 +17,12 @@ import pytest
 from core.exceptions import InvalidInputError
 from schemas.wms_inbound import InboundError
 from schemas.wms_outbound import INVENTORY_BREAK, OutboundError, OutboundIn, OutboundStatus
-from schemas.wms_outbound import PickIn
+from schemas.wms_outbound import LotPart, PickIn
 from schemas.wms_stock import Allocation, PlacementIn
 from services import wms_inbound, wms_outbound, wms_outbound_records, wms_placement, wms_stock
+from services import wms_vender
 from tests.layout_fixtures import CLIENT, MANAGER, _database  # pylint: disable=unused-import
-from tests.test_wms_inbound import VENDER, receipt
+from tests.test_wms_inbound import VENDER, receipt, vender_warehouses
 from tests.test_wms_placement import _warehouse
 
 
@@ -43,20 +46,20 @@ def _stock(db) -> tuple[int, list]:
 def order(
     number: str,
     quantity: float,
-    sku: str = 'NUT-GALL-40'
+    sku: str = 'NUT-GALL-40',
+    **line
 ) -> OutboundIn:
-    '''An order of sacks for Cochabamba.'''
+    '''An order of sacks out of VENDER's warehouse 1; the number as its note.'''
     return OutboundIn.model_validate({
-        'city': 'Cochabamba', 'order_number': number, 'document_date': date(2026, 11, 13),
-        'customer': {'code': 'C-0091', 'name': 'Agropecuaria San Juan'}, 'route_code': 'R-07',
-        'lines': [{'sku': sku, 'unit': 'SACO', 'quantity': quantity}]})
+        'kind': 'SALIDA', 'document_date': '20261113', 'supplier': 'UNI01', 'warhouseCode': '1',
+        'description': number, 'items': [{'sku': sku, 'units': quantity, **line}]})
 
 
 def test_an_order_is_set_aside_oldest_expiry_first(db):
     '''60 sacks: the 20 of January first, then 40 of May from the location holding least.'''
     _stock(db)
     accepted = wms_outbound.receive_outbound(db, CLIENT, order('PD-1', 60), 'PD-1', VENDER)
-    listed = wms_outbound_records.list_outbound(db, CLIENT, 'Cochabamba').items[0]
+    listed = wms_outbound_records.list_outbound(db, CLIENT, None).items[0]
 
     assert accepted.status is OutboundStatus.RECEIVED and not listed.inventory_break
     assert [(one.code, one.lot, one.quantity) for one in listed.lines[0].locations] == [
@@ -107,3 +110,28 @@ def test_a_short_order_is_picked_in_parts_and_ends_short(db):
     short = wms_outbound.pick(db, CLIENT, order_id, PickIn(line_number = 1), MANAGER)
     assert (short.status, short.reason, short.lines[0].shortage) == (
         OutboundStatus.SHORT, INVENTORY_BREAK, 12)
+
+
+def test_a_lot_short_is_served_from_another_and_vender_is_told(db):
+    '''100 of L-1, which has 98, though L-2 expires first: 2 of L-2, named in the status.'''
+    _stock(db)
+    accepted = wms_outbound.receive_outbound(
+        db, CLIENT, order('PD-5', 100, lote = 'L-1', expiration = '20270507'), 'PD-5', VENDER)
+    status = wms_outbound.order_status(db, CLIENT, int(accepted.order_id))
+
+    assert (status.reason, status.lines[0].shortage) == (None, 0)
+    assert status.lines[0].other_lots == [LotPart(lot = 'L-2', expiry_date = date(2027, 1, 10),
+                                                  quantity = 2)]
+    mismatch = wms_outbound.receive_outbound(
+        db, CLIENT, order('PD-6', 1, lote = 'L-2', expiration = '20270111'), 'PD-6', VENDER)
+    assert mismatch.lines_rejected[0].reason == InboundError.EXPIRY_MISMATCH
+
+
+def test_no_order_comes_out_of_a_warehouse_not_for_sale(db):
+    '''VENDER marks warehouse 1 as not for sale: its orders are refused whole.'''
+    _stock(db)
+    wms_vender.receive_vender_warehouses(db, CLIENT, vender_warehouses(
+        {'Id': 1, 'code': '1', 'description': 'Almacen Central', 'sale': False}), VENDER)
+    with pytest.raises(InvalidInputError) as refused:
+        wms_outbound.receive_outbound(db, CLIENT, order('PD-7', 5), 'PD-7', VENDER)
+    assert refused.value.detail == InboundError.WAREHOUSE_NOT_FOR_SALE.value

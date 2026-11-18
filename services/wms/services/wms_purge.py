@@ -2,9 +2,9 @@
     Deleting what is still being built (Rafael, 14-nov-2026): a warehouse
     being built goes at once with everything inside (aisles, elements, their
     levels, the stock placed there in tests and its movements); its archived
-    kárdex, from when it was in use, stays with its row. The receipts placed
-    and the orders set aside only there were tests too, and go with it
-    (Rafael, 16-nov-2026). A facility goes with its warehouses, archive
+    kárdex, from when it was in use, stays with its row. Its receipts and
+    orders were tests too, and go with it (Rafael, 16-nov-2026; since
+    18-nov-2026 each document is of one warehouse). A facility goes with its warehouses, archive
     included, when none of them is in use. A warehouse in use is never
     deleted.
 '''
@@ -44,45 +44,24 @@ def purge_levels(
     db.flush()
 
 
-def _only_here(
-    pairs: list[tuple[int, int]],
-    level_ids: list[int]
-) -> list[int]:
-    '''
-        The documents whose every location is among these.
-
-        Args:
-            pairs (list[tuple[int, int]]): Each document with one of its locations.
-            level_ids (list[int]): The locations that go.
-    '''
-    inside = set(level_ids)
-    touched = {document for document, level in pairs if level in inside}
-    elsewhere = {document for document, level in pairs if level not in inside}
-    return sorted(touched - elsewhere)
-
-
-def _drop_test_documents(
+def _documents_of(
     db: Session,
-    level_ids: list[int]
+    warehouse: Warehouse
 ) -> tuple[list[int], list[int]]:
     '''
-        Which receipts were placed and which orders were set aside only in
-        these locations: tests of a warehouse being built.
+        The receipts and orders of a warehouse being built: tests.
 
         Args:
             db (Session): The database session.
-            level_ids (list[int]): The locations that go.
+            warehouse (Warehouse): The warehouse.
 
         Returns:
             tuple[list[int], list[int]]: The receipts and the orders.
     '''
-    placed = db.execute(select(InboundLine.request_id, Movement.to_level_id)
-                        .join(Movement, Movement.inbound_line_id == InboundLine.id)
-                        .where(Movement.to_level_id.is_not(None))).all()
-    reserved = db.execute(select(OutboundLine.order_id, Reservation.level_id)
-                          .join(Reservation, Reservation.line_id == OutboundLine.id)).all()
-    return (_only_here([tuple(row) for row in placed], level_ids),
-            _only_here([tuple(row) for row in reserved], level_ids))
+    return (list(db.scalars(select(InboundRequest.id).where(
+                InboundRequest.warehouse_id == warehouse.id))),
+            list(db.scalars(select(OutboundOrder.id).where(
+                OutboundOrder.warehouse_id == warehouse.id))))
 
 
 def _delete_documents(
@@ -114,8 +93,8 @@ def purge_inside(
 ) -> None:
     '''
         Empties a warehouse being built: its stock, movements, elements,
-        aisles, plan and the history of its layout, and the receipts and
-        orders that were only there.
+        aisles, plan and the history of its layout, and its receipts and
+        orders.
 
         Args:
             db (Session): The database session.
@@ -129,7 +108,7 @@ def purge_inside(
     element_ids = list(db.scalars(select(Element.id).where(Element.warehouse_id == warehouse.id)))
     level_ids = list(db.scalars(select(ElementLevel.id)
                                 .where(ElementLevel.element_id.in_(element_ids))))
-    receipts, orders = _drop_test_documents(db, level_ids)
+    receipts, orders = _documents_of(db, warehouse)
     purge_levels(db, level_ids)
     _delete_documents(db, receipts, orders)
     for model in (Element, Aisle, WarehousePlan, WarehouseLayoutVersion):

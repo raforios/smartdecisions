@@ -27,6 +27,16 @@ class ParameterType(str, Enum):
     TEXT = 'TEXT'
 
 
+def as_upper(value: object) -> object:
+    '''
+        Text in capitals, without surrounding spaces; anything else as it came.
+
+        Args:
+            value (object): What arrived.
+    '''
+    return value.strip().upper() if isinstance(value, str) else value
+
+
 class WmsError(str, Enum):
     '''
         Why a layout request was refused.
@@ -47,6 +57,8 @@ class WmsError(str, Enum):
     USER_IN_OTHER_FACILITY = 'USER_IN_OTHER_FACILITY'
     MEMBER_NOT_FOUND = 'MEMBER_NOT_FOUND'
     DESIGN_NOT_ALLOWED = 'DESIGN_NOT_ALLOWED'
+    VENDER_WAREHOUSE_NOT_FOUND = 'VENDER_WAREHOUSE_NOT_FOUND'
+    VENDER_WAREHOUSE_TAKEN = 'VENDER_WAREHOUSE_TAKEN'
 
 
 class FacilityRole(str, Enum):
@@ -146,7 +158,7 @@ class FacilityIn(BaseModel):
     code: str = Field(..., min_length = 1, max_length = 40, description = 'Unique per client.')
     name: str = Field(..., min_length = 1, max_length = 120)
     city: str = Field(..., min_length = 1, max_length = 80,
-                      description = 'As VENDER names it: receipts and orders come by city.')
+                      description = 'Where the facility is.')
     address: str | None = Field(None, max_length = 200)
     phone: str | None = Field(None, max_length = 40)
     email: str | None = Field(None, max_length = 120)
@@ -193,6 +205,8 @@ class WarehouseIn(BaseModel):
     height_m: float = Field(..., gt = 0, le = 100)
     boundary: list[Vertex] = Field(..., min_length = 3, max_length = MAX_VERTICES)
     note: str | None = Field(None, max_length = 200, description = 'Why the plan changed.')
+    vender_warehouse_id: int | None = Field(None, ge = 1,
+                                            description = 'VENDER\'s warehouse this one is.')
 
     @field_validator('code', mode = 'before')
     @classmethod
@@ -206,7 +220,7 @@ class WarehouseIn(BaseModel):
             Args:
                 value (object): The code received.
         '''
-        return value.strip().upper() if isinstance(value, str) else value
+        return as_upper(value)
 
 
 class WarehouseOut(BaseModel):
@@ -221,6 +235,9 @@ class WarehouseOut(BaseModel):
     status: WarehouseStatus = WarehouseStatus.BUILDING
     boundary: list[Vertex]
     measures: OutlineMeasures
+    vender_warehouse_id: int | None = None
+    vender_code: str | None = Field(None, description = 'The code receipts and orders name.')
+    sale: bool | None = Field(None, description = 'False: no order is served from it.')
 
 
 class WarehousesResponse(BaseModel):

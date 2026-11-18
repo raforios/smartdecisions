@@ -5,11 +5,32 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from models.wms import Warehouse
 from models.wms_inbound import InboundLine, InboundRequest
 from schemas.wms_inbound import InboundLineView, InboundListResponse, InboundSummary, PlacedPart
-from services.wms_members import NOWHERE, scoped_city
-from services.wms_inbound import placed_of, same_city
-from services.wms_stock import city_warehouses, spots_of
+from services.wms_inbound import placed_of, units_of
+from services.wms_members import scoped_warehouses
+from services.wms_stock import spots_of
+
+
+def location_codes(
+    db: Session,
+    client: str,
+    warehouses: list[Warehouse]
+) -> dict[int, tuple[str, str]]:
+    '''
+        The label and code of every location of the warehouses.
+
+        Args:
+            db (Session): The database session.
+            client (str): The company the token names.
+            warehouses (list[Warehouse]): The warehouses.
+
+        Returns:
+            dict[int, tuple[str, str]]: Per location id, its label and code.
+    '''
+    return {spot.level.id: (spot.level.label_id, spot.code)
+            for spot in spots_of(db, client, list({one.id: one for one in warehouses}.values()))}
 
 
 def _line_view(
@@ -17,53 +38,50 @@ def _line_view(
     codes: dict[int, tuple[str, str]]
 ) -> InboundLineView:
     '''
-        A line with its product and its placements, in its presentation.
+        A line with its product and its placements, in units.
 
         Args:
             line (InboundLine): The line.
             codes (dict[int, tuple[str, str]]): Per location id, its label and code.
     '''
-    factor = float(line.unit.factor)
     return InboundLineView(
         line_number = line.line_number, sku = line.product.sku,
-        description = line.product.description, lot = line.lot.lot_code if line.lot else None,
-        unit = line.unit.unit, quantity = float(line.quantity), quantity_done = placed_of(line),
+        lot = line.lot.lot_code if line.lot else None, units = float(line.units),
+        packages = float(line.packages), quantity = units_of(line),
+        quantity_done = placed_of(line),
         placements = [PlacedPart(code = codes.get(one.to_level_id, ('', ''))[1],
                                  label_id = codes.get(one.to_level_id, ('', ''))[0],
-                                 quantity = round(float(one.quantity) / factor, 3))
+                                 quantity = round(float(one.quantity), 3))
                       for one in line.placements])
 
 
 def list_inbound(
     db: Session,
     client: str,
-    city: str | None
+    warehouse_id: int | None
 ) -> InboundListResponse:
     '''
-        The client's receipts, of a city when given, the latest first, each
-        line with where it went.
+        The client's receipts, of a warehouse when given, the latest first,
+        each line with where it went.
 
         Args:
             db (Session): The database session.
             client (str): The company the token names.
-            city (str | None): Only this city's; for someone working in a facility, always its own.
+            warehouse_id (int | None): Only this warehouse's; for someone
+                working in a facility, always one of its own.
 
         Returns:
             InboundListResponse: Each receipt with its detail.
     '''
-    city = scoped_city(db, city)
-    if city == NOWHERE:
-        return InboundListResponse(items = [])
     query = select(InboundRequest).where(InboundRequest.client == client)
-    if city:
-        query = query.where(same_city(InboundRequest.city, city))
+    scope = scoped_warehouses(db, warehouse_id)
+    if scope is not None:
+        query = query.where(InboundRequest.warehouse_id.in_(scope))
     rows = db.scalars(query.order_by(InboundRequest.id.desc())).all()
-    codes = {}
-    for town in {row.city for row in rows}:
-        codes.update({spot.level.id: (spot.level.label_id, spot.code)
-                      for spot in spots_of(db, client, city_warehouses(db, client, town))})
+    codes = location_codes(db, client, [row.warehouse for row in rows])
     return InboundListResponse(items = [InboundSummary(
-        request_id = str(row.id), kind = row.kind, city = row.city, reference = row.reference,
-        document_date = row.document_date, supplier_name = row.supplier_name, status = row.status,
+        request_id = str(row.id), warehouse_id = row.warehouse_id,
+        warehouse_code = row.warehouse.code, supplier_name = row.supplier.name,
+        document_date = row.document_date, description = row.description, status = row.status,
         received_at = row.received_at, lines = [_line_view(line, codes) for line in row.lines]
     ) for row in rows])

@@ -36,7 +36,8 @@ def outbound_target(
     idempotency_key: str | None = Header(None, alias = 'Idempotency-Key', max_length = 120)
 ) -> tuple[OutboundIn, str | None]:
     '''
-        The order and the key that makes a resend harmless.
+        The order and the key, when VENDER sends one, that makes a resend
+        harmless.
 
         Returns:
             tuple[OutboundIn, str | None]: What the controller receives.
@@ -65,8 +66,9 @@ async def receive_outbound_endpoint(
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> OutboundAccepted:
-    ''' Endpoint for VENDER to send a dispatch order. '''
-    message = f'{current_user} sends order {target[0].order_number} for {owner}.'
+    ''' Endpoint for VENDER to send a dispatch order: goods of a supplier out of a warehouse. '''
+    message = (f'{current_user} sends an order of {target[0].supplier} from warehouse '
+               f'{target[0].warehouse_code} for {owner}.')
     logger.info(message)
     return await receive_outbound_controller(
         db = db, owner = owner, target = target, request = request, current_user = current_user
@@ -76,14 +78,15 @@ async def receive_outbound_endpoint(
 @router.get('/outbound', response_model = OutboundListResponse)
 async def list_outbound_endpoint(
     request: Request,
-    city: str | None = Query(None, max_length = 80),
+    warehouse_id: int | None = Query(None, ge = 1),
     db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> OutboundListResponse:
-    ''' Endpoint for the orders to pick, of a city, with where to pick each line. '''
+    ''' Endpoint for the orders to pick, of a warehouse, with where to pick each line. '''
     return await list_outbound_controller(
-        db = db, owner = owner, city = city, request = request, current_user = current_user
+        db = db, owner = owner, warehouse_id = warehouse_id, request = request,
+        current_user = current_user
     )
 
 

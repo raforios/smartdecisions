@@ -5,66 +5,69 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from models.wms_outbound import OutboundOrder
+from models.wms_outbound import OutboundLine, OutboundOrder
 from schemas.wms_outbound import OutboundLineView, OutboundListResponse, OutboundSummary
 from schemas.wms_outbound import PickLocation
-from services.wms_members import NOWHERE, scoped_city
-from services.wms_inbound import same_city
-from services.wms_outbound import factor_of, has_break, line_figures
-from services.wms_stock import city_warehouses, spots_of
+from services.wms_inbound_records import location_codes
+from services.wms_members import scoped_warehouses
+from services.wms_outbound import has_break, line_figures
+
+
+def _line_view(
+    line: OutboundLine,
+    codes: dict[int, tuple[str, str]]
+) -> OutboundLineView:
+    '''
+        A line with the locations set aside for it, in units.
+
+        Args:
+            line (OutboundLine): The line.
+            codes (dict[int, tuple[str, str]]): Per location id, its label and code.
+    '''
+    asked, picked, short = line_figures(line)
+    return OutboundLineView(
+        line_number = line.line_number, sku = line.product.sku, lot = line.lot_code,
+        units = float(line.units), packages = float(line.packages), quantity = asked,
+        picked = picked, shortage = short,
+        locations = [PickLocation(
+            label_id = codes.get(one.level_id, ('', ''))[0],
+            code = codes.get(one.level_id, ('', ''))[1],
+            lot = one.lot.lot_code if one.lot else None,
+            expiry_date = one.lot.expiry_date if one.lot else None,
+            quantity = round(float(one.quantity), 3),
+            picked = round(sum(float(pick.quantity) for pick in one.picks), 3)
+        ) for one in line.reservations])
 
 
 def list_outbound(
     db: Session,
     client: str,
-    city: str | None
+    warehouse_id: int | None
 ) -> OutboundListResponse:
     '''
-        The client's orders, of a city when given, the latest first, each
-        line with where to pick it.
+        The client's orders, of a warehouse when given, the latest first,
+        each line with where to pick it.
 
         Args:
             db (Session): The database session.
             client (str): The company the token names.
-            city (str | None): Only this city's; for someone working in a facility, always its own.
+            warehouse_id (int | None): Only this warehouse's; for someone
+                working in a facility, always one of its own.
 
         Returns:
             OutboundListResponse: Each order with its lines and locations.
     '''
-    city = scoped_city(db, city)
-    if city == NOWHERE:
-        return OutboundListResponse(items = [])
     query = select(OutboundOrder).where(OutboundOrder.client == client)
-    if city:
-        query = query.where(same_city(OutboundOrder.city, city))
+    scope = scoped_warehouses(db, warehouse_id)
+    if scope is not None:
+        query = query.where(OutboundOrder.warehouse_id.in_(scope))
     orders = db.scalars(query.order_by(OutboundOrder.id.desc())).all()
-    codes = {}
-    for town in {order.city for order in orders}:
-        codes.update({spot.level.id: (spot.level.label_id, spot.code)
-                      for spot in spots_of(db, client, city_warehouses(db, client, town))})
-    items = []
-    for order in orders:
-        lines = []
-        for line in order.lines:
-            asked, picked, short = line_figures(line)
-            factor = factor_of(line)
-            lines.append(OutboundLineView(
-                line_number = line.line_number, sku = line.sku,
-                description = line.product.description if line.product else None,
-                unit = line.unit_name, quantity = asked, lot = line.lot_code, picked = picked,
-                shortage = short,
-                locations = [PickLocation(
-                    label_id = codes.get(one.level_id, ('', ''))[0],
-                    code = codes.get(one.level_id, ('', ''))[1],
-                    lot = one.lot.lot_code if one.lot else None,
-                    expiry_date = one.lot.expiry_date if one.lot else None,
-                    quantity = round(float(one.quantity) / factor, 3),
-                    picked = round(sum(float(pick.quantity) for pick in one.picks) / factor, 3)
-                ) for one in line.reservations]))
-        items.append(OutboundSummary(
-            order_id = str(order.id), order_number = order.order_number, city = order.city,
-            customer_name = order.customer_name, route_code = order.route_code,
-            truck_code = order.truck_code, delivery_date = order.delivery_date,
-            status = order.status, inventory_break = has_break(order),
-            received_at = order.received_at, lines = lines))
-    return OutboundListResponse(items = items)
+    codes = location_codes(db, client, [order.warehouse for order in orders])
+    return OutboundListResponse(items = [OutboundSummary(
+        order_id = str(order.id), warehouse_id = order.warehouse_id,
+        warehouse_code = order.warehouse.code, supplier_name = order.supplier.name,
+        document_date = order.document_date, description = order.description,
+        status = order.status, inventory_break = has_break(order),
+        received_at = order.received_at,
+        lines = [_line_view(line, codes) for line in order.lines]
+    ) for order in orders])

@@ -8,7 +8,7 @@ The **warehouse management** service of BearSoft. It knows where each product ph
 
   * **Layout:** a client has facilities, each outlined on the map by its vertices; inside, its warehouses, also outlined; inside each warehouse, aisles, racks, shelves, pallets and floor areas with their levels and capacity.
   * **Locations:** every place that holds products has a readable code (`A1P3R5N2`, built with the client's coding) and a fixed label id for its QR and barcode.
-  * **VENDER:** receipts (initial load and incoming goods) and dispatch orders arrive by API, identified only by client and city; the warehouse places and picks them on the plan and VENDER is told when each one was processed.
+  * **VENDER** (contract v4, 18-nov-2026): its suppliers, its warehouses and its whole catalog arrive by API, each row found by VENDER's id; receipts and dispatch orders come of one supplier and one warehouse (the layout's warehouse matched to VENDER's code), in units and packages; the warehouse places and picks them on the plan and VENDER reads each one's status.
 
 -----
 
@@ -34,7 +34,7 @@ All of them require `Authorization: Bearer <jwt>` unless stated otherwise.
 | `GET` | `/v1/wms/health/tables` | State of every table (ADMIN) |
 | `GET` | `/v1/wms/docs` | Swagger UI |
 | `GET` | `/v1/wms/me` | Who is calling: every facility (ADMIN, MANAGER) or the one they work in, with their role there |
-| `GET` | `/v1/wms/facilities` | The facilities the caller sees, each with its ground and measures: all for the company's managers, theirs for anybody else; another answers as if it did not exist, and so do its warehouses and the receipts and orders of another city |
+| `GET` | `/v1/wms/facilities` | The facilities the caller sees, each with its ground and measures: all for the company's managers, theirs for anybody else; another answers as if it did not exist, and so do its warehouses and their receipts and orders |
 | `GET` | `/v1/wms/facilities/{facility_id}/members` | Who works in a facility and as what (`RESPONSIBLE`, `OPERATOR`) |
 | `PUT` | `/v1/wms/facilities/{facility_id}/members` | ADMIN, MANAGER: give a user a role in a facility; refused while they work in another |
 | `DELETE` | `/v1/wms/facilities/{facility_id}/members/{email}` | ADMIN, MANAGER: take a user out of a facility (the row stays, inactive) |
@@ -57,17 +57,21 @@ All of them require `Authorization: Bearer <jwt>` unless stated otherwise.
 | `PUT` | `/v1/wms/warehouses/{warehouse_id}/layout` | Save the whole inside at once (ADMIN, MANAGER) |
 | `POST` | `/v1/wms/warehouses/{warehouse_id}/labels` | The labels of its locations (all, some elements or an aisle) as a PDF: thermal 100 × 50 mm, an A4 sheet of 14 or an A3 sign; code, aisle name, Code 39 barcode of the code and a QR of the label id. Stored through FILES; answers its `file_key` |
 | `GET` | `/v1/wms/warehouses/{warehouse_id}/layout-versions` | The saved versions of the inside, latest first |
-| `POST` | `/v1/wms/catalog` | VENDER sends the client's catalog of products, whole the first time and then its changes; `active: false` withdraws a product. What cannot be taken is set aside with its reason |
-| `POST` | `/v1/wms/catalog/file` | The catalog filled in the template (`tools/templates/build_wms_catalog_template.py`: Spanish headers, one row per presentation), uploaded through FILES; receives its `file_key`, reads it through FILES and removes it. Rows set aside are reported with their Excel row |
-| `POST` | `/v1/wms/inbound` | VENDER sends a receipt (initial load or goods that arrive) by city, its lines by SKU; header `Idempotency-Key`; answers 202. A line out of the catalog, of a presentation the product lacks, or without the lot or expiry its product tracks is set aside with its reason; with none entering, nothing is recorded (REJECTED) |
-| `GET` | `/v1/wms/inbound/{request_id}` | Where a receipt stands, per line how much was placed; never where |
-| `GET` | `/v1/wms/inbound?city=` | The receipts to place, of a city, latest first, each line with its product and where each part of it went |
-| `GET` | `/v1/wms/products` | The client's products with their presentations and measures, and whether they stand in the catalog |
+| `POST` | `/v1/wms/suppliers` | VENDER sends its suppliers (`Id`, `code`, `name`), found by VENDER's id; a code another id holds is set aside |
+| `GET` | `/v1/wms/suppliers` | The client's suppliers |
+| `POST` | `/v1/wms/vender-warehouses` | VENDER sends its warehouses (`Id`, `code`, `description`, `lat`/`lon`, `sale`): a reference each warehouse of the layout is matched to |
+| `GET` | `/v1/wms/vender-warehouses` | VENDER's warehouses, each with the layout's warehouse matched to it |
+| `POST` | `/v1/wms/catalog` | VENDER sends the client's catalog, always whole: each product by VENDER's id, of a supplier, its factor and the measures of its unit and package; what it no longer has is withdrawn. What cannot be taken is set aside with its reason |
+| `POST` | `/v1/wms/catalog/file` | The catalog filled in the template (`tools/templates/build_wms_catalog_template.py`: Spanish headers, one row per product), uploaded through FILES; receives its `file_key`, reads it through FILES and removes it. Rows set aside are reported with their Excel row |
+| `POST` | `/v1/wms/inbound` | VENDER sends a receipt of a supplier into a warehouse (by VENDER's code), its lines by SKU in units and packages; optional header `Idempotency-Key`; answers 202. A line out of the catalog, of another supplier, without quantity or with an expiry not its lot's is set aside with its reason; with none entering, nothing is recorded (REJECTED) |
+| `GET` | `/v1/wms/inbound/{request_id}` | Where a receipt stands, per line how much was placed, in units; never where |
+| `GET` | `/v1/wms/inbound?warehouse_id=` | The receipts to place, of a warehouse, latest first, each line with where each part of it went |
+| `GET` | `/v1/wms/products` | The client's products with their supplier, factor, measures, and whether they stand in the catalog |
 | `GET` | `/v1/wms/inbound/{request_id}/lines/{line_number}/proposal?label_id=` | How much of a line fits where it was dropped and where the rest would go, nearest first (the same rack, then its warehouse by distance); without a location, the locations already holding the product first |
 | `POST` | `/v1/wms/inbound/{request_id}/placements` | Place part or all of a line where the warehouse decided; refused beyond what is pending or what fits; the receipt completes when every line is placed |
-| `POST` | `/v1/wms/outbound` | VENDER sends a dispatch order by city; header `Idempotency-Key`; accepted (202) with the lines whose product is in the catalog, set aside at once, oldest expiry first; the rest set aside with its reason |
-| `GET` | `/v1/wms/outbound/{order_id}` | Where an order stands for VENDER: per line done and short; `reason: INVENTORY_BREAK` when it fell short |
-| `GET` | `/v1/wms/outbound?city=` | The orders to pick, each line with the locations set aside (code, lot, expiry, quantity) |
+| `POST` | `/v1/wms/outbound` | VENDER sends a dispatch order of a supplier out of a warehouse (never one not for sale); optional header `Idempotency-Key`; accepted (202) with the lines that can enter, set aside at once: the lot asked first, then the other lots, oldest expiry first; the rest set aside with its reason |
+| `GET` | `/v1/wms/outbound/{order_id}` | Where an order stands for VENDER: per line done, short and what was set aside of another lot; `reason: INVENTORY_BREAK` when it fell short |
+| `GET` | `/v1/wms/outbound?warehouse_id=` | The orders to pick, each line with the locations set aside (code, lot, expiry, quantity) |
 | `POST` | `/v1/wms/outbound/{order_id}/picks` | A product of the order taken out, like a shopping list (all set aside, or less); the order ends COMPLETED or SHORT |
 | `POST` | `/v1/wms/movements` | Move part of what a location holds to another one, within what fits there; what is set aside for an order does not move. With `vehicle_id`, also the trips: the weight over what the vehicle carries, rounded up |
 | `POST` | `/v1/wms/movements/swap` | Two locations exchange what they hold straight, each way recorded; if one does not fit where the other was, nothing moves. With `vehicle_id`, also the trips |
@@ -79,7 +83,7 @@ All of them require `Authorization: Bearer <jwt>` unless stated otherwise.
 | `GET` | `/v1/wms/warehouses/{warehouse_id}/movements` | The kárdex of a warehouse: every placement, move and pick, the latest first |
 | `GET` | `/v1/wms/warehouses/{warehouse_id}/stock` | The locations that hold something: products, lots, quantities, how full by volume |
 
-How much of a presentation fits in a location is the smallest of: how many its level's floor (turned either way) and height take when empty, how many its free volume takes, and how many its free weight takes when the level has a limit. Stock is never stored: it is what the movements brought into a location minus what they took out.
+How many units of a product fit in a location is the smallest of: how many its level's floor (turned either way) and height take when empty, how many its free volume takes, and how many its free weight takes when the level has a limit. Stock is never stored: it is what the movements brought into a location minus what they took out.
 
 Outlines are vertices in order (`lat`, `lng`), at least three, closed implicitly. Surface, perimeter, sides and the box that holds an outline are computed on every answer, never stored (`services/wms_geometry.py`, the same rules as `portal/wms/js/geo.js`). A warehouse may lean on the ground's border or share a wall with another warehouse, never floor.
 
@@ -92,7 +96,7 @@ Inside a warehouse everything is in metres on the warehouse's own plan: x along 
 | Table | Holds |
 | :--- | :--- |
 | `wms_parameters` | The service's business values (`docs/parametros.md`) |
-| `wms_facilities` | A client's site: data, coordinates, city (VENDER routes by city) |
+| `wms_facilities` | A client's site: data, coordinates, city |
 | `wms_facility_members` | Who works in a facility: user e-mail, role (person in charge, who also designs its layout, or operator), active, and the facility's client (repeated so the rule holds per company); one active facility per user within each company |
 | `wms_facility_vertices` | The vertices of its ground, in order |
 | `wms_warehouses` | A warehouse of a facility: the client's code (unique among the standing ones), name, height, status; inactive when removed |
@@ -101,14 +105,15 @@ Inside a warehouse everything is in metres on the warehouse's own plan: x along 
 | `wms_warehouse_vertices` | The vertices of its walls, in order |
 | `wms_layout_versions` | One save of a facility's plan: number, note, who, when |
 | `wms_layout_changes` | Each change of a version: entity, action, code before and after |
-| `wms_products` | A product of the client's catalog by its VENDER SKU: description, category, brand, lot and expiry control, base unit, active (withdrawn, never deleted) |
-| `wms_product_units` | Its presentations: factor to the base unit, barcode, outer measures in cm, weight |
+| `wms_suppliers` | A supplier of the client as VENDER keeps it: VENDER's id, code, name |
+| `wms_vender_warehouses` | A warehouse as VENDER keeps it: VENDER's id, code, description, point, whether it is for sale; `wms_warehouses.vender_warehouse_id` matches a layout's warehouse to it |
+| `wms_products` | A product of the client's catalog by VENDER's id and SKU: supplier, factor, barcode, outer measures of the unit and the package, active (withdrawn, never deleted) |
 | `wms_lots` | Its lots with their dates |
-| `wms_inbound_requests` | A receipt from VENDER for a city: kind, reference, supplier, idempotency key and the hash of what arrived, status |
-| `wms_inbound_lines` | Its lines: product, presentation, quantity, lot |
+| `wms_inbound_requests` | A receipt from VENDER: warehouse, supplier, date, description, idempotency key and the hash of what arrived, status |
+| `wms_inbound_lines` | Its lines: product, lot, units and packages |
 | `wms_vehicles` | A facility's forklifts or similar: name, what it carries in kg, active |
 | `wms_movements` | The kárdex: each quantity of a product and lot, in base units, from a location, to one, or both; what it came from (a receipt line), who and when |
-| `wms_outbound_orders`, `wms_outbound_lines` | A dispatch order from VENDER for a city and its lines as sent (SKU, presentation, lot), with the product when known |
+| `wms_outbound_orders`, `wms_outbound_lines` | A dispatch order from VENDER (warehouse, supplier, date, description) and its lines: product, the lot asked for, units and packages |
 | `wms_outbound_reservations` | What was set aside for a line in a location; still set aside is it minus its picks (`wms_movements.reservation_id`) |
 | `wms_warehouse_plans` | A warehouse's own plan: origin and angle, fixed once |
 | `wms_element_types` | The client's kinds of element: code, name, letter in the codes, levels or not, colour |

@@ -4,8 +4,10 @@
     A warehouse may lean on the border of the ground and share a wall with
     another, never floor. Its code is the client's own, unique among the
     warehouses that stand in the facility, and changes only while it is being
-    built; deleting A1 frees A1 (Rafael, 14-nov-2026). Every change of a
-    facility in use writes a version of its plan (its history).
+    built; deleting A1 frees A1 (Rafael, 14-nov-2026). Each may be matched
+    to one of VENDER's warehouses, whose code receipts and orders name
+    (18-nov-2026). Every change of a facility in use writes a version of its
+    plan (its history).
 '''
 from sqlalchemy.orm import Session
 
@@ -35,6 +37,7 @@ from services.wms import (
 from services.wms_layout_records import layout_fits
 from services.wms_members import check_design
 from services.wms_purge import purge_inside
+from services.wms_vender import check_vender_warehouse
 
 
 def warehouse_out(warehouse: Warehouse) -> WarehouseOut:
@@ -49,7 +52,10 @@ def warehouse_out(warehouse: Warehouse) -> WarehouseOut:
         warehouse_id = warehouse.id, facility_id = warehouse.facility_id,
         code = warehouse.code, name = warehouse.name, height_m = float(warehouse.height_m),
         status = warehouse.status,
-        boundary = as_vertices(outline), measures = measures_of(outline)
+        boundary = as_vertices(outline), measures = measures_of(outline),
+        vender_warehouse_id = warehouse.vender_warehouse_id,
+        vender_code = warehouse.vender_warehouse.code if warehouse.vender_warehouse else None,
+        sale = warehouse.vender_warehouse.sale if warehouse.vender_warehouse else None
     )
 
 
@@ -155,14 +161,17 @@ def create_warehouse(
             WarehouseOut: The warehouse as stored.
 
         Raises:
-            RegisterAlreadyExistsError: WAREHOUSE_CODE_EXISTS.
+            RegisterAlreadyExistsError: WAREHOUSE_CODE_EXISTS or VENDER_WAREHOUSE_TAKEN.
+            RegisterNotFoundError: VENDER_WAREHOUSE_NOT_FOUND.
     '''
     facility = find_facility(db, client, facility_id)
     check_design(facility.id)
     _check_code(facility, data.code)
+    check_vender_warehouse(db, client, data.vender_warehouse_id, None)
     outline = _placed(facility, data)
     warehouse = Warehouse(facility_id = facility.id, code = data.code, name = data.name,
-                          height_m = data.height_m, vertices = _walls(outline), created_by = user)
+                          height_m = data.height_m, vertices = _walls(outline), created_by = user,
+                          vender_warehouse_id = data.vender_warehouse_id)
     db.add(warehouse)
     db.flush()
     db.refresh(facility)
@@ -197,7 +206,8 @@ def update_warehouse(
 
         Raises:
             InvalidInputError: CODE_LOCKED for a new code once in use.
-            RegisterAlreadyExistsError: WAREHOUSE_CODE_EXISTS.
+            RegisterAlreadyExistsError: WAREHOUSE_CODE_EXISTS or VENDER_WAREHOUSE_TAKEN.
+            RegisterNotFoundError: VENDER_WAREHOUSE_NOT_FOUND.
     '''
     warehouse = find_warehouse(db, client, warehouse_id)
     check_design(warehouse.facility_id)
@@ -207,6 +217,7 @@ def update_warehouse(
         if warehouse.status is WarehouseStatus.IN_USE:
             raise InvalidInputError(detail = WmsError.CODE_LOCKED.value)
         _check_code(facility, data.code, warehouse.id)
+    check_vender_warehouse(db, client, data.vender_warehouse_id, warehouse.id)
     outline = _placed(facility, data, warehouse.id)
     reshaped = outline != vertices_of(warehouse.vertices)
     if reshaped and not layout_fits(db, warehouse, outline):
@@ -214,6 +225,7 @@ def update_warehouse(
     warehouse.code = data.code
     warehouse.name = data.name
     warehouse.height_m = data.height_m
+    warehouse.vender_warehouse_id = data.vender_warehouse_id
     if reshaped:
         # The old vertices go first: their positions are unique and the new ones reuse them.
         warehouse.vertices.clear()

@@ -7,7 +7,8 @@
 import re
 from enum import Enum as PyEnum
 
-from sqlalchemy import Column, DateTime, Enum, ForeignKey, Integer, Numeric, String, func
+from sqlalchemy import Column, Date, DateTime, Enum, ForeignKey, Integer, Numeric, String, Text
+from sqlalchemy import func
 
 from core.utils import get_current_time_gmt
 
@@ -82,3 +83,30 @@ def degrees() -> Column:
         straight; any angle, to follow walls that are not at right angles.
     '''
     return Column(Numeric(7, 3), nullable = False, default = 0, server_default = '0')
+
+
+class VenderColumns:  # pylint: disable=too-few-public-methods
+    '''
+        What VENDER keeps of a supplier or a warehouse: the client, VENDER's
+        id and the code documents name it by (the contract of 18-nov-2026).
+    '''
+    id = Column(Integer, primary_key = True, index = True)
+    client = Column(String(120), nullable = False, index = True)
+    vender_id = Column(Integer, nullable = False)
+    code = Column(String(40), nullable = False)
+
+
+class DocumentColumns:  # pylint: disable=too-few-public-methods
+    '''
+        What a receipt and an order share: the client, the warehouse and the
+        supplier, the date and description VENDER sent, and the idempotency
+        key and hash that make a resend harmless.
+    '''
+    id = Column(Integer, primary_key = True, index = True)
+    client = Column(String(120), nullable = False, index = True)
+    warehouse_id = parent('wms_warehouses')
+    supplier_id = parent('wms_suppliers')
+    document_date = Column(Date, nullable = False)
+    description = Column(Text, nullable = True)
+    idempotency_key = Column(String(120), nullable = True)
+    request_hash = Column(String(64), nullable = False)

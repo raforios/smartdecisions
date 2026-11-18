@@ -1,10 +1,13 @@
 '''
-    WMS Models: the products VENDER describes, their presentations and lots,
-    and the receipts it sends.
+    WMS Models: what VENDER describes (its suppliers and its catalog of
+    products), the lots, and the receipts it sends.
 
-    A product lives once per client, in its catalog (Rafael, 16-nov-2026):
-    the catalog creates it, corrects it and withdraws it. A receipt
-    belongs to a city, never to a warehouse: VENDER does not know them.
+    The contract of 18-nov-2026 (Rafael: «será el modelo oficial»): each
+    supplier and each product keeps VENDER's id beside its code, so a code
+    changed in VENDER reaches the same row and stays traced. A product lives
+    once per client, in two presentations: the unit and the package of
+    `factor` units, each with its outer measures. A receipt is for one
+    supplier and one warehouse.
 '''
 from sqlalchemy import (
     Boolean,
@@ -15,67 +18,75 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
+    Text,
     UniqueConstraint,
     true
 )
 from sqlalchemy.orm import relationship
 
 from core.db_connection import Base
-from models.wms_columns import created_stamp, enum_of, metres, parent, user
-from schemas.wms_inbound import InboundKind, InboundStatus
+from models.wms_columns import DocumentColumns, VenderColumns, created_stamp, enum_of, metres
+from models.wms_columns import parent, user
+from schemas.wms_inbound import InboundStatus
 
+
+def _kilograms() -> Column:
+    '''
+        A weight in kilograms (0.3 is 300 g), never empty.
+    '''
+    return Column(Numeric(10, 3), nullable = False)
+
+
+class Supplier(VenderColumns, Base):  # pylint: disable=too-few-public-methods
+    '''
+        A supplier of the client, as VENDER keeps it: its id in VENDER, the
+        code receipts and orders name it by, and its trade name.
+    '''
+    __tablename__ = 'wms_suppliers'
+    __table_args__ = (UniqueConstraint('client', 'vender_id'), UniqueConstraint('client', 'code'))
+
+    name = Column(String(120), nullable = False)
+    created_at = created_stamp()
+    updated_at = Column(DateTime(timezone = True), nullable = True)
 
 
 class Product(Base):  # pylint: disable=too-few-public-methods
     '''
-        A product of the client, by its SKU in VENDER. Its stock is kept in
-        its base unit.
+        A product of the client's catalog, by its id and SKU in VENDER, of
+        one supplier. Its stock is kept in units; a package holds `factor`
+        of them (1 when it is sold by the unit, and then both presentations
+        measure the same). Withdrawn when the catalog no longer has it, never
+        deleted: what it left in stock is still dispatched.
     '''
     __tablename__ = 'wms_products'
-    __table_args__ = (UniqueConstraint('client', 'sku'),)
+    __table_args__ = (UniqueConstraint('client', 'vender_id'), UniqueConstraint('client', 'sku'),
+                      CheckConstraint('factor >= 1', name = 'ck_wms_product_factor'))
 
     id = Column(Integer, primary_key = True, index = True)
     client = Column(String(120), nullable = False, index = True)
+    vender_id = Column(Integer, nullable = False)
     sku = Column(String(60), nullable = False)
-    description = Column(String(200), nullable = False)
-    category = Column(String(80), nullable = True)
-    brand = Column(String(80), nullable = True)
-    tracks_lot = Column(Boolean, nullable = False)
-    tracks_expiry = Column(Boolean, nullable = False)
-    base_unit = Column(String(20), nullable = False)
-    # Withdrawn from the catalog: no new receipts; its stock is still dispatched.
+    supplier_id = parent('wms_suppliers')
+    factor = Column(Integer, nullable = False)
+    barcode = Column(String(40), nullable = True)
+    length_cm_uni = metres()
+    width_cm_uni = metres()
+    height_cm_uni = metres()
+    weight_kg_uni = _kilograms()
+    length_cm_pack = metres()
+    width_cm_pack = metres()
+    height_cm_pack = metres()
+    weight_kg_pack = _kilograms()
     active = Column(Boolean, nullable = False, server_default = true())
     created_at = created_stamp()
     updated_at = Column(DateTime(timezone = True), nullable = True)
 
-    units = relationship('ProductUnit', order_by = 'ProductUnit.factor',
-                         cascade = 'all, delete-orphan')
-
-
-class ProductUnit(Base):  # pylint: disable=too-few-public-methods
-    '''
-        A presentation of a product (unit, box, sack, pallet): how many base
-        units it holds and its outer measures, from which the capacity of a
-        location is worked out.
-    '''
-    __tablename__ = 'wms_product_units'
-    __table_args__ = (UniqueConstraint('product_id', 'unit'),
-                      CheckConstraint('factor > 0', name = 'ck_wms_unit_factor'))
-
-    id = Column(Integer, primary_key = True)
-    product_id = parent('wms_products', cascade = True)
-    unit = Column(String(20), nullable = False)
-    factor = Column(Numeric(12, 3), nullable = False)
-    barcode = Column(String(40), nullable = True)
-    length_cm = metres()
-    width_cm = metres()
-    height_cm = metres()
-    weight_kg = Column(Numeric(10, 3), nullable = False)
+    supplier = relationship('Supplier')
 
 
 class Lot(Base):  # pylint: disable=too-few-public-methods
     '''
-        A lot of a product, with its dates.
+        A lot of a product, with the expiry VENDER gave it.
     '''
     __tablename__ = 'wms_lots'
     __table_args__ = (UniqueConstraint('product_id', 'lot_code'),)
@@ -83,58 +94,51 @@ class Lot(Base):  # pylint: disable=too-few-public-methods
     id = Column(Integer, primary_key = True)
     product_id = parent('wms_products', cascade = True)
     lot_code = Column(String(60), nullable = False)
-    production_date = Column(Date, nullable = True)
     expiry_date = Column(Date, nullable = True)
 
 
-class InboundRequest(Base):  # pylint: disable=too-few-public-methods
+class InboundRequest(DocumentColumns, Base):  # pylint: disable=too-few-public-methods
     '''
-        A receipt from VENDER, for a city. The idempotency key makes a resend
-        harmless; the hash of what arrived tells a resend from another
-        message under the same key. That hash is kept, not derivable: the
-        message itself is not stored whole.
+        A receipt from VENDER, of one supplier into one warehouse (the one
+        bearing the VENDER code it names). When VENDER sends an idempotency
+        key, a resend under it is harmless; the hash of what arrived tells a
+        resend from another message under the same key. That hash is kept,
+        not derivable: the message itself is not stored whole.
     '''
     __tablename__ = 'wms_inbound_requests'
     __table_args__ = (UniqueConstraint('client', 'idempotency_key'),)
 
-    id = Column(Integer, primary_key = True, index = True)
-    client = Column(String(120), nullable = False, index = True)
-    city = Column(String(80), nullable = False)
-    kind = Column(enum_of(InboundKind), nullable = False)
-    reference = Column(String(60), nullable = False)
-    document_date = Column(Date, nullable = False)
-    supplier_code = Column(String(40), nullable = True)
-    supplier_name = Column(String(120), nullable = True)
-    idempotency_key = Column(String(120), nullable = False)
-    request_hash = Column(String(64), nullable = False)
     status = Column(enum_of(InboundStatus), nullable = False, default = InboundStatus.RECEIVED)
     received_by = user()
     received_at = created_stamp()
     completed_at = Column(DateTime(timezone = True), nullable = True)
     notified_at = Column(DateTime(timezone = True), nullable = True)
 
+    warehouse = relationship('Warehouse')
+    supplier = relationship('Supplier')
     lines = relationship('InboundLine', order_by = 'InboundLine.line_number',
                          cascade = 'all, delete-orphan')
 
 
 class InboundLine(Base):  # pylint: disable=too-few-public-methods
     '''
-        One line of a receipt: the product, the presentation it came in, the
-        quantity in that presentation, and its lot.
+        One line of a receipt: the product, its lot, and how many units and
+        packages came, as VENDER sent them; in units, the packages times the
+        product's factor plus the units.
     '''
     __tablename__ = 'wms_inbound_lines'
     __table_args__ = (UniqueConstraint('request_id', 'line_number'),
-                      CheckConstraint('quantity > 0', name = 'ck_wms_inbound_quantity'))
+                      CheckConstraint('units >= 0 AND packages >= 0 AND units + packages > 0',
+                                      name = 'ck_wms_inbound_quantity'))
 
     id = Column(Integer, primary_key = True)
     request_id = parent('wms_inbound_requests', cascade = True)
     line_number = Column(Integer, nullable = False)
     product_id = parent('wms_products')
-    unit_id = parent('wms_product_units')
     lot_id = parent('wms_lots', nullable = True)
-    quantity = Column(Numeric(14, 3), nullable = False)
+    units = Column(Numeric(14, 3), nullable = False)
+    packages = Column(Numeric(14, 3), nullable = False)
 
     product = relationship('Product')
-    unit = relationship('ProductUnit')
     lot = relationship('Lot')
     placements = relationship('Movement', viewonly = True)

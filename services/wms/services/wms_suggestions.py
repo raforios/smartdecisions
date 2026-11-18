@@ -25,7 +25,7 @@ from models.wms_inbound import Lot, Product
 from schemas.wms_stock import Suggestion, SuggestionKind, SuggestionsResponse
 from services.wms import find_warehouse
 from services.wms_outbound import open_reservations
-from services.wms_stock import Holding, Spot, base_unit, fits, holdings, products_by_id, spots_of
+from services.wms_stock import Holding, Spot, fits, holdings, products_by_id, spots_of, unit_of
 from services.wms_stock import used_volume_pct
 
 PARAMETERS = load_parameters({'WMS_NEARLY_EMPTY_PCT': float})
@@ -72,7 +72,7 @@ class _Warehouse:
                 spot (Spot): The location.
                 item (Holding): The product to place.
         '''
-        return fits(spot, base_unit(self.products[item.product_id]), self.held[spot.level.id],
+        return fits(spot, unit_of(self.products[item.product_id]), self.held[spot.level.id],
                     self.products)
 
     def holds(
@@ -134,10 +134,10 @@ def _suggestion(
     origin, destination = route
     product = house.products[item.product_id]
     lot = house.lots.get(item.lot_id)
-    return Suggestion(kind = kind, sku = product.sku, description = product.description,
+    return Suggestion(kind = kind, sku = product.sku, supplier = product.supplier.name,
                       lot = lot.lot_code if lot else None,
                       expiry_date = lot.expiry_date if lot else None,
-                      quantity = round(house.free(origin, item), 3), base_unit = product.base_unit,
+                      quantity = round(house.free(origin, item), 3),
                       from_label = origin.level.label_id, from_code = origin.code,
                       to_label = destination.level.label_id, to_code = destination.code)
 

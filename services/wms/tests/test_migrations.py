@@ -26,7 +26,7 @@ def test_an_empty_database_is_created_at_the_last_revision():
     try:
         assert prepare_database(ENGINE) == 'CREATED'
         with ENGINE.connect() as connection:
-            assert connection.execute(text(VERSION)).scalar_one() == '0009_no_pivot'
+            assert connection.execute(text(VERSION)).scalar_one() == '0010_vender_contract'
         assert prepare_database(ENGINE) == 'MIGRATED'
     finally:
         _drop_all()
@@ -44,10 +44,12 @@ def test_a_database_from_before_alembic_is_adopted_and_migrated():
                 "INSERT INTO wms_aisles VALUES (1, 1, 1, 'Galletas', 2, 10, 40, 3.5, 6)"))
         assert prepare_database(ENGINE) == 'ADOPTED'
         with ENGINE.connect() as connection:
-            assert connection.execute(text(VERSION)).scalar_one() == '0009_no_pivot'
+            assert connection.execute(text(VERSION)).scalar_one() == '0010_vender_contract'
             assert connection.execute(text(
                 'SELECT name, rotation_deg FROM wms_aisles')).one() == ('Galletas', 0)
         assert 'rotation_deg' in {column['name']
                                   for column in inspect(ENGINE).get_columns('wms_elements')}
+        assert 'vender_warehouse_id' in {
+            column['name'] for column in inspect(ENGINE).get_columns('wms_warehouses')}
     finally:
         _drop_all()

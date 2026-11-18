@@ -16,16 +16,13 @@ from schemas.wms_layout import AisleIn, ElementIn, LayoutIn, LevelIn
 from schemas.wms_stock import Allocation, PlacementIn, StockError
 from services import wms, wms_inbound, wms_inbound_records, wms_layout, wms_layout_records
 from services import wms_placement, wms_stock
-from services import wms_warehouses
 from tests.layout_fixtures import (  # pylint: disable=unused-import
-    A1,
     CLIENT,
     MANAGER,
     _database,
-    facility_in,
-    warehouse_in
+    facility_in
 )
-from tests.test_wms_inbound import VENDER, load_catalog, receipt
+from tests.test_wms_inbound import VENDER, load_catalog, matched_warehouse, receipt
 
 LEVEL = LevelIn(height_m = 1.5, capacity_weight_kg = 2000)
 
@@ -34,8 +31,7 @@ def _warehouse(db) -> tuple[int, list]:
     '''A1 with an aisle, two racks of three levels beside it, and the catalog.'''
     facility_id = wms.create_facility(db, CLIENT, facility_in(), MANAGER).facility_id
     load_catalog(db)
-    warehouse_id = wms_warehouses.create_warehouse(db, CLIENT, facility_id, warehouse_in(A1),
-                                                   MANAGER).warehouse_id
+    warehouse_id = matched_warehouse(db, facility_id)
     types = {one.code: one.element_type_id
              for one in wms_layout_records.list_element_types(db, CLIENT).items}
 
@@ -140,7 +136,7 @@ def test_a_product_already_stored_is_proposed_beside_itself(db):
 def test_codes_are_ordered_as_people_read_them():
     '''A1P1R2 before A1P1R10, N2 before N10.'''
     codes = ['A1P1R10N1', 'A1P1R2N10', 'A1P1R2N2', 'A1X1']
-    assert sorted(codes, key = wms_stock.code_order) == [
+    assert sorted(codes, key = wms.code_order) == [
         'A1P1R2N2', 'A1P1R2N10', 'A1P1R10N1', 'A1X1']
 
 
@@ -151,9 +147,8 @@ def test_the_receipt_detail_says_where_each_part_went(db):
     wms_placement.place(db, CLIENT, request_id, PlacementIn(line_number = 1, allocations = [
         Allocation(label_id = elements[0].locations[0].label_id, quantity = 49),
         Allocation(label_id = elements[1].locations[0].label_id, quantity = 20)]), MANAGER)
-    line = wms_inbound_records.list_inbound(db, CLIENT, 'Cochabamba').items[0].lines[0]
-    assert (line.description, line.quantity_done) == (
-        'Alimento balanceado gallinas ponedoras 40 kg', 69)
+    line = wms_inbound_records.list_inbound(db, CLIENT, None).items[0].lines[0]
+    assert (line.sku, line.quantity_done) == ('NUT-GALL-40', 69)
     assert [(one.code, one.quantity) for one in line.placements] == [('A1P1R1N1', 49),
                                                                     ('A1P1R3N1', 20)]
 
@@ -166,7 +161,7 @@ def test_a_new_product_is_proposed_in_empty_locations_first(db):
     wms_placement.place(db, CLIENT, sacks, PlacementIn(line_number = 1, allocations = [
         Allocation(label_id = rack1[0].label_id, quantity = 40)]), MANAGER)
     other = receipt('NI-777', 10)
-    other.lines[0].sku = 'SAL-MIN-25'
+    other.items[0].sku = 'SAL-MIN-25'
     request_id = int(wms_inbound.receive_inbound(db, CLIENT, other, 'NI-777', VENDER).request_id)
     proposal = wms_placement.propose(db, CLIENT, (request_id, 1), None)
     assert proposal.proposal[0].label_id == rack1[1].label_id

@@ -26,15 +26,15 @@ from schemas.wms_stock import (
     PlacementProposal,
     StockError
 )
-from services.wms_inbound import find_request, inbound_status, placed_of
+from services.wms import code_order
+from services.wms_inbound import find_request, inbound_status, placed_of, units_of
 from services.wms_stock import (
     Spot,
-    city_warehouses,
-    code_order,
     fits,
     holdings,
     products_by_id,
-    spots_of
+    spots_of,
+    unit_of
 )
 
 # Below this a line is placed whole: quantities come with three decimals.
@@ -63,12 +63,12 @@ def _line(
 
 def _pending(line: InboundLine) -> float:
     '''
-        What is still to place of a line, in its presentation.
+        What is still to place of a line, in units.
 
         Args:
             line (InboundLine): The line.
     '''
-    return round(float(line.quantity) - placed_of(line), 3)
+    return round(units_of(line) - placed_of(line), 3)
 
 
 def _centre(spot: Spot) -> tuple[float, float]:
@@ -140,7 +140,7 @@ def _holders_first(
 
 class _Room:  # pylint: disable=too-few-public-methods
     '''
-        What every location of the city holds, to say how much of a line
+        What every location of the warehouse holds, to say how much of a line
         fits in each.
     '''
 
@@ -156,7 +156,7 @@ class _Room:  # pylint: disable=too-few-public-methods
             Args:
                 db (Session): The database session.
                 line (InboundLine): The line to place.
-                spots (list[Spot]): The city's locations.
+                spots (list[Spot]): The warehouse's locations.
         '''
         self.line = line
         self.held = holdings(db, [spot.level.id for spot in spots])
@@ -176,7 +176,7 @@ class _Room:  # pylint: disable=too-few-public-methods
         items = self.held.get(spot.level.id, [])
         return LocationFit(label_id = spot.level.label_id, code = spot.code,
                            warehouse_id = spot.element.warehouse_id,
-                           fits = fits(spot, self.line.unit, items, self.products),
+                           fits = fits(spot, unit_of(self.line.product), items, self.products),
                            holds_product = any(one.product_id == self.line.product_id
                                                for one in items))
 
@@ -228,11 +228,11 @@ def propose(
 
         Raises:
             RegisterNotFoundError: LOCATION_NOT_FOUND when the location is not
-                in the receipt's city.
+                in the receipt's warehouse.
     '''
     request = find_request(db, client, target[0])
     line = _line(request, target[1])
-    spots = spots_of(db, client, city_warehouses(db, client, request.city))
+    spots = spots_of(db, client, [request.warehouse])
     chosen = None
     if label_id:
         chosen = next((spot for spot in spots if spot.level.label_id == label_id), None)
@@ -245,7 +245,7 @@ def propose(
     proposal, unplaced = _allocate(candidates, _pending(line))
     chosen_fit = room.fit_of(chosen) if chosen else None
     return PlacementProposal(
-        line_number = line.line_number, unit = line.unit.unit, pending = _pending(line),
+        line_number = line.line_number, pending = _pending(line),
         chosen = chosen_fit, fits_all = bool(chosen_fit) and chosen_fit.fits >= _pending(line),
         proposal = proposal, unplaced = unplaced)
 
@@ -281,19 +281,18 @@ def place(
     if sum(one.quantity for one in data.allocations) > _pending(line) + _EPSILON:
         raise InvalidInputError(detail = StockError.EXCEEDS_PENDING.value)
     spots = {spot.level.label_id: spot
-             for spot in spots_of(db, client, city_warehouses(db, client, request.city))}
-    factor = float(line.unit.factor)
+             for spot in spots_of(db, client, [request.warehouse])}
     for allocation in data.allocations:
         spot = spots.get(allocation.label_id)
         if spot is None:
             raise RegisterNotFoundError(detail = StockError.LOCATION_NOT_FOUND.value)
         items = holdings(db, [spot.level.id]).get(spot.level.id, [])
         products = products_by_id(db, {line.product_id} | {one.product_id for one in items})
-        if allocation.quantity > fits(spot, line.unit, items, products) + _EPSILON:
+        if allocation.quantity > fits(spot, unit_of(line.product), items, products) + _EPSILON:
             raise InvalidInputError(detail = StockError.EXCEEDS_CAPACITY.value)
         db.add(Movement(client = client, kind = MovementKind.PUTAWAY, product_id = line.product_id,
                         lot_id = line.lot_id, to_level_id = spot.level.id,
-                        quantity = round(allocation.quantity * factor, 3),
+                        quantity = round(allocation.quantity, 3),
                         inbound_line_id = line.id, created_by = user))
         db.flush()
     db.expire(request)

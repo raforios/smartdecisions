@@ -1,6 +1,6 @@
 '''
-    Receipts from VENDER and the client's products: orchestration between the
-    HTTP layer and the services.
+    What VENDER describes (suppliers, warehouses, catalog) and the receipts
+    it sends: orchestration between the HTTP layer and the services.
 '''
 from sqlalchemy.orm import Session
 from fastapi import Request
@@ -14,9 +14,14 @@ from schemas.wms_inbound import (
     InboundIn,
     InboundListResponse,
     InboundStatusOut,
-    ProductsResponse
+    MastersAccepted,
+    ProductsResponse,
+    SuppliersIn,
+    SuppliersResponse,
+    VenderWarehousesIn,
+    VenderWarehousesResponse
 )
-from services import wms_catalog, wms_inbound, wms_inbound_records
+from services import wms_catalog, wms_inbound, wms_inbound_records, wms_vender
 
 SERVICE = 'WMS'
 
@@ -55,14 +60,14 @@ async def inbound_status_controller(
 async def list_inbound_controller(
     db: Session,
     owner: str,
-    city: str | None,
+    warehouse_id: int | None,
     request: Request, # pylint: disable=unused-argument
     current_user: str # pylint: disable=unused-argument
 ) -> InboundListResponse:
     '''
-        The receipts to place, of a city.
+        The receipts to place, of a warehouse.
     '''
-    return wms_inbound_records.list_inbound(db, owner, city)
+    return wms_inbound_records.list_inbound(db, owner, warehouse_id)
 
 
 @handle_service_errors(SERVICE)
@@ -75,7 +80,7 @@ async def receive_catalog_controller(
     current_user: str
 ) -> CatalogAccepted:
     '''
-        Takes the client's catalog, whole or its changes.
+        Takes the client's catalog, always whole.
     '''
     return wms_catalog.receive_catalog(db, owner, catalog, current_user)
 
@@ -107,3 +112,59 @@ async def list_products_controller(
         The client's products.
     '''
     return wms_inbound.list_products(db, owner)
+
+
+@handle_service_errors(SERVICE)
+@audit_event(SERVICE, 'Supplier', 'UPDATE')
+async def receive_suppliers_controller(
+    db: Session,
+    owner: str,
+    suppliers: SuppliersIn,
+    request: Request, # pylint: disable=unused-argument
+    current_user: str
+) -> MastersAccepted:
+    '''
+        Takes VENDER's suppliers.
+    '''
+    return wms_vender.receive_suppliers(db, owner, suppliers, current_user)
+
+
+@handle_service_errors(SERVICE)
+async def list_wms_suppliers_controller(
+    db: Session,
+    owner: str,
+    request: Request, # pylint: disable=unused-argument
+    current_user: str # pylint: disable=unused-argument
+) -> SuppliersResponse:
+    '''
+        The client's suppliers.
+    '''
+    return wms_vender.list_suppliers(db, owner)
+
+
+@handle_service_errors(SERVICE)
+@audit_event(SERVICE, 'VenderWarehouse', 'UPDATE')
+async def receive_vender_warehouses_controller(
+    db: Session,
+    owner: str,
+    warehouses: VenderWarehousesIn,
+    request: Request, # pylint: disable=unused-argument
+    current_user: str
+) -> MastersAccepted:
+    '''
+        Takes VENDER's warehouses.
+    '''
+    return wms_vender.receive_vender_warehouses(db, owner, warehouses, current_user)
+
+
+@handle_service_errors(SERVICE)
+async def list_vender_warehouses_controller(
+    db: Session,
+    owner: str,
+    request: Request, # pylint: disable=unused-argument
+    current_user: str # pylint: disable=unused-argument
+) -> VenderWarehousesResponse:
+    '''
+        VENDER's warehouses of the client.
+    '''
+    return wms_vender.list_vender_warehouses(db, owner)
