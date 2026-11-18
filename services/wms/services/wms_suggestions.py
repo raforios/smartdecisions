@@ -10,8 +10,9 @@
       something, the same product first.
 
     Only what is free moves: what an order set aside stays. A location gives
-    once or takes, never both, so two suggestions never undo each other; every
-    move is checked again when it is made.
+    once or takes, never both, so two suggestions never undo each other, and a
+    location that takes several counts what the earlier ones bring; every move
+    is checked again when it is made.
 '''
 from collections import defaultdict
 from dataclasses import dataclass
@@ -253,10 +254,13 @@ def suggestions(
     for kind, origin, destination, item in (_consolidate(house) + _expiry_low(house)
                                             + _nearly_empty(house)):
         # A location either gives or takes: two suggestions never undo each other.
+        free = house.free(origin, item)
         if (origin.level.id in origins | destinations or destination.level.id in origins
-                or house.free(origin, item) <= _EPSILON):
+                or free <= _EPSILON or house.room(destination, item) + _EPSILON < free):
             continue
         origins.add(origin.level.id)
         destinations.add(destination.level.id)
+        # What this suggestion brings takes room from the next one into the same location.
+        house.held[destination.level.id].append(Holding(item.product_id, item.lot_id, free))
         items.append(_suggestion(house, kind, (origin, destination), item))
     return SuggestionsResponse(warehouse_id = warehouse_id, items = items)

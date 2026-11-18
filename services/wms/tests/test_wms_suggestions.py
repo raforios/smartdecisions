@@ -62,3 +62,15 @@ def test_what_an_order_set_aside_is_not_suggested(db):
     wms_outbound.receive_outbound(db, CLIENT, order('PD-1', 10), 'PD-1', VENDER)
     found = wms_suggestions.suggestions(db, CLIENT, warehouse_id).items
     assert 'A1P1R1N3' not in {one.from_code for one in found}
+
+
+def test_a_location_that_takes_counts_what_the_earlier_suggestions_bring(db):
+    '''R1 N1 has room for 360 kg: 5 sacks of feed (200 kg) leave none for 7 of salt (175 kg).'''
+    warehouse_id, elements = _warehouse(db)
+    rack1, rack3 = elements[0].locations, elements[1].locations
+    _place(db, {'sku': 'NUT-GALL-40', 'unit': 'SACO', 'quantity': 45, 'lot': 'L-1',
+                'expiry_date': '2027-05-07'}, [(rack1[0].label_id, 40), (rack1[1].label_id, 5)])
+    _place(db, {'sku': 'SAL-MIN-25', 'unit': 'SACO', 'quantity': 7}, [(rack3[1].label_id, 7)])
+    found = wms_suggestions.suggestions(db, CLIENT, warehouse_id).items
+    assert [(one.from_code, one.to_code, one.quantity) for one in found
+            if one.to_code == 'A1P1R1N1'] == [('A1P1R1N2', 'A1P1R1N1', 5)]
