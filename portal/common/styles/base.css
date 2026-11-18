@@ -797,6 +797,7 @@ main p, main li { font-size: var(--fs-text); }
 .badge-muted  { background: var(--bg-alt); color: var(--muted); }
 .badge-warn   { background: var(--warning); }
 .badge-danger { background: var(--danger); }
+.badge-done   { background: var(--success); }
 
 /* The one row of a table with nothing to show. */
 .empty-row td {

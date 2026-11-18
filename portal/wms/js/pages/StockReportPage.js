@@ -26,7 +26,7 @@ function tableMarkup(rows) {
             <thead><tr>${HEADERS.map((header) => `<th>${header}</th>`).join('')}</tr></thead>
             <tbody>${rows.map((row) => `
                 <tr><td><span class="code">${escapeHtml(row.code)}</span></td><td><span class="code">${escapeHtml(row.sku)}</span></td>
-                    <td>${escapeHtml(row.description)}</td><td>${escapeHtml(row.lot || '—')}</td><td>${escapeHtml(row.expiry_date || '—')}</td>
+                    <td>${escapeHtml(row.description)}</td><td class="stock-lot">${escapeHtml(row.lot || '—')}</td><td>${escapeHtml(row.expiry_date || '—')}</td>
                     <td>${number(row.quantity)}</td><td>${escapeHtml(row.base_unit)}</td><td>${Math.round(row.used)} %</td></tr>`).join('')}
             </tbody></table></div>`;
 }

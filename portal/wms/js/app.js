@@ -94,6 +94,8 @@ async function show(name) {
     closeMenu();
     const container = document.createElement('div');
     view.replaceChildren(container);
+    // Each page opens at its top, not where the previous one was left.
+    window.scrollTo(0, 0);
     view.wmsLeave = null;
     view.wmsSection = found.item.id;
     try {

@@ -17,7 +17,7 @@ import { sampleCatalog, sampleInitialLoad, sampleReceipt } from '../samples.js';
 
 const STATUS = {
     RECEIVED: ['Recibido', 'badge-info'], IN_PROGRESS: ['En proceso', 'badge-warn'],
-    COMPLETED: ['Ejecutado', ''], REJECTED: ['Rechazado', 'badge-danger']
+    COMPLETED: ['Ejecutado', 'badge-done'], REJECTED: ['Rechazado', 'badge-danger']
 };
 const KINDS = { INITIAL: 'Carga inicial', RECEIPT: 'Ingreso' };
 const pendingOf = (line) => Math.round((line.quantity - line.quantity_done) * 1000) / 1000;

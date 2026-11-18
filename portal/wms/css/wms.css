@@ -121,6 +121,8 @@
     font-size: var(--fs-table);
     font-weight: 600;
     color: var(--text-strong);
+    /* A code is one word: a narrow column never breaks it at its separators. */
+    white-space: nowrap;
 }
 .code.is-new { color: var(--plan-selected); }
 .code-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
@@ -226,9 +228,12 @@
 .inbound-line.is-done { cursor: default; border-style: solid; border-color: var(--border); background: var(--bg-alt); }
 /* A row of the proposal: dragged onto another element, or another level chosen. */
 .place-rows { display: grid; gap: 0.4rem; }
-.place-row { display: grid; grid-template-columns: auto minmax(0, 1fr) 5rem auto; align-items: center; gap: 0.4rem;
+.place-row { display: grid; grid-template-columns: auto minmax(0, 1fr) 5rem; align-items: center; gap: 0.4rem;
              padding: 0.3rem 0.4rem; border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: grab; }
 .place-row select, .place-row input { width: 100%; }
+/* What fits goes under the level, so the panel's width is left to the code. */
+.place-row .muted { grid-column: 2 / -1; }
+.stock-lot { white-space: nowrap; }
 .drag-grip { color: var(--muted); }
 #receiptRows tr[data-id] { cursor: pointer; }
 #receiptRows tr.is-selected td { background: var(--bg-alt); font-weight: 700; }

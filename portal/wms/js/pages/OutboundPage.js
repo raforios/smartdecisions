@@ -13,7 +13,7 @@ import { sampleOrder } from '../samples.js';
 
 const STATUS = {
     RECEIVED: ['Recibido', 'badge-info'], IN_PROGRESS: ['En proceso', 'badge-warn'],
-    COMPLETED: ['Ejecutado', ''], SHORT: ['Con faltante', 'badge-danger']
+    COMPLETED: ['Ejecutado', 'badge-done'], SHORT: ['Con faltante', 'badge-danger']
 };
 const leftOf = (line) => Math.round((line.locations.reduce((sum, one) => sum + one.quantity - one.picked, 0)) * 1000) / 1000;
 
