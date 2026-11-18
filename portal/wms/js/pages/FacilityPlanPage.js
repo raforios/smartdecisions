@@ -14,7 +14,7 @@ import {
     isComplete, measuresMarkup, OUTLINE_PROBLEMS, statusText, verticesMarkup, wireVertexControls
 } from '../outlineForm.js';
 import { mountSiteMap } from '../siteMap.js';
-import { errorText } from '../services/WmsService.js';
+import { WmsService, errorText } from '../services/WmsService.js';
 import {
     backToBuilding, listFacilities, listWarehouses, putInUse, removeWarehouse, saveWarehouse
 } from '../store.js';
@@ -60,6 +60,8 @@ function detailMarkup(item) {
             <div><dt>Perímetro</dt><dd>${item.perimeter_m ? metres(Math.round(item.perimeter_m * 10) / 10) : '—'}</dd></div>
             <div><dt>Alto</dt><dd>${metres(item.height_m)}</dd></div>
             <div><dt>Vértices</dt><dd>${item.boundary ? item.boundary.length : '—'}</dd></div>
+            <div><dt>En VENDER</dt><dd>${item.vender_code ? `${escapeHtml(item.vender_code)}${item.sale ? '' : ' · sin venta'}`
+                : 'Sin asociar'}</dd></div>
         </dl>
         <div class="form-actions">
             <button type="button" class="btn btn-primary btn-small" data-btn-icon="play" id="openWarehouse">Abrir almacén</button>
@@ -72,7 +74,15 @@ function detailMarkup(item) {
         <div id="warehouseConfirm"></div>`;
 }
 
-function formMarkup(item) {
+/** VENDER's warehouses this one can be: those no other warehouse already is. */
+function venderOptions(item, venders) {
+    const free = venders.filter((one) => !one.warehouse_id || String(one.warehouse_id) === item?.id);
+    return `<option value="">Ninguno</option>${free.map((one) => `<option value="${one.vender_warehouse_id}"
+        ${one.vender_warehouse_id === item?.vender_warehouse_id ? 'selected' : ''}>${escapeHtml(one.code)} ·
+        ${escapeHtml(one.description)}${one.sale ? '' : ' (sin venta)'}</option>`).join('')}`;
+}
+
+function formMarkup(item, venders) {
     return `
         <form id="warehouseForm" class="panel-form" novalidate>
             <h3>${item ? `Corregir ${escapeHtml(item.code)}` : 'Nuevo almacén'}</h3>
@@ -86,6 +96,10 @@ function formMarkup(item) {
                 <input name="name" value="${escapeHtml(item?.name || '')}" placeholder="Producto terminado" required></label>
             <label class="field"><span>Alto (m)</span>
                 <input type="number" name="height_m" step="0.1" min="1" value="${item?.height_m ?? ''}" required></label>
+            <label class="field"><span>Almacén en VENDER</span>
+                <select name="vender_warehouse_id">${venderOptions(item, venders)}</select></label>
+            <p class="muted small">Los ingresos y salidas de VENDER llegan con el código de su almacén: así se sabe
+               que van a este.${venders.length ? '' : ' VENDER todavía no envió sus almacenes.'}</p>
             ${verticesMarkup(item?.boundary?.length, 'Marcar el almacén')}
             <div id="warehouseMeasures"></div>
             <label class="field"><span>Motivo del cambio (opcional)</span>
@@ -231,10 +245,11 @@ export async function mountFacilityPlan(host, { go, view }) {
         paint();
     }
 
-    function edit(item) {
+    async function edit(item) {
         editing = item || { id: null };
         paint();
-        panel.innerHTML = formMarkup(item);
+        const venders = await WmsService.listVenderWarehouses().then((answer) => answer.items, () => []);
+        panel.innerHTML = formMarkup(item, venders);
         const form = panel.querySelector('#warehouseForm');
         const status = form.querySelector('#outlineStatus');
         const figures = form.querySelector('#warehouseMeasures');
@@ -273,7 +288,8 @@ export async function mountFacilityPlan(host, { go, view }) {
             const saved = await change(() => saveWarehouse(facility.id, {
                 id: item?.id, code: form.elements.code.value.trim().toUpperCase(),
                 name: form.elements.name.value.trim(),
-                height_m: numberOf(form, 'height_m', 1), boundary: outline.points
+                height_m: numberOf(form, 'height_m', 1), boundary: outline.points,
+                vender_warehouse_id: Number(form.elements.vender_warehouse_id.value) || null
             }, form.elements.note.value.trim()), 'El servicio no respondió: el almacén no se guardó.');
             done();
             if (!saved) return;

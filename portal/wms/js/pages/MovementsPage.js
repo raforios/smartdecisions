@@ -30,7 +30,7 @@ function suggestionsMarkup(items) {
         <tbody>${items.map((one, index) => `<tr>
             <td>${SUGGESTED[one.kind] || escapeHtml(one.kind)}</td>
             <td><strong>${escapeHtml(one.sku)}</strong>${one.lot ? ` · ${escapeHtml(one.lot)}` : ''}</td>
-            <td class="numeric">${one.quantity} ${escapeHtml(one.base_unit)}</td>
+            <td class="numeric">${one.quantity} u.</td>
             <td><span class="code">${escapeHtml(one.from_code)}</span></td>
             <td><span class="code">${escapeHtml(one.to_code)}</span></td>
             <td class="row-actions"><button type="button" class="btn btn-ghost btn-small suggested" data-index="${index}">Mover</button></td>
@@ -41,7 +41,7 @@ function kardexMarkup(movements) {
     return movements.slice(0, 40).map((one) => `<tr>
         <td>${stamp(one.created_at)}</td><td>${KINDS[one.kind] || escapeHtml(one.kind)}</td>
         <td><strong>${escapeHtml(one.sku)}</strong>${one.lot ? ` · ${escapeHtml(one.lot)}` : ''}</td>
-        <td class="numeric">${one.quantity} ${escapeHtml(one.base_unit)}</td>
+        <td class="numeric">${one.quantity} u.</td>
         <td><span class="code">${escapeHtml(one.from_code || '—')}</span></td>
         <td><span class="code">${escapeHtml(one.to_code || '—')}</span></td>
         <td>${escapeHtml(one.created_by)}</td></tr>`).join('')
@@ -134,7 +134,7 @@ export async function mountMovements(host, { go, view }) {
                         data-label="${escapeHtml(spot.label_id)}" data-index="${index}">
                     <span class="drag-grip" aria-hidden="true">⠿</span>
                     <strong>${escapeHtml(one.sku)}</strong>${one.lot ? ` lote ${escapeHtml(one.lot)}` : ''}
-                    · ${one.quantity} ${escapeHtml(one.base_unit)}
+                    · ${one.quantity} u.
                     <button type="button" class="btn btn-ghost btn-small move">Mover</button></div>`).join('')
                     : '<p class="muted small">Vacío.</p>'}
                 <button type="button" class="btn btn-ghost btn-small swap" data-label="${escapeHtml(spot.label_id)}"
@@ -213,10 +213,10 @@ export async function mountMovements(host, { go, view }) {
         panel.innerHTML = `
             <form id="moveForm" class="panel-form" novalidate>
                 <h3>Mover <strong>${escapeHtml(item.sku)}</strong>${item.lot ? ` lote ${escapeHtml(item.lot)}` : ''}</h3>
-                <p>Desde <span class="code">${escapeHtml(codeOf(origin))}</span>, hay ${item.quantity} ${escapeHtml(item.base_unit)}.</p>
+                <p>Desde <span class="code">${escapeHtml(codeOf(origin))}</span>, hay ${item.quantity} u..</p>
                 <label class="field"><span>Hasta</span><select name="to">${targets.map((spot) =>
                     `<option value="${escapeHtml(spot.label_id)}">${escapeHtml(spot.code)}</option>`).join('')}</select></label>
-                <label class="field"><span>Cantidad (${escapeHtml(item.base_unit)})</span>
+                <label class="field"><span>Cantidad (u.)</span>
                     <input type="number" name="quantity" min="1" step="1" value="${item.quantity}"></label>
                 <div class="form-actions">
                     <button type="button" class="btn btn-cancel btn-small" data-btn-icon="close" id="moveCancel">Cancelar</button>

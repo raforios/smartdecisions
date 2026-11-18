@@ -1,8 +1,9 @@
 /**
- * Dispatch orders: what VENDER asked the facility's city to send, with the
- * locations each product was set aside in (oldest expiry first), picked
- * product by product like a shopping list. An order that could not be set
- * aside whole is an inventory break and says so.
+ * Dispatch orders: what VENDER asked to send out of the warehouse (the one
+ * matched to its VENDER code), with the locations each product was set
+ * aside in (the lot asked for first, then the oldest expiry), picked
+ * product by product like a shopping list. A part set aside of another lot
+ * says so; an order that could not be set aside whole is an inventory break.
  */
 import { WmsService, errorText, rejectedText } from '../services/WmsService.js';
 import { elementTypes, listFacilities, listWarehouses, warehouseLayout } from '../store.js';
@@ -21,11 +22,11 @@ function ordersMarkup(orders, selectedId) {
     return orders.map((one) => {
         const [label, badge] = STATUS[one.status];
         return `<tr data-id="${escapeHtml(one.order_id)}" class="${one.order_id === selectedId ? 'is-selected' : ''}">
-            <td><strong>${escapeHtml(one.order_number)}</strong></td><td>${escapeHtml(one.customer_name || '—')}</td>
-            <td>${escapeHtml(one.route_code || '—')}</td><td>${stamp(one.received_at)}</td>
+            <td><strong>${escapeHtml(one.order_id)}</strong></td><td>${escapeHtml(one.supplier_name)}</td>
+            <td>${escapeHtml(one.description || '—')}</td><td>${stamp(one.received_at)}</td>
             <td><span class="badge ${badge}">${label}</span>
                 ${one.inventory_break ? ' <span class="badge badge-danger">Quiebre de inventario</span>' : ''}</td></tr>`;
-    }).join('') || '<tr class="empty-row"><td colspan="5">Todavía no llegaron pedidos de salida para esta ciudad.</td></tr>';
+    }).join('') || '<tr class="empty-row"><td colspan="5">Todavía no llegaron pedidos de salida para este almacén.</td></tr>';
 }
 
 function listMarkup(order) {
@@ -39,19 +40,20 @@ function listMarkup(order) {
             return `<li class="${done ? 'is-done' : ''}" data-line="${line.line_number}">
                 <div class="pick-head">
                     <strong>${escapeHtml(line.sku)}</strong>
-                    <span>${escapeHtml(line.description || '')}</span>
-                    <span>${line.quantity} ${escapeHtml(line.unit)}${line.lot ? ` · lote ${escapeHtml(line.lot)}` : ''}</span>
+                    <span>${line.quantity} u.${line.lot ? ` · lote ${escapeHtml(line.lot)}` : ''}</span>
+                    ${line.packages ? `<span class="muted small">${line.packages} paq. + ${line.units} u.</span>` : ''}
                     ${line.shortage > 0 ? `<span class="badge badge-danger">Faltan ${line.shortage}</span>` : ''}
                 </div>
                 <ol class="pick-spots">${line.locations.map((spot) => `
                     <li><span class="code">${escapeHtml(spot.code)}</span>
                         ${spot.lot ? `lote ${escapeHtml(spot.lot)}` : ''}${spot.expiry_date ? ` · vence ${escapeHtml(spot.expiry_date)}` : ''}
-                        · <strong>${spot.quantity} ${escapeHtml(line.unit)}</strong>
+                        ${line.lot && spot.lot !== line.lot ? '<span class="badge badge-warn">otro lote</span>' : ''}
+                        · <strong>${spot.quantity} u.</strong>
                         ${spot.picked > 0 ? `<span class="muted">(sacado ${spot.picked})</span>` : ''}</li>`).join('')
                     || '<li class="muted">Nada apartado: no hay existencias.</li>'}</ol>
-                ${done ? `<p class="muted small">${line.picked > 0 ? `Sacado: ${line.picked} ${escapeHtml(line.unit)}.` : ''}</p>` : `
+                ${done ? `<p class="muted small">${line.picked > 0 ? `Sacado: ${line.picked} u.` : ''}</p>` : `
                 <div class="form-actions">
-                    <label class="field"><span>Sacado (${escapeHtml(line.unit)})</span>
+                    <label class="field"><span>Sacado (u.)</span>
                         <input type="number" name="q${line.line_number}" min="0" step="1" value="${left}"></label>
                     <button type="button" class="btn btn-save btn-small pick" data-btn-icon="check">Sacado</button>
                 </div>`}
@@ -76,7 +78,7 @@ export async function mountOutbound(host, { go, view }) {
     selection.warehouse = current.id;
     const [types, layout, orders] = await Promise.all([
         elementTypes(), warehouseLayout(current),
-        WmsService.listOutbound(facility.city).then((answer) => answer.items)]);
+        WmsService.listOutbound(current.id).then((answer) => answer.items)]);
     const warehouse = layout.warehouse;
     let selectedId = sessionStorage.getItem('wms_order');
     let order = orders.find((one) => one.order_id === selectedId) || null;
@@ -84,8 +86,9 @@ export async function mountOutbound(host, { go, view }) {
     host.innerHTML = `
         <header class="sd-page-head"><div>
             <h1>Salidas · ${escapeHtml(facility.name)}</h1>
-            <p>Los pedidos que VENDER envió para ${escapeHtml(facility.city)}, con las ubicaciones de cada producto,
-               primero lo que vence antes. Marca cada producto al sacarlo, como una lista de compras.</p>
+            <p>Los pedidos que VENDER envió para este almacén${current.vender_code ? ` (su almacén ${escapeHtml(current.vender_code)})` : ''},
+               con las ubicaciones de cada producto: primero el lote pedido y, si no alcanza, lo que vence antes.
+               Marca cada producto al sacarlo, como una lista de compras.</p>
         </div>
         <label class="field warehouse-pick"><span>Almacén</span>
             <select id="warehousePick">${warehouses.map((one) => `<option value="${escapeHtml(one.id)}"
@@ -97,7 +100,7 @@ export async function mountOutbound(host, { go, view }) {
                 <button type="button" class="btn btn-secondary" data-btn-icon="plus" id="simulate">Simular un pedido de VENDER</button>
             </div>
             <div class="table-wrapper"><table class="data-table">
-                <thead><tr><th>Pedido</th><th>Cliente</th><th>Ruta</th><th>Llegó</th><th>Estado</th></tr></thead>
+                <thead><tr><th>N.º</th><th>Proveedor</th><th>Descripción</th><th>Llegó</th><th>Estado</th></tr></thead>
                 <tbody id="orderRows">${ordersMarkup(orders, selectedId)}</tbody>
             </table></div>
         </section>
@@ -162,16 +165,19 @@ export async function mountOutbound(host, { go, view }) {
     });
     host.querySelector('#simulate').addEventListener('click', async (event) => {
         const done = window.SD_UI.setButtonBusy(event.currentTarget, 'Enviando…');
-        const sample = sampleOrder(facility.city);
         try {
-            const accepted = await WmsService.sendOutbound(sample.body, sample.key);
+            if (!current.vender_code) {
+                notify('Este almacén no está asociado a uno de VENDER: asócialo en «Plano de la instalación».', 'error');
+                return;
+            }
+            const accepted = await WmsService.sendOutbound(sampleOrder(current.vender_code), `SIM-${Date.now()}`);
             if (!accepted.order_id) {
-                notify(`No entró el pedido ${sample.body.order_number}: ${rejectedText(accepted.lines_rejected)}.`, 'error');
+                notify(`No entró el pedido: ${rejectedText(accepted.lines_rejected)}.`, 'error');
                 return;
             }
             sessionStorage.setItem('wms_order', accepted.order_id);
             const aside = accepted.lines_rejected.length ? ` Apartadas: ${rejectedText(accepted.lines_rejected)}.` : '';
-            notify(`Llegó el pedido ${sample.body.order_number}.${aside}`, aside ? 'info' : 'success');
+            notify(`Llegó el pedido ${accepted.order_id}.${aside}`, aside ? 'info' : 'success');
         } catch (error) {
             notify(errorText(error, 'El servicio no respondió: el pedido no llegó.'), 'error');
             return;

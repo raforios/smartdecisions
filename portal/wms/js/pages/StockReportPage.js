@@ -8,8 +8,8 @@ import { listFacilities, listWarehouses } from '../store.js';
 import { escapeHtml, selection } from '../ui.js';
 import { downloadSheet } from '../xlsx.js';
 
-const HEADERS = ['Ubicación', 'Código', 'Producto', 'Lote', 'Vencimiento', 'Cantidad', 'Unidad', 'Ocupación del nivel (%)'];
-const WIDTHS = [16, 16, 44, 14, 13, 11, 10, 12];
+const HEADERS = ['Ubicación', 'Código', 'Proveedor', 'Lote', 'Vencimiento', 'Cantidad (u.)', 'Ocupación del nivel (%)'];
+const WIDTHS = [16, 16, 30, 14, 13, 13, 12];
 const number = (value) => Number(value).toLocaleString('es-BO', { maximumFractionDigits: 3 });
 
 /** One row per product and lot of each location, by location code. */
@@ -26,8 +26,8 @@ function tableMarkup(rows) {
             <thead><tr>${HEADERS.map((header) => `<th>${header}</th>`).join('')}</tr></thead>
             <tbody>${rows.map((row) => `
                 <tr><td><span class="code">${escapeHtml(row.code)}</span></td><td><span class="code">${escapeHtml(row.sku)}</span></td>
-                    <td>${escapeHtml(row.description)}</td><td class="stock-lot">${escapeHtml(row.lot || '—')}</td><td>${escapeHtml(row.expiry_date || '—')}</td>
-                    <td>${number(row.quantity)}</td><td>${escapeHtml(row.base_unit)}</td><td>${Math.round(row.used)} %</td></tr>`).join('')}
+                    <td>${escapeHtml(row.supplier)}</td><td class="stock-lot">${escapeHtml(row.lot || '—')}</td><td>${escapeHtml(row.expiry_date || '—')}</td>
+                    <td>${number(row.quantity)}</td><td>${Math.round(row.used)} %</td></tr>`).join('')}
             </tbody></table></div>`;
 }
 
@@ -60,7 +60,7 @@ export async function mountStockReport(host, { go, view }) {
         <section class="card">
             <div class="field-row">
                 <label class="field"><span>Producto</span>
-                    <input type="search" id="productFilter" placeholder="Código o nombre" maxlength="60"></label>
+                    <input type="search" id="productFilter" placeholder="Código o proveedor" maxlength="60"></label>
             </div>
             <div class="form-actions">
                 <button type="button" class="btn btn-secondary" data-btn-icon="download" id="downloadExcel">Descargar Excel</button>
@@ -71,7 +71,7 @@ export async function mountStockReport(host, { go, view }) {
     const filter = host.querySelector('#productFilter');
     const shown = () => {
         const wanted = filter.value.trim().toLowerCase();
-        return wanted ? all.filter((row) => `${row.sku} ${row.description}`.toLowerCase().includes(wanted)) : all;
+        return wanted ? all.filter((row) => `${row.sku} ${row.supplier}`.toLowerCase().includes(wanted)) : all;
     };
     filter.addEventListener('input', () => {
         host.querySelector('#stockRows').innerHTML = tableMarkup(shown());
@@ -84,8 +84,8 @@ export async function mountStockReport(host, { go, view }) {
         const day = new Date().toISOString().slice(0, 10);
         downloadSheet(`existencias_${current.code}_${day}.xlsx`, {
             name: 'Existencias', headers: HEADERS, widths: WIDTHS,
-            rows: shown().map((row) => [row.code, row.sku, row.description, row.lot, row.expiry_date,
-                                        row.quantity, row.base_unit, Math.round(row.used)])
+            rows: shown().map((row) => [row.code, row.sku, row.supplier, row.lot, row.expiry_date,
+                                        row.quantity, Math.round(row.used)])
         });
     });
 }

@@ -37,26 +37,30 @@ export const ERRORS = {
     ELEMENT_HOLDS_STOCK: 'Un elemento que quitas tiene productos: el almacén está en uso, muévelos antes.',
     ELEMENT_HAS_HISTORY: 'Un elemento que quitas tiene movimientos en su historial: en un almacén en uso se queda.',
     NOTHING_TO_LABEL: 'No hay ubicaciones para esas etiquetas.',
-    CITY_NOT_FOUND: 'La empresa no tiene instalaciones en esa ciudad.',
-    UNKNOWN_UNIT: 'La presentación de la línea no es del producto.',
     PRODUCT_NOT_IN_CATALOG: 'El producto no está en el catálogo.',
-    LOT_REQUIRED: 'El producto se controla por lote: falta el lote.',
-    EXPIRY_REQUIRED: 'El producto se controla por vencimiento: falta la fecha.',
+    WAREHOUSE_NOT_MATCHED: 'Ningún almacén está asociado a ese almacén de VENDER.',
+    WAREHOUSE_NOT_FOR_SALE: 'Ese almacén de VENDER no es de venta: de él no salen pedidos.',
+    SUPPLIER_NOT_FOUND: 'Ese proveedor no está en la lista de proveedores de VENDER.',
+    OTHER_SUPPLIER: 'El producto es de otro proveedor.',
+    QUANTITY_REQUIRED: 'La línea no trae unidades ni paquetes.',
+    EXPIRY_MISMATCH: 'El vencimiento no es el que ya tiene ese lote.',
+    ID_REPEATED: 'El mismo Id vino dos veces en el envío.',
+    CODE_REPEATED: 'El mismo código vino dos veces en el envío.',
+    CODE_TAKEN: 'Ese código ya lo tiene otro Id de VENDER.',
+    VENDER_WAREHOUSE_NOT_FOUND: 'Ese almacén de VENDER no existe.',
+    VENDER_WAREHOUSE_TAKEN: 'Otro almacén ya está asociado a ese almacén de VENDER.',
     USER_IN_OTHER_FACILITY: 'Esa persona ya trabaja en otra instalación: quítala de allá primero.',
     MEMBER_NOT_FOUND: 'Esa persona no trabaja en la instalación.',
     DESIGN_NOT_ALLOWED: 'Sólo un gerente o el responsable de la instalación cambian su layout.',
-    PRODUCT_DATA_INVALID: 'Un dato del producto no es válido: un Sí/No, un número o una medida.',
+    PRODUCT_DATA_INVALID: 'Un dato del producto no es válido o falta: el Id, el factor o una medida.',
     EMPTY_FILE: 'El archivo no tiene productos.',
     FILES_SERVICE_UNREACHABLE: 'El servicio de archivos no respondió.',
     FILES_SERVICE_REJECTED: 'El servicio de archivos no pudo leer el archivo.',
     FILES_SERVICE_NOT_CONFIGURED: 'El WMS todavía no está conectado al servicio de archivos.',
-    PRODUCT_DATA_REQUIRED: 'Faltan la descripción, el control de lote y vencimiento o las presentaciones.',
-    SKU_REPEATED: 'El producto vino dos veces en el mismo envío.',
     DUPLICATE_REQUEST: 'Ya llegó otro ingreso con esa clave.',
-    IDEMPOTENCY_KEY_REQUIRED: 'Falta la clave del ingreso.',
     REQUEST_NOT_FOUND: 'Ese ingreso no existe.',
     LINE_NOT_FOUND: 'Esa línea no está en el ingreso.',
-    LOCATION_NOT_FOUND: 'Esa ubicación no está en las instalaciones de la ciudad del ingreso.',
+    LOCATION_NOT_FOUND: 'Esa ubicación no está en el almacén del ingreso.',
     REQUEST_CLOSED: 'Ese ingreso ya está cerrado.',
     EXCEEDS_PENDING: 'Se ubica más de lo que falta de esa línea.',
     EXCEEDS_CAPACITY: 'No cabe tanto en esa ubicación.',
@@ -86,7 +90,7 @@ export function reasonText(code) {
 
 /** The lines a message set aside, each with why: «línea 2 (NO-EXISTE): el producto no está…». */
 export function rejectedText(rejected) {
-    return rejected.map((one) => `línea ${one.line_number} (${one.sku}): ` +
+    return rejected.map((one) => `línea ${one.line_number} (${one.code}): ` +
         `${reasonText(one.reason).replace(/^./, (first) => first.toLowerCase())}`).join('; ');
 }
 
@@ -195,14 +199,18 @@ export const WmsService = {
     fileUrl,
     loadCatalogFile: (body) => call('/catalog/file', send('POST', body)),
     listProducts: () => call('/products'),
-    listInbound: (city) => call(`/inbound?city=${encodeURIComponent(city)}`),
+    sendSuppliers: (body) => call('/suppliers', send('POST', body)),
+    listSuppliers: () => call('/suppliers'),
+    sendVenderWarehouses: (body) => call('/vender-warehouses', send('POST', body)),
+    listVenderWarehouses: () => call('/vender-warehouses'),
+    listInbound: (warehouseId) => call(`/inbound?warehouse_id=${encodeURIComponent(warehouseId)}`),
     sendInbound: (body, key) => call('/inbound', { ...send('POST', body), headers: { 'Idempotency-Key': key } }),
     proposal: (requestId, lineNumber, labelId) => call(`/inbound/${requestId}/lines/${lineNumber}/proposal` +
         (labelId ? `?label_id=${encodeURIComponent(labelId)}` : '')),
     place: (requestId, body) => call(`/inbound/${requestId}/placements`, send('POST', body)),
     warehouseStock: (warehouseId) => call(`/warehouses/${warehouseId}/stock`),
 
-    listOutbound: (city) => call(`/outbound?city=${encodeURIComponent(city)}`),
+    listOutbound: (warehouseId) => call(`/outbound?warehouse_id=${encodeURIComponent(warehouseId)}`),
     sendOutbound: (body, key) => call('/outbound', { ...send('POST', body), headers: { 'Idempotency-Key': key } }),
     pick: (orderId, body) => call(`/outbound/${orderId}/picks`, send('POST', body)),
 

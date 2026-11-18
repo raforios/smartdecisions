@@ -1,5 +1,7 @@
 /**
- * Receipts: what VENDER sent to the facility's city, placed on the plan.
+ * Receipts: what VENDER sent into the warehouse (the one matched to its
+ * VENDER code), placed on the plan. Quantities in units: a package counts
+ * as its product's factor.
  *
  * A line is dragged onto a rack, a shelf, a pallet or a floor area; the
  * service says how much of it fits there and proposes where the rest would
@@ -13,13 +15,12 @@ import { elementTypes, listFacilities, listWarehouses, warehouseLayout } from '.
 import { escapeHtml, notify, numberOf, selection, stamp } from '../ui.js';
 import { occupancyOf, occupancyTitle, PlanEditor } from '../plan.js';
 import { aislePart, planLabel } from '../codes.js';
-import { sampleCatalog, sampleInitialLoad, sampleReceipt } from '../samples.js';
+import { sampleCatalog, sampleReceipt, sampleSuppliers, sampleWarehouses } from '../samples.js';
 
 const STATUS = {
     RECEIVED: ['Recibido', 'badge-info'], IN_PROGRESS: ['En proceso', 'badge-warn'],
     COMPLETED: ['Ejecutado', 'badge-done'], REJECTED: ['Rechazado', 'badge-danger']
 };
-const KINDS = { INITIAL: 'Carga inicial', RECEIPT: 'Ingreso' };
 const pendingOf = (line) => Math.round((line.quantity - line.quantity_done) * 1000) / 1000;
 
 function receiptsMarkup(receipts, selectedId) {
@@ -27,11 +28,11 @@ function receiptsMarkup(receipts, selectedId) {
         const [label, badge] = STATUS[one.status];
         const done = one.lines.filter((line) => pendingOf(line) <= 0).length;
         return `<tr data-id="${escapeHtml(one.request_id)}" class="${one.request_id === selectedId ? 'is-selected' : ''}">
-            <td><strong>${escapeHtml(one.reference)}</strong></td><td>${KINDS[one.kind]}</td>
-            <td>${escapeHtml(one.supplier_name || '—')}</td><td>${stamp(one.received_at)}</td>
+            <td><strong>${escapeHtml(one.request_id)}</strong></td><td>${escapeHtml(one.supplier_name)}</td>
+            <td>${escapeHtml(one.description || '—')}</td><td>${stamp(one.received_at)}</td>
             <td class="numeric">${done} / ${one.lines.length}</td>
             <td><span class="badge ${badge}">${label}</span></td></tr>`;
-    }).join('') || '<tr class="empty-row"><td colspan="6">Todavía no llegaron ingresos para esta ciudad.</td></tr>';
+    }).join('') || '<tr class="empty-row"><td colspan="6">Todavía no llegaron ingresos para este almacén.</td></tr>';
 }
 
 function linesMarkup(receipt) {
@@ -40,9 +41,9 @@ function linesMarkup(receipt) {
         const pending = pendingOf(line);
         return `<div class="inbound-line${pending <= 0 ? ' is-done' : ''}" draggable="${pending > 0}"
                      data-line="${index + 1}">
-            <strong>${escapeHtml(line.sku)}</strong> ${escapeHtml(line.description || '')}${line.lot ? ` · lote ${escapeHtml(line.lot)}` : ''}
-            <span>${pending > 0 ? `${pending} ${escapeHtml(line.unit)} por ubicar de ${line.quantity}`
-                : `${line.quantity} ${escapeHtml(line.unit)} ubicados`}</span>
+            <strong>${escapeHtml(line.sku)}</strong>${line.lot ? ` · lote ${escapeHtml(line.lot)}` : ''}
+            <span>${pending > 0 ? `${pending} u. por ubicar de ${line.quantity}` : `${line.quantity} u. ubicadas`}
+                ${line.packages ? `<span class="muted small">(${line.packages} paq. + ${line.units} u.)</span>` : ''}</span>
             ${line.placements?.length ? `<p class="placed-in">Ubicado en: ${line.placements.map((part) =>
                 `<span class="code">${escapeHtml(part.code)}</span> ${part.quantity}`).join(' · ')}</p>` : ''}
             ${pending > 0 ? '<button type="button" class="btn btn-ghost btn-small propose" data-btn-icon="play">Proponer</button>' : ''}
@@ -68,7 +69,7 @@ export async function mountInbound(host, { go, view }) {
     selection.warehouse = current.id;
     const [types, layout, stock, receipts] = await Promise.all([
         elementTypes(), warehouseLayout(current), WmsService.warehouseStock(current.id),
-        WmsService.listInbound(facility.city).then((answer) => answer.items)]);
+        WmsService.listInbound(current.id).then((answer) => answer.items)]);
     const warehouse = layout.warehouse;
     const byLabel = new Map(stock.locations.map((one) => [one.label_id, one]));
     const codeOf = new Map(layout.elements.flatMap((one) => one.locations.map((spot) => [spot.label_id, spot.code])));
@@ -80,7 +81,8 @@ export async function mountInbound(host, { go, view }) {
     host.innerHTML = `
         <header class="sd-page-head"><div>
             <h1>Ingresos · ${escapeHtml(facility.name)}</h1>
-            <p>Lo que VENDER envió para ${escapeHtml(facility.city)}. Ubícalo en el plano: el sistema propone, tú decides.</p>
+            <p>Lo que VENDER envió a este almacén${current.vender_code ? ` (su almacén ${escapeHtml(current.vender_code)})` : ''}.
+               Ubícalo en el plano: el sistema propone, tú decides.</p>
         </div>
         <label class="field warehouse-pick"><span>Almacén</span>
             <select id="warehousePick">${warehouses.map((one) => `<option value="${escapeHtml(one.id)}"
@@ -90,10 +92,9 @@ export async function mountInbound(host, { go, view }) {
         <section class="card">
             <div class="form-actions">
                 <button type="button" class="btn btn-secondary" data-btn-icon="plus" id="simulate">Simular un ingreso de VENDER</button>
-                <button type="button" class="btn btn-secondary" data-btn-icon="plus" id="simulateInitial">Simular carga inicial</button>
             </div>
             <div class="table-wrapper"><table class="data-table">
-                <thead><tr><th>Documento</th><th>Tipo</th><th>Proveedor</th><th>Llegó</th>
+                <thead><tr><th>N.º</th><th>Proveedor</th><th>Descripción</th><th>Llegó</th>
                     <th class="numeric">Líneas listas</th><th>Estado</th></tr></thead>
                 <tbody id="receiptRows">${receiptsMarkup(receipts, selectedId)}</tbody>
             </table></div>
@@ -135,7 +136,7 @@ export async function mountInbound(host, { go, view }) {
             const held = byLabel.get(spot.label_id);
             return `<p class="panel-label">${escapeHtml(spot.code)}${held ? ` · ${held.used_volume_pct}% lleno` : ''}</p>
                 ${held ? `<ul class="change-list">${held.items.map((one) => `<li><strong>${escapeHtml(one.sku)}</strong>
-                    ${one.lot ? `lote ${escapeHtml(one.lot)}` : ''} · ${one.quantity} ${escapeHtml(one.base_unit)}</li>`).join('')}</ul>`
+                    ${one.lot ? `lote ${escapeHtml(one.lot)}` : ''} · ${one.quantity} u.</li>`).join('')}</ul>`
                     : '<p class="muted small">Vacío.</p>'}`;
         }).join('')}`;
     }
@@ -165,13 +166,13 @@ export async function mountInbound(host, { go, view }) {
         const left = Math.round((editing.pending - placed) * 1000) / 1000;
         panel.innerHTML = `
             <form id="placeForm" class="panel-form" novalidate>
-                <h3>Ubicar ${editing.pending} ${escapeHtml(editing.unit)}</h3>
+                <h3>Ubicar ${editing.pending} u.</h3>
                 ${editing.message ? `<p>${editing.message}</p>` : ''}
                 <p class="muted small">Corrige la propuesta: cambia el nivel o la cantidad, o arrastra una fila hasta
                    otro elemento del plano.</p>
                 <div class="place-rows">${editing.rows.map(rowMarkup).join('')
                     || '<p class="site-problem">No hay lugar en este almacén para esta línea.</p>'}</div>
-                ${left > 0 ? `<p class="site-problem">Sin lugar todavía: ${left} ${escapeHtml(editing.unit)}.</p>` : ''}
+                ${left > 0 ? `<p class="site-problem">Sin lugar todavía: ${left} u.</p>` : ''}
                 <div class="form-actions">
                     <button type="button" class="btn btn-cancel btn-small" data-btn-icon="close" id="placeCancel">Cancelar</button>
                     ${editing.rows.length ? '<button type="submit" class="btn btn-save btn-small" data-btn-icon="check">Ubicar</button>' : ''}
@@ -234,7 +235,7 @@ export async function mountInbound(host, { go, view }) {
         const fits = await Promise.all(proposal.proposal.map((one) => (chosen && one.label_id === chosen.label_id
             ? chosen.fits : fitsAt(lineNumber, one.label_id))));
         editing = {
-            lineNumber, unit: proposal.unit, pending: proposal.pending,
+            lineNumber, pending: proposal.pending,
             rows: proposal.proposal.map((one, index) => ({ label_id: one.label_id, quantity: one.quantity, fits: fits[index] })),
             message: chosen ? (proposal.fits_all
                 ? `En <span class="code">${escapeHtml(chosen.code)}</span> cabe todo.`
@@ -299,20 +300,29 @@ export async function mountInbound(host, { go, view }) {
         wireLines();
         autoPropose();
     });
-    /** Sends what VENDER would send, its catalog first, and opens it. */
-    async function simulate(button, sample) {
+    /**
+     * Sends what VENDER would send: its suppliers, warehouses and catalog,
+     * then a receipt into this warehouse's VENDER code, and opens it.
+     */
+    async function simulate(button) {
         const done = window.SD_UI.setButtonBusy(button, 'Enviando…');
         try {
+            await WmsService.sendSuppliers(sampleSuppliers());
+            await WmsService.sendVenderWarehouses(sampleWarehouses());
             await WmsService.sendCatalog(sampleCatalog());
-            const accepted = await WmsService.sendInbound(sample.body, sample.key);
-            const what = `${sample.body.kind === 'INITIAL' ? 'la carga inicial' : 'el ingreso'} ${sample.body.reference}`;
+            if (!current.vender_code) {
+                notify('VENDER envió sus proveedores, almacenes y catálogo. Asocia este almacén a uno de VENDER '
+                       + 'en «Plano de la instalación» para recibir sus ingresos.', 'info');
+                return;
+            }
+            const accepted = await WmsService.sendInbound(sampleReceipt(current.vender_code), `SIM-${Date.now()}`);
             if (!accepted.request_id) {
-                notify(`No entró ${what}: ${rejectedText(accepted.lines_rejected)}.`, 'error');
+                notify(`No entró el ingreso: ${rejectedText(accepted.lines_rejected)}.`, 'error');
                 return;
             }
             sessionStorage.setItem('wms_receipt', accepted.request_id);
             const aside = accepted.lines_rejected.length ? ` Apartadas: ${rejectedText(accepted.lines_rejected)}.` : '';
-            notify(`Llegó ${what} con ${accepted.lines_received} línea${accepted.lines_received === 1 ? '' : 's'}.${aside}`,
+            notify(`Llegó el ingreso ${accepted.request_id} con ${accepted.lines_received} línea${accepted.lines_received === 1 ? '' : 's'}.${aside}`,
                    aside ? 'info' : 'success');
         } catch (error) {
             notify(errorText(error, 'El servicio no respondió: el ingreso no llegó.'), 'error');
@@ -322,10 +332,7 @@ export async function mountInbound(host, { go, view }) {
         }
         await reload();
     }
-    host.querySelector('#simulate').addEventListener('click', (event) =>
-        simulate(event.currentTarget, sampleReceipt(facility.city)));
-    host.querySelector('#simulateInitial').addEventListener('click', (event) =>
-        simulate(event.currentTarget, sampleInitialLoad(facility.city)));
+    host.querySelector('#simulate').addEventListener('click', (event) => simulate(event.currentTarget));
     host.querySelector('#warehousePick').addEventListener('change', (event) => {
         selection.warehouse = event.target.value;
         reload();
