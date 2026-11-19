@@ -26,11 +26,14 @@ def _sender(kind: MessageKind) -> MessageFrom:
 def test_each_message_is_recorded_with_what_it_did(db):
     '''Suppliers whole; a catalog with a product set aside; a receipt for no warehouse, refused.'''
     take = wms_integration.take_message
+    # Each message is a request of its own: its transaction ends with it.
     take(db, _sender(MessageKind.SUPPLIER),
          lambda: wms_vender.receive_suppliers(db, CLIENT, suppliers(), VENDER))
+    db.commit()
     product_of_nobody = {**SALT, 'Id': 9, 'supplier': 'XX', 'sku': 'NUEVO'}
     take(db, _sender(MessageKind.CATALOG), lambda: wms_catalog.receive_catalog(
         db, CLIENT, catalog(GALL, SALT, product_of_nobody), VENDER))
+    db.commit()
     with pytest.raises(RegisterNotFoundError):
         take(db, _sender(MessageKind.RECEIPT),
              lambda: wms_inbound.receive_inbound(db, CLIENT, receipt(), None, VENDER))

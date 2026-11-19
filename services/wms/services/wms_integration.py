@@ -4,9 +4,12 @@
     with their reason, and the code of one refused whole.
 
     A message that enters is recorded in its own transaction, with what it
-    did. One refused whole rolls its transaction back, so its record is
-    written apart, in a session of its own, before the refusal reaches
-    VENDER. A message the API cannot even read (a field missing or of the
+    did. One refused whole would roll its transaction back with its record,
+    so the refusal is the one case a service ends the transaction itself:
+    what the refused operation did is rolled back, the record is committed
+    alone, and the refusal goes on to VENDER. It uses the operation's own
+    session: the Lambda's pool holds a single connection, and a second
+    session would wait for it. A message the API cannot even read (a field missing or of the
     wrong type) never reaches the service and is not recorded.
 '''
 from collections.abc import Callable
@@ -75,7 +78,8 @@ def take_message[T: Accepted](
 ) -> T:
     '''
         Runs the service that takes a message and records what it did; a
-        refusal is recorded apart and goes on to VENDER.
+        refusal is committed alone, after rolling back what the refused
+        operation did, and goes on to VENDER.
 
         Args:
             db (Session): The operation's session.
@@ -90,9 +94,9 @@ def take_message[T: Accepted](
     except _REFUSALS as refusal:
         refused = _record(sender, None)
         refused.refused = str(refusal.detail)[:60]
-        with Session(bind = db.get_bind()) as apart:
-            apart.add(refused)
-            apart.commit()
+        db.rollback()
+        db.add(refused)
+        db.commit()
         raise
     db.add(_record(sender, result))
     db.flush()
