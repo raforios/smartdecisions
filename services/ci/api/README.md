@@ -572,7 +572,9 @@ por eso se llaman `terraform-…`. Un túnel sin tráfico se cierra solo a los
    ```bash
    psql "host=127.0.0.1 port=15432 user=billing dbname=billing sslmode=require" \
        -f services/billing/models/billing_parameters.sql
+   psql "host=127.0.0.1 port=15432 user=bearsoft_admin dbname=postgres sslmode=require"
    ```
+
 
    Cada línea responde `INSERT 0 1`. Se puede volver a aplicar: reescribe
    los valores del documento. El archivo se genera de `docs/parametros.md`
