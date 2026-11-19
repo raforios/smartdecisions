@@ -1,11 +1,12 @@
 # Alembic names the revision files and their module variables itself, and fills
 # alembic.op when it runs them. pylint: disable=invalid-name,no-member
 '''
-    Without the pivot area.
-    Each pivot area already drawn becomes a floor area of its client, keeping
-    its place, its level and what it holds; its number moves to the next free
-    one when a floor area of the same aisle already has it, so no two codes
-    match. Its kind goes, and so does the column that marked it.
+    Without the pivot area (the facility's vehicles take its place and two
+    locations exchange straight). Each pivot area already drawn becomes a floor
+    area of its client, keeping its place, its level and what it holds; its
+    number moves to the next free one when a floor area of the same aisle
+    already has it, so no two codes match. Its kind goes, and so does the
+    column that marked it.
 
     Revision: 0009_no_pivot, after 0008_vehicles.
 '''

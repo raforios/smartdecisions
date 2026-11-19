@@ -3,7 +3,9 @@
     scenarios, and until when the cash lasts in each.
 
     Nothing is stored: the projection is computed when asked for, from the
-    months the client loaded and the values the manager types on the screen.
+    months the client loaded and the values the manager types on the screen
+    (the scenario percentages and the horizon start from the defaults in
+    `finance_parameters` and can be changed by keyboard, validated).
 '''
 from enum import Enum
 from pydantic import BaseModel, Field

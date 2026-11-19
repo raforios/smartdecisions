@@ -9,7 +9,7 @@
  * factor off today does not rewrite anything computed before. This screen only
  * declares, loads and reads: every rule lives in the service.
  *
- * General factors (Rafael, 21-oct): the ADMIN declares and loads them for every
+ * General factors: the ADMIN declares and loads them for every
  * company; a company reads them and keeps its own, and one of its own with the
  * same code takes the general one's place. QUOTES decides whose they are from
  * the token: for the ADMIN this screen is the general factors.

@@ -2,7 +2,7 @@
 
 /**
  * Modelo de negocio: a guided form the MANAGER fills once and corrects when
- * the business changes (Rafael, 20-oct: specific fields, its own page). The
+ * the business changes (specific fields, its own page). The
  * AI reads it next to the figures —the years, the last twelve months and the
  * projection— and gives its opinion on how well the model matches the
  * results. FINANCE only keeps the form.

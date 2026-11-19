@@ -38,8 +38,8 @@ ALLOWED_BUCKETS: frozenset[str] = frozenset(ENV_VARS['ALLOWED_BUCKETS'].split())
 PUBLIC_READ_PREFIXES: tuple[str, ...] = tuple(
     prefix.strip('/') + '/' for prefix in ENV_VARS['PUBLIC_READ_PREFIXES'].split())
 
-# Every other object lives in the folder of the company that owns it
-#: the caller names a key relative to its own folder, so
+# Every other object lives in the folder of the company that owns it:
+# the caller names a key relative to its own folder, so
 # it cannot name another company's file.
 TENANTS_ROOT = 'tenants'
 

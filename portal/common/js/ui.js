@@ -95,7 +95,7 @@
     }
     // ---------- Tables: ten rows a page, the same pager everywhere ----------
     // Ten fits on screen without scrolling, which is what lets rows be
-    // compared at a glance (Rafael, 21-oct: every table has a pager). A module
+    // compared at a glance (every table has a pager). A module
     // draws all its rows; the pager hides the ones off the page. A detail row
     // travels with the row above it. Financial statements are read whole and
     // are left out (`data-no-pager`, `.statement-table`), as are tables nested

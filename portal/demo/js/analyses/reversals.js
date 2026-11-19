@@ -2,7 +2,7 @@
 
 /**
  * Anulaciones y devoluciones: what was undone, by month and by reason, while
- * the sales the other views read stay net (Rafael, 6-nov-2026). Totals count
+ * the sales the other views read stay net. Totals count
  * what stands; a reverted cancellation or return stays listed and stops
  * counting.
  */

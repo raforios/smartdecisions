@@ -32,8 +32,9 @@ class AIError(str, Enum):
 
 
 # A view is named by the product that shows it, and it exists when it has an
-# active role in the prompts table. The pattern keeps
-# the name a slug: an arbitrary string never reaches the model as text.
+# active role in the prompts table (AI is a base service, so FINANCE or BILLING
+# add their views without changing AI). The pattern keeps the name a slug: an
+# arbitrary string never reaches the model as text.
 VIEW_PATTERN = r'^[a-z][a-z0-9_]{2,59}$'
 
 

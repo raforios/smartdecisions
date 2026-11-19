@@ -42,8 +42,8 @@ from services.report_periods import Period, add_month, split_periods
 
 # The business values the report reads, by their code in the service's own
 # table `finance_parameters` (the SERVICE PARAMETERS block), never from the
-# .env. Numbers come as float, lists as lists, as the report has always
-# read them.
+# .env (every service keeps its parameters in its own tables). Numbers come as
+# float, lists as lists, as the report has always read them.
 FINANCE_CODES = (
     'SALES_GROUP', 'FINANCIAL_EXPENSE_GROUP', 'IT_ACCOUNT', 'CASH_ACCOUNTS',
     'CURRENT_ASSETS_GROUP', 'CURRENT_LIABILITIES_GROUP', 'VAT_CODE', 'TRANSACTIONS_TAX_CODE',

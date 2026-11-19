@@ -14,7 +14,7 @@
  */
 (function platformEventsModule() {
     const REPORTING = ['AI', 'COMMERCIAL', 'MINING_ANALYSIS', 'QUOTES', 'FINANCE', 'BILLING'];
-    // The names COMMERCIAL had before 23-oct-2026: a user's own history keeps
+    // The names of the services COMMERCIAL joined: a user's own history keeps
     // what was recorded under them.
     const RECORDED_BEFORE = ['INGEST', 'ANALYTICS', 'OPTIMIZATION'];
 

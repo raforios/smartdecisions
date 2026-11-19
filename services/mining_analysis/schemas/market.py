@@ -193,7 +193,8 @@ class SaleScenario(BaseModel):
         Both variables move: the mineral is quoted in dollars and the dollar is
         quoted in bolivianos, so waiting can gain on one side and lose on the
         other. `difference_bob` is what the decision is actually worth. The
-        rate projection is QUOTES'; the sale is the mineral's.
+        rate projection is QUOTES'; the sale is the mineral's ("vender hoy o
+        esperar" belongs to minerals).
     '''
     days_ahead: int = Field(..., ge = 1)
     rate_confidence: str = Field(..., description = 'The confidence QUOTES gives its projection.')

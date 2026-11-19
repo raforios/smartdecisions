@@ -20,7 +20,7 @@ const SNAP_DEG_SHIFT = 15;
 // What a drawn aisle needs at least, along and across, in metres.
 const MIN_DRAWN_M = 0.5;
 // An element is drawn in a light tone of its kind's colour; how full it is,
-// in the colour itself (Rafael, 16-nov-2026). The share of white in the tone.
+// in the colour itself. The share of white in the tone.
 const LIGHT_SHARE = 0.6;
 // The fill stays inside the outline, so the outline still shows.
 const FILL_INSET_M = 0.06;

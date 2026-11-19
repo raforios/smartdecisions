@@ -18,7 +18,7 @@
     const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio',
         'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 
-    // The income statement, in the order Rafael approved on 16-oct.
+    // The income statement, in its approved order.
     const STATEMENT_LINES = [
         ['sales', 'Ventas', 'total'],
         ['sales_vat', '(−) IVA de las ventas'],

@@ -14,9 +14,10 @@
     - each month adds its profit, and gives back the depreciation, an expense
       that never leaves the cash;
     - the IUE provision moves from the cash to a reserve, and in the payment
-      month the IUE of the year before is paid from that reserve; only what
-      the reserve does not cover comes out of the cash, and what is left over
-      returns to it. Without a provision, the whole payment comes out of the cash.
+      month the IUE of the year before is paid from that reserve; only what the
+      reserve does not cover comes out of the cash, and what is left over
+      returns to it (a balance left over becomes part of the profit). Without a
+      provision, the whole payment comes out of the cash.
 '''
 from dataclasses import dataclass
 from datetime import date as date_type

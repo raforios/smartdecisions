@@ -22,12 +22,11 @@
 
     const ROLE_LABELS = { MANAGER: 'Gerente', REQUESTER: 'Consulta', ADMIN: 'Administrador' };
     const EDITORS = ['MANAGER', 'ADMIN'];
-    // The financial analysis is for the people who run the business (Rafael:
-    // «sólo la plana mayor»); FINANCE answers ROLE_NOT_ALLOWED to anyone else.
+    // The financial analysis is for the people who run the business; FINANCE answers ROLE_NOT_ALLOWED to anyone else.
     const FINANCE_ROLES = ['MANAGER'];
     // The ADMIN runs the platform —parameters, users, the AI, the rates—, not
     // a client's business: it has no client, so its finances and its
-    // commercial data would be empty (Rafael, 20-oct).
+    // commercial data would be empty.
     const COMMERCIAL_ROLES = ['MANAGER', 'REQUESTER', 'SELLER'];
 
     // A tree: Comercial holds its areas, an area holds its options. An option
@@ -88,16 +87,16 @@
                 ] }
             ] }
         ] },
-        // A company's own configuration: its manager sets it (Rafael, 21-oct).
+        // A company's own configuration: its manager sets it.
         { group: 'Configuración', roles: ['MANAGER'], items: [
             { label: 'Parámetros', icon: 'settings', page: 'parametros/index.html', children: [
                 { label: 'Configuración comercial', page: 'parametros/index.html' },
                 { label: 'Factores externos', page: 'parametros/factores.html' },
-                // Each company writes its own prompts (Rafael, 21-oct).
+                // Each company writes its own prompts.
                 { label: 'Prompts de la IA', page: 'admin/prompts.html' }
             ] }
         ] },
-        // The platform, for the ADMIN only (Rafael, 21-oct): Minerales is no
+        // The platform, for the ADMIN only: Minerales is no
         // longer shown to the companies.
         { group: 'Administración', roles: ['ADMIN'], items: [
             { label: 'Empresas', icon: 'clients', page: 'admin/empresas.html' },
@@ -107,7 +106,7 @@
             { label: 'Prompts de la IA', icon: 'settings', page: 'admin/prompts.html' },
             { label: 'Catálogo de cuentas', icon: 'finance', page: 'financiero/cuentas.html' },
             { label: 'Tipos de cambio', icon: 'rates', page: 'admin/tipo-cambio.html' },
-            // The general factors, for every company (Rafael, 21-oct).
+            // The general factors, for every company.
             { label: 'Factores externos', icon: 'settings', page: 'parametros/factores.html' },
             { label: 'Minerales', icon: 'minerals', page: 'minerales/index.html' }
         ] }
@@ -117,7 +116,7 @@
     const here = location.pathname.replace(/\/$/, '/index.html');
     const isHere = (page) => href(page) === here;
     const escape = (text) => String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;');
-    // A module the company's data does not use is not shown (Rafael, 8-nov-2026):
+    // A module the company's data does not use is not shown:
     // its options go, and for whoever loads data only its «Cargar datos» stays,
     // so a business that starts using it has where to begin.
     // Read straight from the session: this script runs before api.js.

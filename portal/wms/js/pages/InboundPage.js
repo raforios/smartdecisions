@@ -276,7 +276,7 @@ export async function mountInbound(host, { go, view }) {
     }
     /**
      * A product that is already in the warehouse is placed beside itself by
-     * default (Rafael, 13-nov-2026): its proposal shows on its own, to
+     * default: its proposal shows on its own, to
      * confirm or correct.
      */
     function autoPropose() {

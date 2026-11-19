@@ -141,7 +141,7 @@
             { emptyText: 'Sin celdas para mostrar.' });
 
         // Largest objective first: the clients that weigh most on the target
-        // lead the list, whether they met it or not (Rafael, 12-oct).
+        // lead the list, whether they met it or not.
         const clients = (data.clients || []).slice()
             .sort((a, b) => window.SD_MONEY.bob(b.target_amount) -
                 window.SD_MONEY.bob(a.target_amount));

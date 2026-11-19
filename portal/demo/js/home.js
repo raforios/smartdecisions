@@ -3,8 +3,8 @@
 /**
  * Principal — the application's welcome: who you are and when you last came
  * in, today's rates and, for whoever runs the account, who else uses it and
- * when they last came in. What a role may open is the menu's job (Rafael,
- * 21-oct: repeating it here only took space).
+ * when they last came in. What a role may open is the menu's job: repeating
+ * it here only takes space.
  */
 document.addEventListener('DOMContentLoaded', () => {
     if (!window.SD_AUTH.isAuthenticated() || !window.SD_SHELL) return;
@@ -46,7 +46,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     /** The last published rate of a currency and the one before it. */
-    // The week the chart shows (Rafael, 21-oct: the last week of the rate).
+    // The week the chart shows (the last week of the rate).
     const WEEK_POINTS = 7;
 
     /** The last published rates of a currency, oldest first: enough for a week. */
@@ -186,7 +186,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // How far back and how many changes the card shows. EVENTS is asked for
     // more because asking the AI for an explanation is audited too, and that
-    // is a reading, not a change (Rafael, 23-oct: out of this card).
+    // is a reading, not a change (out of this card).
     const MINE_DAYS = 30;
     const MINE_SIZE = 6;
     const MINE_ASKED = 20;
@@ -206,7 +206,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const [label, page] = window.SD_EVENTS.entity(change);
                 const what = `${window.SD_EVENTS.actionLabel(change.action)} · ${escape(label)}` +
                     // A short code says which one (6.1.98); a long identifier says
-                    // nothing, and 0 is what was stored before 22-oct when there was none.
+                    // nothing, and 0 is what older records store when there was none.
                     (change.entity_id && change.entity_id !== '0' && change.entity_id.length <= 20
                         ? ` <code>${escape(change.entity_id)}</code>` : '');
                 const text = page ? `<a href="${page}">${what}</a>` : what;

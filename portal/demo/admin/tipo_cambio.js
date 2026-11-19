@@ -5,7 +5,7 @@
  *
  * The official rate (BCB) with its projection and the bench of models, moved
  * here from the minerals page: the exchange rate belongs to the commercial
- * side and minerals is a different product (Rafael, 05-oct). Next to it, the
+ * side and minerals is a different product. Next to it, the
  * parallel dollar: the USDT of the Binance P2P market, read once a day.
  *
  * Every code the service returns is translated to wording here.

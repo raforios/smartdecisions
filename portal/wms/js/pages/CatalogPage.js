@@ -1,5 +1,5 @@
 /**
- * Catálogo: what VENDER describes (the contract of 18-nov-2026): its
+ * Catálogo: what VENDER describes: its
  * products, each of a supplier with its unit and its package, against
  * which every receipt and order is checked; its suppliers; and its
  * warehouses, each with the warehouse of the layout matched to it. VENDER

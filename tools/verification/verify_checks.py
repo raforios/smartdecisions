@@ -11,19 +11,16 @@ from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-# The services BearSoft owns, in the four groups of SMARTDECISIONS.md: FINANCE
-# joined on 15-10-2026.
-# AUTH, EVENTS, FILES and ML_FUNCTIONS were missing until 27-09-2026, so they
-# accumulated findings nobody ever saw: a sweep that skips a service is a
-# sweep that certifies it by omission.
+# The services BearSoft owns, in the four groups of SMARTDECISIONS.md. A sweep
+# that skips a service is a sweep that certifies it by omission.
 PRODUCT_SERVICES = (
-    # SmartDecisions (COMMERCIAL joined INGEST, ANALYTICS and OPTIMIZATION on 23-10-2026)
+    # SmartDecisions
     'commercial', 'mining_analysis', 'finance',
     # SmartBilling
     'billing',
-    # WMS, BearSoft's warehouse product (9-11-2026)
+    # WMS, BearSoft's warehouse product
     'wms',
-    # Independent: neither base nor of a single product (26-10-2026)
+    # Independent: neither base nor of a single product
     'quotes',
     # Base: generic, for any product
     'auth', 'events', 'files', 'ml_functions', 'ai',
@@ -314,7 +311,7 @@ _CROSS_SERVICE_MIN_LINES = 8
 # boilerplate that was never promoted to `utils.py`: the Decimal conversion
 # DynamoDB forces on everyone. Listed here so the debt is visible instead of
 # drowning every other finding. Promoting them touches the boilerplate, which
-# needs Rafael's go-ahead.
+# needs an explicit go-ahead.
 _PENDING_BOILERPLATE = ('to_dynamo', 'from_dynamo', 'get_caller')
 
 def _service_bodies(service: Path) -> tuple[tuple[str, str], ...]:
@@ -347,9 +344,9 @@ def check_cross_service_duplicates(service: Path) -> tuple[bool, str]:
     '''
         No function of this service repeated in another one.
 
-        `check_duplicates` only ever looked inside a single service, so on
-        27-09-2026 a client master copied into a second microservice —571
-        lines, the business rule among them— passed every check. Two services
+        `check_duplicates` only looks inside a single service, so a client
+        master copied into a second microservice, the business rule among
+        it, would pass every other check. Two services
         holding one rule is not DRY, it is two rules waiting to disagree:
         whoever owns the capability serves it and the rest ask.
     '''
@@ -397,10 +394,10 @@ def check_direct_s3(service: Path) -> tuple[bool, str]:
 
 # A table belongs to the service its name starts with (`ingest_datasets` is
 # INGEST's). Anyone else reading it is coupled to it: the data is asked of its
-# owner over HTTP (`CLAUDE.md` §4, Rafael, 14-10-2026).
+# owner over HTTP (`CLAUDE.md` §4).
 _TABLE_VARIABLE = re.compile(r'^(DYNAMODB_TABLE_NAME_[A-Z0-9_]+)=(.*)$')
 # General tables, read by more than one service in the same environment, are
-# allowed (Rafael, 23-oct-2026) and declared here by the service that reads them.
+# allowed and declared here by the service that reads them.
 _FOREIGN_TABLES_ALLOWED: dict[str, tuple[str, ...]] = {}
 
 
@@ -509,8 +506,8 @@ _SPANISH_THRESHOLD = 3
 _DOCSTRING_THRESHOLD = 4
 # Words that exist only in Spanish: one of them is enough. The markers above
 # share words with English or with a borrowed name; these do not, and
-# "Endpoint para eliminar un usuario." passed the threshold of three on
-# 4-nov-2026 with only two of them.
+# "Endpoint para eliminar un usuario." has only two markers, below the
+# threshold of three.
 _SPANISH_ONLY = re.compile(
     r'\b(para|porque|cuando|también|según|aunque|desde|hasta|pero|entre|hacia|'
     r'está|están|sólo|más|así|acá|allá|nunca|siempre|entonces|además|debe|'
@@ -545,22 +542,19 @@ def check_comment_language(service: Path) -> tuple[bool, str]:
 
         `CLAUDE.md` §1: the code and its internal documentation are in English,
         strictly; Spanish is for what the user reads. Docstrings count — they
-        are the documentation, and scanning only `#` lines let a whole Spanish
-        docstring through on 27-09-2026.
+        are the documentation, and scanning only `#` lines would let a whole
+        Spanish docstring through.
     '''
     hits = []
     # Unlike every other check this one looks at EVERY file: the tests, and
     # the boilerplate too. Language is not a property of who owns the file.
-    # Skipping the boilerplate is how six Spanish comments landed in
-    # `services/utils.py` on 28-09-2026 with the check reporting green.
     for path in sorted(service.rglob('*.py')):
         if '__pycache__' in path.parts:
             continue
         source = path.read_text()
         # Contiguous `#` lines are ONE comment and are judged as one. Judged
-        # line by line, a two-line comment in plain Spanish slipped through on
-        # 28-09-2026 because neither half reached the threshold on its own —
-        # and the green that check produced is what let it ship.
+        # line by line, a two-line comment in plain Spanish would slip through
+        # because neither half reaches the threshold on its own.
         block, block_line = [], 0
         for number, line in enumerate(source.splitlines() + [''], 1):
             stripped = line.lstrip()
@@ -683,7 +677,7 @@ def check_getenv(service: Path) -> tuple[bool, str]:
 
 # Names `typing` still exports but the language spells natively since 3.10:
 # builtins for the containers, `X | None` and `X | Y` for the unions, and
-# `collections.abc` for the abstract ones. Rafael's decision, 07-oct-2026.
+# `collections.abc` for the abstract ones.
 OLD_TYPING = {'List', 'Dict', 'Tuple', 'Set', 'FrozenSet', 'Type', 'Optional', 'Union',
               'Callable', 'Iterable', 'Iterator', 'Awaitable', 'Sequence', 'Mapping',
               'Generator', 'AsyncIterator', 'AsyncGenerator'}
@@ -851,8 +845,8 @@ def check_events(service: Path) -> tuple[bool, str]:
     '''
     if service.name == 'events':
         return True, 'EVENTS no se audita a sí mismo'
-    # Rafael, 17-oct-2026: signing in, moving a file or making a calculation
-    # changes no business rule; auditing them is like auditing AUTH itself.
+    # Signing in, moving a file or making a calculation changes no business
+    # rule; auditing them is like auditing AUTH itself.
     if service.name in EVENTS_EXEMPT:
         return True, f'{service.name.upper()} es base técnica: no reporta a EVENTS'
     if not (service / 'controllers').is_dir():

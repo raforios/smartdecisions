@@ -64,8 +64,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     /**
-     * The companies a user may be given: the active ones of AUTH's table
-     * (Rafael, 21-oct). Until AUTH serves them, the clients users already
+     * The companies a user may be given: the active ones of AUTH's table.
+     *Until AUTH serves them, the clients users already
      * have, and a new one may still be typed.
      */
     async function loadCompanies() {

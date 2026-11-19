@@ -1,5 +1,5 @@
 /**
- * The vehicles of a facility (Rafael, 17-nov-2026): a forklift or similar
+ * The vehicles of a facility: a forklift or similar
  * with how much it carries by weight, in place of the pivot area. A move
  * made with one says how many trips it takes. Everybody sees the list; the
  * company's managers and the facility's person in charge keep it.

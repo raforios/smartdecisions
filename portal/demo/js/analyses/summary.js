@@ -169,7 +169,7 @@
             `<td class="numeric">${A.formatDecimal(row.margin_percentage, 1)}%</td>`);
 
         // Next to the real margin, the one the supplier's suggested price would
-        // give (Rafael, 3-nov and 8-nov-2026); a product without one shows «—».
+        // give; a product without one shows «—».
         const percent = (value) => (value == null ? '—' : `${A.formatDecimal(value, 1)}%`);
         A.fillTable('marginProductTable', margen.by_product || [], (row) =>
             `<td>${A.escapeHtml(A.dimensionLabel(row.label))}</td>` +

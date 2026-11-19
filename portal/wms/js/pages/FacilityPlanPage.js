@@ -7,7 +7,7 @@
  * warehouse's own layout. Its code is the client's own, changed only while
  * it is being built. A warehouse being built is deleted at once with
  * everything inside; once in use it stays, and goes back to being built
- * only empty, its kárdex archived (Rafael, 14-nov-2026).
+ * only empty, its kárdex archived.
  */
 import { placementProblem } from '../geo.js';
 import {

@@ -7,8 +7,7 @@
  * length counted from its start (its left end, or its top end when it runs
  * down the plan), odd numbers on one side and even on the other. A bay with
  * one element gives it its own number, so moving a rack changes its code
- * only. Several small pieces of a kind may share a bay (Rafael, 16-nov-2026:
- * no space is wasted): each takes the next number, and the bays after them
+ * only. Several small pieces of a kind may share a bay (no space is wasted): each takes the next number, and the bays after them
  * move up.
  */
 
@@ -136,8 +135,7 @@ export function assignAisles(elements, aisles) {
 }
 
 /**
- * The parts that are there, with the client's separator between them
- * (Rafael, 14-nov-2026: each client codes its locations).
+ * The parts that are there, with the client's separator between them (each client codes its locations).
  */
 const joined = (coding, ...parts) => parts.filter(Boolean).join(coding.separator);
 

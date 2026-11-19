@@ -13,7 +13,7 @@
  */
 window.SD_CONFIG = {
     // --- Base services (shared by every BearSoft product) ---
-    // One address for every service (Rafael, 17-oct-2026): the gateway
+    // One address for every service: the gateway
     // api.bearsoft.com.bo sends each /v1/<service> to its Lambda, so the path
     // names the service. The AI button shows only while this is set.
     API_URL:           'https://api.bearsoft.com.bo',

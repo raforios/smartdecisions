@@ -2,7 +2,7 @@
     Connections of the minerals ETL: the local MySQL it loads and the DynamoDB
     tables it publishes to.
 
-    The tool owns them (Rafael, 19-oct-2026): it reads its own `.env`, next to
+    The tool owns them: it reads its own `.env`, next to
     this file, and imports nothing from `services/mining_analysis`. The API can
     change its persistence without the fortnightly load noticing, and the other
     way round.

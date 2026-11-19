@@ -87,7 +87,7 @@ def _needs_fix(
         if depth == 0 and len(code) - len(code.lstrip()) != indent:
             return True
         # Two parameters on one line pass the indent test: one per line means
-        # one top-level parameter per line (found in AUTH on 4-nov-2026).
+        # one top-level parameter per line.
         if depth == 0 and len(_split_top_level(code.rstrip(','), ',')) > 1:
             return True
         depth += code.count('(') + code.count('[') - code.count(')') - code.count(']')

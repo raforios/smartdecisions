@@ -1,5 +1,5 @@
 /**
- * Who works in a facility (the data model presented on 12-nov-2026): its
+ * Who works in a facility: its
  * person in charge, who also designs its layout, and its operators. A user
  * works in one facility at a time; only the company's managers give and
  * take roles. The user must exist in AUTH with the company's client.

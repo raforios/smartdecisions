@@ -2,15 +2,15 @@
     Seeds a service's own `<service>_parameters` table from its rows in
     `docs/parametros.md`.
 
-    Each microservice keeps its parameters in its own tables (Rafael,
-    24-oct-2026): its business values live in `<service>_parameters`, one item
-    per code, and the service reads them with its own role. This writes them.
+    Each microservice keeps its parameters in its own tables: its business
+    values live in `<service>_parameters`, one item per code, and the service
+    reads them with its own role. This writes them.
 
         python -m tools.seeds.seed_service_parameters commercial          # simulation
         python -m tools.seeds.seed_service_parameters commercial --yes
         python -m tools.seeds.seed_service_parameters billing --sql      # PostgreSQL
 
-    A service on PostgreSQL (Rafael, 10-nov-2026) gets the file
+    A service on PostgreSQL gets the file
     `services/<service>/models/<service>_parameters.sql` instead, applied
     with psql after its schema (services/ci/api/README.md §9).
 

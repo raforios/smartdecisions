@@ -63,8 +63,7 @@ def handle_aws_operation(
         except ClientError as e:
             # The names come from the call itself: as plain arguments (read:
             # bucket_name, file_key) or as fields of the request body. Reading
-            # only the body left a read's 404 saying "Bucket None or file None"
-            #.
+            # only the body left a read's 404 saying "Bucket None or file None".
             context: dict[str, Any] = {}
             bound = inspect.signature(func).bind_partial(*args, **kwargs).arguments
             request_body = next(iter(bound.values()), None)

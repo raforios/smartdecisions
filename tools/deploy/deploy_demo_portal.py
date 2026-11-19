@@ -128,7 +128,7 @@ def _publish(only: str | None) -> None:
           '--profile', PROFILE, '--no-progress', '--exclude', '.*', '--exclude', '*.html'])
     # Pages go up every time with `no-cache`: without a Cache-Control header the
     # browser kept an old page for as long as it guessed, and that old page
-    # asked for the old scripts — a deploy the user could not see (06-oct).
+    # asked for the old scripts — a deploy the user could not see.
     # The scripts themselves carry their content hash, so they can be cached.
     _run(['aws', 's3', 'cp', str(source), target, '--recursive',
           '--exclude', '*', '--include', '*.html', '--exclude', '.*',

@@ -47,8 +47,8 @@ router = APIRouter(prefix = '/v1/finance', tags = ['Financial analysis — loads
 # body— so the five-argument budget does not describe it.
 # pylint: disable=too-many-arguments, too-many-positional-arguments
 
-# The financial analysis is for the people who run the client's business
-#, not for the sellers on the street.
+# The financial analysis is for the people who run the client's business,
+# not for the sellers on the street.
 FINANCE_ROLES = ('MANAGER',)
 
 

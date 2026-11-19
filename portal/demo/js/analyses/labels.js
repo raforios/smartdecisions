@@ -191,7 +191,7 @@
     }
 
     // Why part of an analysis is still empty: data the business does have, not
-    // enough of it yet (AnalysisUnavailable of COMMERCIAL, Rafael, 8-nov-2026).
+    // enough of it yet (AnalysisUnavailable of COMMERCIAL).
     const UNAVAILABLE_TEXTS = {
         INSUFFICIENT_HISTORY: 'Todavía no hay suficientes meses de ventas para calcularlo.',
         SINGLE_MONTH: 'Hace falta más de un mes de ventas para comparar.',

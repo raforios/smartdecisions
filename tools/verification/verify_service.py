@@ -86,8 +86,8 @@ def codes_in(tree: ast.AST) -> list[tuple[int, str]]:
         member, and every value offered as `allowed`, written in place or
         through a constant of the same module (`allowed = PAYMENT_METHODS`).
 
-        A constant was invisible until 4-nov-2026: the means of payment went
-        through one and the check passed without reading them.
+        A value that goes through a constant is read too: otherwise the check
+        would pass without reading it.
 
         Args:
             tree (ast.AST): The parsed module.
@@ -122,9 +122,8 @@ def check_code_language(service: Path) -> tuple[bool, str]:
     '''
         Codes in English: Enum members and closed options.
 
-        `CLAUDE.md` §1. On 4-nov-2026 the means of payment went in as
-        EFECTIVO and TARJETA, copying older codes that broke the same rule;
-        comment-language never looked at values, so nothing went red.
+        `CLAUDE.md` §1. comment-language never looks at values, so a code
+        written in Spanish (EFECTIVO, TARJETA) is caught here.
     '''
     hits = []
     for path in sorted(service.rglob('*.py')):
@@ -146,8 +145,7 @@ def check_private_imports(service: Path) -> tuple[bool, str]:
         No `_name` imported from another module of the service: a function
         another module needs is public, and its name says so.
 
-        On 4-nov-2026 the review found ten of them in BILLING and five in
-        COMMERCIAL; nothing measured it until then.
+        Nothing else measures it.
 
         Args:
             service (Path): Service directory.
@@ -167,7 +165,7 @@ def check_private_imports(service: Path) -> tuple[bool, str]:
 
 
 # Where the logic lives (CLAUDE.md §3). Routes and controllers carry the
-# endpoint's description, the one Swagger shows (Rafael, 4-nov-2026).
+# endpoint's description, the one Swagger shows.
 DOCUMENTED_LAYERS = ('core', 'services', 'schemas')
 
 
@@ -221,8 +219,7 @@ def docstring_gaps(service: Path) -> list[str]:
 def check_docstring_args(service: Path) -> tuple[bool, str]:
     '''
         Every function of services/ and schemas/ documents its parameters
-        under `Args:` (`.claude/rules/python.md`). 107 were missing when it was
-        added on 4-nov-2026.
+        under `Args:` (`.claude/rules/python.md`).
 
         Args:
             service (Path): Service directory.

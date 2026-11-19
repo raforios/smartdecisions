@@ -3,7 +3,7 @@
 
     Passwords are hashed with `bcrypt` directly. passlib 1.7.4 is no longer
     maintained and breaks with bcrypt 4.1 and later, which forced both to be
-    pinned. The hashes are the same
+    pinned (no pinned versions). The hashes are the same
     `$2b$` format, so the passwords already stored keep working.
 '''
 import bcrypt

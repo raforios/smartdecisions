@@ -1,6 +1,7 @@
 '''
     Projection of a series: the shared calculation every service asks for by
-    HTTP instead of keeping its own copy.
+    HTTP instead of keeping its own copy (ML_FUNCTIONS is the base service of
+    calculations, formulas, predictions, projections and classifications).
 
     Pure Python and free of the environment: the CI runs this service's tests
     with no .env, and every function here is tested there.

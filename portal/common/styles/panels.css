@@ -78,7 +78,7 @@
 .sd-hero-other span { white-space: nowrap; }
 .sd-hero-other b { display: block; color: #ffffff; font-size: 1rem; font-variant-numeric: tabular-nums; }
 .sd-hero-foot { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: auto; }
-/* The week of the rate, inside the card (Rafael, 21-oct). */
+/* The week of the rate, inside the card. */
 .sd-hero-chart { position: relative; height: 160px; margin-top: auto; }
 
 /* A change against something: up is teal, down is red. */

@@ -70,7 +70,7 @@
             `en bolivianos; USD y USDT al tipo de hoy. ${window.SD_MONEY.ratesNote(data.rates)}`;
 
         // Without the VAT of invoiced purchases, as the financial analysis values
-        // it (Rafael, 8-nov-2026): only when the data brings it (SmartBilling).
+        // it: only when the data brings it (SmartBilling).
         const net = kpis.stock_value_net == null ? [] : [
             { label: 'Valor sin IVA', value: kpis.stock_value_net, format: 'money3',
               hint: 'Sin el IVA de las compras con factura, que es crédito fiscal: ' +

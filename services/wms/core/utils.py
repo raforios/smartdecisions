@@ -501,7 +501,8 @@ def _caller_authorization(request: Request | None) -> str | None:
 def _caller_email(request: Request | None) -> str | None:
     '''
         The e-mail of whoever signed in and made the call: the person a log
-        records, never the company that owns the data.
+        records, never the company that owns the data (by the user we know the
+        company, not the other way round).
 
         The token was already validated by the route, so its claims are only
         read here, not checked again.

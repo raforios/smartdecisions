@@ -4,8 +4,8 @@
  * Prompts de la IA — the expert each view is explained by.
  *
  * AI keeps every version: editing stores the next version and retires the one
- * in force, and turning an old version on is the rollback. Prompts per company
- * (Rafael, 21-oct): the ADMIN writes the general ones, the defaults of every
+ * in force, and turning an old version on is the rollback. Prompts per company:
+ *the ADMIN writes the general ones, the defaults of every
  * company, sees every company's and may delete any; a manager sees the general
  * ones and writes their company's, starting from a general one. AI takes the
  * company from the token: the screen never sends it.

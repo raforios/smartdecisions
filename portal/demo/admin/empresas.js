@@ -5,7 +5,7 @@
  *
  * A company is the `client` its users share and every service keys its data
  * by, so its name never changes; its NIT, its sector, whether it bought
- * SmartBilling and whether it is active do (Rafael, 2-nov-2026). One
+ * SmartBilling and whether it is active do. One
  * with users is not removed, it is deactivated (AUTH refuses it with
  * COMPANY_HAS_USERS).
  */

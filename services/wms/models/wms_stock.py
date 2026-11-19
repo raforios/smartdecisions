@@ -73,8 +73,8 @@ class ArchivedMovement(Base):  # pylint: disable=too-few-public-methods
 class Vehicle(Base):  # pylint: disable=too-few-public-methods
     '''
         A forklift or similar vehicle of a facility, with how much it carries
-        by weight. Taken out of use,
-        the row stays, inactive.
+        by weight (it replaces the pivot area, and a move made with it says how
+        many trips it takes). Taken out of use, the row stays, inactive.
     '''
     __tablename__ = 'wms_vehicles'
     __table_args__ = (CheckConstraint('capacity_kg > 0', name = 'ck_wms_vehicle_capacity'),)

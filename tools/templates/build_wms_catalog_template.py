@@ -6,8 +6,8 @@
     columns exist and in what order. A template written apart diverges from
     the reader the day a column is added.
 
-    One row per product, the whole catalog every time (the contract of
-    18-nov-2026): a product it no longer has is withdrawn. The code columns
+    One row per product, the whole catalog every time: a product it no
+    longer has is withdrawn. The code columns
     are text, so Excel never turns a barcode into 7,77E+12.
 
         python -m tools.templates.build_wms_catalog_template

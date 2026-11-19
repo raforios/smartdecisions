@@ -75,7 +75,7 @@ def _as_coordinate(value: object) -> object:
         return text
 
 
-# A date in either form both systems write.
+# A date in either form both systems write (both are accepted).
 EitherDate = Annotated[date, BeforeValidator(_either_date)]
 # The same, when it may be missing: an empty one is no date.
 EitherDateOrNone = Annotated[date | None, BeforeValidator(_either_date)]

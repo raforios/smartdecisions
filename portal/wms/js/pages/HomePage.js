@@ -1,10 +1,10 @@
 /**
- * Inicio: where the WMS opens (Rafael, 16-nov-2026). The facilities with
+ * Inicio: where the WMS opens. The facilities with
  * their warehouses and status; choosing a warehouse shows its plan (each
  * element as full as it is), its last receipt placed, its last pick and what
  * it holds, product by product, with its locations. Choosing an element of
- * the plan opens what each of its levels holds and how much room is left
- * (Rafael, 17-nov-2026). From here the user goes on to receive, dispatch or
+ * the plan opens what each of its levels holds and how much room is left.
+ *From here the user goes on to receive, dispatch or
  * move. Everything is read from what the service already answers.
  */
 import { WmsService } from '../services/WmsService.js';

@@ -1,5 +1,5 @@
 /**
- * Coding: how the client codes its locations (Rafael, 14-nov-2026). The
+ * Coding: how the client codes its locations. The
  * warehouse code is written with each warehouse; here go the prefix of the
  * aisles and of the levels, the separator between the parts, and the kinds
  * of element with their letter. The numbers are sequential. Once one of the

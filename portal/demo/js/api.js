@@ -193,7 +193,7 @@
         }
     }
 
-    // The modules the company's data turns on (Rafael, 8-nov-2026). The last
+    // The modules the company's data turns on. The last
     // answer is kept so a page draws at once, and every page asks again: data
     // that arrives live (SmartBilling's first purchase) turns a module on.
     const MODULES_KEY = 'sd_modules';

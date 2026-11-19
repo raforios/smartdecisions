@@ -87,7 +87,8 @@ class OutboundAccepted(BaseModel):
 class LotPart(BaseModel):
     '''
         What was set aside of a lot other than the one VENDER asked for, in
-        units: its lot was short and another one has it.
+        units: its lot was short and another one has it (no inventory break
+        while there is stock to serve).
     '''
     lot: str | None
     expiry_date: date | None

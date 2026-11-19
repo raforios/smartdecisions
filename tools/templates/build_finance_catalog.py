@@ -2,11 +2,10 @@
     Builds the chart of accounts the client downloads, as a static Excel.
 
     The client fills the data template with account codes; this file is how it
-    knows them. It is static (Rafael, 17-oct: no library from a CDN in the
-    portal), so it is built **from the catalog in force** —FINANCE's own
-    table, read through FINANCE's own function— and published with the
-    portal. Whenever the ADMIN changes the catalog, run this and deploy the
-    portal again.
+    knows them. It is static (no library from a CDN in the portal), so it is
+    built **from the catalog in force** —FINANCE's own table, read through
+    FINANCE's own function— and published with the portal. Whenever the ADMIN
+    changes the catalog, run this and deploy the portal again.
 
         python -m tools.templates.build_finance_catalog
         python -m tools.templates.build_finance_catalog --out /ruta/catalogo.xlsx

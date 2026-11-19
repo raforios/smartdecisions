@@ -1,6 +1,7 @@
 '''
-    Suggestions to reorganize a warehouse. Three
-    kinds, from what the warehouse already holds:
+    Suggestions to reorganize a warehouse (only suggestions, where it is most
+    comfortable; the warehouse decides). Three kinds, from what the warehouse
+    already holds:
 
     - a product and lot spread over several locations comes together: the
       smallest part goes where the rest is, if it fits;

@@ -33,15 +33,13 @@
     --shadow-lg:       0 10px 40px rgba(13, 30, 76, 0.12);
     --shadow-sm:       0 2px 8px rgba(13, 30, 76, 0.06);
 
-    /* Three sizes for everything that is not a title or a figure (Rafael,
-       14-oct: text the same size everywhere; what matters goes bold, not
-       bigger). Running text and controls; table cells; small labels. */
+    /* Three sizes for everything that is not a title or a figure (text the same size everywhere; what matters goes bold, not bigger). Running text and controls; table cells; small labels. */
     --fs-text:         0.875rem;
     --fs-table:        0.8125rem;
     --fs-label:        0.75rem;
 
-    /* One gap between blocks (cards, panels, charts), across and down
-       (Rafael, 14-oct: the same separation everywhere). */
+    /* One gap between blocks (cards, panels, charts), across and down: the
+       same separation everywhere. */
     --gap-block:       1.25rem;
 }
 
@@ -184,7 +182,7 @@ code {
 }
 .btn-small { padding: 0.5rem 0.95rem; font-size: 0.88rem; }
 
-/* Buttons by function, the same in every page (Rafael, 21-oct): green saves,
+/* Buttons by function, the same in every page: green saves,
    orange cancels, red deletes; blue (.btn-primary) starts something new.
    The icon goes before the label (data-btn-icon, see SD_UI.decorateButtons). */
 .btn[data-btn-icon] { display: inline-flex; align-items: center; gap: 0.45rem; }
@@ -743,7 +741,7 @@ main p, main li { font-size: var(--fs-text); }
 .btn-icon.is-delete:hover:not(:disabled) { color: var(--danger); }
 .btn-icon.is-save:hover:not(:disabled) { color: var(--success); }
 /* A switch drawn as an icon: on is green on a green tint, off is grey and
-   faint, so the two read apart at a glance (Rafael, 21-oct). */
+   faint, so the two read apart at a glance. */
 .btn-icon.is-on { color: var(--success); background: rgba(36, 105, 60, 0.14); border-color: rgba(36, 105, 60, 0.35); }
 .btn-icon.is-on:hover:not(:disabled) { color: var(--success); background: rgba(36, 105, 60, 0.22); }
 .btn-icon[data-toggle]:not(.is-on), .btn-icon[data-action="ACTIVE"] { opacity: 0.55; }

@@ -5,7 +5,7 @@
     Run by the PreToolUse hook on `git commit` (`.claude/settings.json`). It
     exits 2 when a check fails, which blocks the commit and hands the report
     back, so a red service can no longer be committed because nobody ran the
-    verification by hand (Rafael, 4-nov-2026).
+    verification by hand.
 
     Usage:
         python tools/verification/pre_commit_check.py

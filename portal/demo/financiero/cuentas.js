@@ -2,7 +2,7 @@
 
 /**
  * Análisis Financiero › Catálogo de cuentas — the one chart of accounts, the
- * same for every company (contract, 15-oct). The manager reads it; the ADMIN,
+ * same for every company (contract). The manager reads it; the ADMIN,
  * who opens it from Administración, also adds, renames and removes accounts.
  * FINANCE enforces the same rule: only the ADMIN may change it.
  */
@@ -206,7 +206,7 @@ document.addEventListener('DOMContentLoaded', () => {
             .map(([digit, label]) => `<option value="${digit}">${digit} · ${label}</option>`).join('');
         qs('#accountTypeInput').addEventListener('change', fillGroups);
         // The first number of the code is the type: picked for the ADMIN.
-        // Only numbers and dots get in (Rafael, 22-oct): a comma or a letter
+        // Only numbers and dots get in: a comma or a letter
         // is refused as it is typed or pasted, never dropped or merged
         // ("6,6,8" must not become "668"). FINANCE refuses it anyway.
         qs('#accountCode').addEventListener('beforeinput', (event) => {
@@ -215,7 +215,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 note('El código sólo lleva números y puntos, por ejemplo 6.1.20.', 'error');
             }
         });
-        // The group is picked the same way (Rafael, 23-oct): the longest group
+        // The group is picked the same way: the longest group
         // whose code starts the typed one, so 6.1.98 lands in 6.1 and is never
         // left as a stray top-level group by mistake.
         qs('#accountCode').addEventListener('input', () => {

@@ -5,8 +5,7 @@
  * services answers, how long it takes, and the state of its tables.
  *
  * `/health` is public and says only "available"; `/health/tables` is the
- * ADMIN-only route each service with tables answers (Rafael, 21-oct-2026:
- * the table names stay off the public check). FILES and ML_FUNCTIONS keep no
+ * ADMIN-only route each service with tables answers (the table names stay off the public check). FILES and ML_FUNCTIONS keep no
  * tables. Used by Administración › Salud and by the card on Principal.
  */
 (function platformHealthModule() {
@@ -17,7 +16,7 @@
         { code: 'files', label: 'FILES', path: 's3', base: true, noTables: true },
         { code: 'ml_functions', label: 'ML_FUNCTIONS', path: 'common', base: true, noTables: true },
         { code: 'ai', label: 'AI', path: 'ai', base: true },
-        // INGEST, ANALYTICS and OPTIMIZATION, joined on 23-oct-2026.
+        // INGEST, ANALYTICS and OPTIMIZATION, joined in one service.
         { code: 'commercial', label: 'COMMERCIAL', path: 'commercial' },
         { code: 'mining_analysis', label: 'MINING_ANALYSIS', path: 'mining-analysis' },
         { code: 'finance', label: 'FINANCE', path: 'finance' },

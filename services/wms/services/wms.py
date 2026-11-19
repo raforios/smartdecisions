@@ -369,8 +369,7 @@ def delete_facility(
     user: str
 ) -> FacilityOut:
     '''
-        Deletes a facility with its warehouses, when none of them is in use
-       .
+        Deletes a facility with its warehouses, when none of them is in use.
 
         Args:
             db (Session): The database session.

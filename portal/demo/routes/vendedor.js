@@ -123,7 +123,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         // Nothing chosen beforehand: picking the first plan by default is how a
         // seller started against a plan without noticing, and was refused for
-        // being far from its start (05-oct).
+        // being far from its start.
         select.value = '';
         qs('#freeStartButton').hidden = true;
         describePlan();

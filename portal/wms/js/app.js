@@ -21,7 +21,7 @@ import { mountHome } from './pages/HomePage.js';
 import { mountStockReport } from './pages/StockReportPage.js';
 
 // The WMS opens on Inicio; building the layout and the operation are each one
-// option of the menu, with their pages inside (Rafael, 16 and 17-nov-2026).
+// option of the menu, with their pages inside.
 const MENU = [
     { group: '', items: [
         { id: 'home', label: 'Inicio', icon: 'home', mount: mountHome },
@@ -138,7 +138,7 @@ const start = async () => {
     closeMenu = frame.closeMenu;
     frame.topbar.querySelector('#logoutButton').addEventListener('click', logout);
     window.addEventListener('hashchange', () => show(location.hash.slice(1)));
-    // The WMS opens on Inicio (Rafael, 16-nov-2026); a reload keeps its page by the hash.
+    // The WMS opens on Inicio; a reload keeps its page by the hash.
     await show(location.hash.slice(1) || 'home');
 };
 

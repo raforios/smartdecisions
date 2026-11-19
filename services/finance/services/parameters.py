@@ -5,7 +5,7 @@
 
     A suggestion is never applied on its own: until the client sets its own
     value, the figure that depends on it is not calculated and the report says
-    so.
+    so (the IUE provision is a suggestion the user defines).
 '''
 from datetime import date as date_type
 from typing import Any

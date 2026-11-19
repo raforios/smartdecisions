@@ -91,7 +91,7 @@ BUCKET = 'ml-data-file-handler'
 ZONE = ZoneInfo('America/La_Paz')
 SAMPLES = ROOT / 'tools' / 'demo' / 'samples'
 
-# The visit order is ML_FUNCTIONS' (24-oct-2026). This tool has no user token
+# The visit order is ML_FUNCTIONS'. This tool has no user token
 # to ask for it by HTTP, so it runs ML_FUNCTIONS' own pure module, loaded from
 # its file: the same order the product proposes, from the one copy of it.
 _ROUTING_SPEC = importlib.util.spec_from_file_location(

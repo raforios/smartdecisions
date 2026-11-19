@@ -3,7 +3,7 @@
 /**
  * Impuestos of the chosen period, and the client's own IUE provision. The
  * suggestion is offered, never applied: until the client saves its own
- * percentage the provision is not calculated (Rafael, 16-oct).
+ * percentage the provision is not calculated.
  */
 document.addEventListener('DOMContentLoaded', async () => {
     if (!window.SD_AUTH.isAuthenticated()) return;

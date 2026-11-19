@@ -3,12 +3,11 @@
     tree: comments and docstrings in English (`.py`, `.js`, `.css`, `.html`),
     and codes in English (Enum members and closed options).
 
-    Run by the Stop hook (`.claude/settings.json`) at the end of every turn,
-    so the sweep no longer depends on remembering to run it (Rafael,
-    4-nov-2026). With findings it answers `decision: block`, which keeps the
-    turn open to fix them; when the hook already blocked once in a row
-    (`stop_hook_active`) it only reports, so it cannot loop. The skill runs
-    the same script.
+    Run by the Stop hook (`.claude/settings.json`) at the end of every turn, so
+    the sweep no longer depends on remembering to run it. With findings it
+    answers `decision: block`, which keeps the turn open to fix them; when the
+    hook already blocked once in a row (`stop_hook_active`) it only reports, so
+    it cannot loop. The skill runs the same script.
 
     Usage:
         python tools/verification/language_gate.py            # report

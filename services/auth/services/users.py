@@ -176,8 +176,8 @@ def update_user(
         error_msg = f'Update refused: user {email} not found.'
         logger.warning(error_msg)
         return None
-    # The company is chosen from the companies table, never typed freely
-    #: it must exist and be active.
+    # The company is chosen from the companies table, never typed freely:
+    # it must exist and be active.
     if change.client is not None:
         check_company_for_user(change.client)
     update = user_update(change)

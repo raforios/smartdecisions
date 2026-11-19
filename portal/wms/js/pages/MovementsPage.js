@@ -3,8 +3,7 @@
  *
  * Select an element to see what each level holds. «Mover» on a product, or
  * dragging it from the panel onto another element of the plan, moves all or
- * part of it straight to the location chosen (Rafael, 17-nov-2026: the
- * direct move had to be visible). «Intercambiar» exchanges two locations
+ * part of it straight to the location chosen (the direct move is visible). «Intercambiar» exchanges two locations
  * straight, each way recorded. Moving with one of the facility's vehicles
  * also says how many trips it takes; by hand needs none. What an order set
  * aside does not move.

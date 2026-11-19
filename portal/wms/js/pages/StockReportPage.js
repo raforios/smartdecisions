@@ -1,6 +1,6 @@
 /**
  * Existencias: what each location of a warehouse holds, product by product
- * and lot by lot (Rafael, 16-nov-2026), filtered by product, and downloaded
+ * and lot by lot, filtered by product, and downloaded
  * in Excel when someone asks for it.
  */
 import { WmsService } from '../services/WmsService.js';

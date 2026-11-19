@@ -51,7 +51,7 @@ class PromptItem(BaseModel):
     active: bool
     created_at: str
     # The company it belongs to; None is a general one, the default of every
-    # company.
+    # company (the ADMIN writes the general ones and each company may write its own).
     client: str | None = None
 
     @classmethod

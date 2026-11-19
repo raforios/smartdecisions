@@ -136,7 +136,8 @@ def change_element_type(
 ) -> ElementTypeOut:
     '''
         Renames a kind of element, changes its colour or, while none of the
-        client's warehouses is in use, its letter.
+        client's warehouses is in use, its letter (each client codes its own
+        elements, the starter ones included).
 
         Args:
             db (Session): The database session.
