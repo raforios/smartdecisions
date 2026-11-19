@@ -91,12 +91,6 @@ export function reasonText(code) {
     return (ERRORS[code] || 'No entró').replace(/\.$/, '');
 }
 
-/** The lines a message set aside, each with why: «línea 2 (NO-EXISTE): el producto no está…». */
-export function rejectedText(rejected) {
-    return rejected.map((one) => `línea ${one.line_number} (${one.code}): ` +
-        `${reasonText(one.reason).replace(/^./, (first) => first.toLowerCase())}`).join('; ');
-}
-
 async function call(path, options = {}) {
     const headers = Object.assign(
         { Accept: 'application/json' },
@@ -198,25 +192,20 @@ export const WmsService = {
     saveWarehouseLayout: (warehouseId, body) => call(`/warehouses/${warehouseId}/layout`, send('PUT', body)),
     warehouseLayoutVersions: (warehouseId) => call(`/warehouses/${warehouseId}/layout-versions`),
 
-    sendCatalog: (body) => call('/catalog', send('POST', body)),
     uploadFile,
     fileUrl,
     loadCatalogFile: (body) => call('/catalog/file', send('POST', body)),
     listProducts: () => call('/products'),
-    sendSuppliers: (body) => call('/suppliers', send('POST', body)),
     listSuppliers: () => call('/suppliers'),
-    sendVenderWarehouses: (body) => call('/vender-warehouses', send('POST', body)),
     listVenderWarehouses: () => call('/vender-warehouses'),
     listMessages: (day) => call(`/integration-messages?day=${encodeURIComponent(day)}`),
     listInbound: (warehouseId) => call(`/inbound?warehouse_id=${encodeURIComponent(warehouseId)}`),
-    sendInbound: (body, key) => call('/inbound', { ...send('POST', body), headers: { 'Idempotency-Key': key } }),
     proposal: (requestId, lineNumber, labelId) => call(`/inbound/${requestId}/lines/${lineNumber}/proposal` +
         (labelId ? `?label_id=${encodeURIComponent(labelId)}` : '')),
     place: (requestId, body) => call(`/inbound/${requestId}/placements`, send('POST', body)),
     warehouseStock: (warehouseId) => call(`/warehouses/${warehouseId}/stock`),
 
     listOutbound: (warehouseId) => call(`/outbound?warehouse_id=${encodeURIComponent(warehouseId)}`),
-    sendOutbound: (body, key) => call('/outbound', { ...send('POST', body), headers: { 'Idempotency-Key': key } }),
     pick: (orderId, body) => call(`/outbound/${orderId}/picks`, send('POST', body)),
 
     move: (body) => call('/movements', send('POST', body)),

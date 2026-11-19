@@ -32,7 +32,6 @@ portal/wms/
     ├── plan.js           SVG plan in metres: drag, snap, no overlaps
     ├── siteMap.js        Leaflet map: pin, fixed shapes, one outline marked vertex by vertex
     ├── store.js          the service's answers shaped for the pages
-    ├── samples.js        what VENDER would send, for the demo: a receipt, an initial load, an order
     ├── services/
     │   └── WmsService.js  every call to /v1/wms and the wording of its codes
     ├── ui.js             page helpers and the save bar
@@ -47,8 +46,9 @@ portal/wms/
         ├── CodingPage.js        the client's coding: prefixes, separator and its kinds of element
         ├── HistoryPage.js       saved versions and their changes
         ├── InboundPage.js       receipts of the city: drag a line onto the plan, confirm the proposal
-        ├── OutboundPage.js      orders of the city: where each product was set aside, picked like a shopping list
+        ├── OutboundPage.js      orders of the city: where each product was set aside, picked like a shopping list or from another location
         ├── CatalogPage.js       the client's products, its template and the Excel upload
+        ├── IntegrationPage.js   Integración VENDER: each message of a day, what entered, what was set aside and why
         ├── StockReportPage.js   Existencias: what each location holds, downloaded in Excel
         └── MovementsPage.js     move stock between locations, by hand or with a vehicle, swap two, the kárdex
 ```

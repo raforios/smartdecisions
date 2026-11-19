@@ -10,12 +10,11 @@
  * the warehouse gets its proposal beside itself without dragging;
  * «Proponer» asks for it on any line.
  */
-import { WmsService, errorText, reasonText, rejectedText } from '../services/WmsService.js';
+import { WmsService, errorText } from '../services/WmsService.js';
 import { elementTypes, listFacilities, listWarehouses, warehouseLayout } from '../store.js';
 import { escapeHtml, productMarkup, notify, numberOf, selection, stamp } from '../ui.js';
 import { occupancyOf, occupancyTitle, PlanEditor } from '../plan.js';
 import { aislePart, planLabel } from '../codes.js';
-import { sampleCatalog, sampleReceipt, sampleSuppliers, sampleWarehouses } from '../samples.js';
 
 const STATUS = {
     RECEIVED: ['Recibido', 'badge-info'], IN_PROGRESS: ['En proceso', 'badge-warn'],
@@ -90,9 +89,6 @@ export async function mountInbound(host, { go, view }) {
             </select></label>
         </header>
         <section class="card">
-            <div class="form-actions">
-                <button type="button" class="btn btn-secondary" data-btn-icon="plus" id="simulate">Simular un ingreso de VENDER</button>
-            </div>
             <div class="table-wrapper"><table class="data-table">
                 <thead><tr><th>N.º</th><th>Proveedor</th><th>Descripción</th><th>Llegó</th>
                     <th class="numeric">Líneas listas</th><th>Estado</th></tr></thead>
@@ -300,40 +296,6 @@ export async function mountInbound(host, { go, view }) {
         wireLines();
         autoPropose();
     });
-    /**
-     * Sends what VENDER would send: its suppliers, warehouses and catalog,
-     * then a receipt into this warehouse's VENDER code, and opens it.
-     */
-    async function simulate(button) {
-        const done = window.SD_UI.setButtonBusy(button, 'Enviando…');
-        try {
-            await WmsService.sendSuppliers(sampleSuppliers());
-            await WmsService.sendVenderWarehouses(sampleWarehouses());
-            await WmsService.sendCatalog(sampleCatalog());
-            if (!current.vender_code) {
-                notify('VENDER envió sus proveedores, almacenes y catálogo. Asocia este almacén a uno de VENDER '
-                       + 'en «Plano de la instalación» para recibir sus ingresos.', 'info');
-                return;
-            }
-            const accepted = await WmsService.sendInbound(sampleReceipt(current.vender_code), `SIM-${Date.now()}`);
-            if (!accepted.request_id) {
-                notify(`No entró el ingreso: ${accepted.reason ? reasonText(accepted.reason)
-                    : rejectedText(accepted.lines_rejected)}.`, 'error');
-                return;
-            }
-            sessionStorage.setItem('wms_receipt', accepted.request_id);
-            const aside = accepted.lines_rejected.length ? ` Apartadas: ${rejectedText(accepted.lines_rejected)}.` : '';
-            notify(`Llegó el ingreso ${accepted.request_id} con ${accepted.lines_received} línea${accepted.lines_received === 1 ? '' : 's'}.${aside}`,
-                   aside ? 'info' : 'success');
-        } catch (error) {
-            notify(errorText(error, 'El servicio no respondió: el ingreso no llegó.'), 'error');
-            return;
-        } finally {
-            done();
-        }
-        await reload();
-    }
-    host.querySelector('#simulate').addEventListener('click', (event) => simulate(event.currentTarget));
     host.querySelector('#warehousePick').addEventListener('change', (event) => {
         selection.warehouse = event.target.value;
         reload();

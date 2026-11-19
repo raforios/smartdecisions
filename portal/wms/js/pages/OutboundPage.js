@@ -5,12 +5,11 @@
  * product by product like a shopping list. A part set aside of another lot
  * says so; an order that could not be set aside whole is an inventory break.
  */
-import { WmsService, errorText, reasonText, rejectedText } from '../services/WmsService.js';
+import { WmsService, errorText } from '../services/WmsService.js';
 import { elementTypes, listFacilities, listWarehouses, warehouseLayout } from '../store.js';
 import { escapeHtml, productMarkup, notify, selection, stamp } from '../ui.js';
 import { PlanEditor } from '../plan.js';
 import { aislePart, planLabel } from '../codes.js';
-import { sampleOrder } from '../samples.js';
 
 const STATUS = {
     RECEIVED: ['Recibido', 'badge-info'], IN_PROGRESS: ['En proceso', 'badge-warn'],
@@ -111,9 +110,6 @@ export async function mountOutbound(host, { go, view }) {
             </select></label>
         </header>
         <section class="card">
-            <div class="form-actions">
-                <button type="button" class="btn btn-secondary" data-btn-icon="plus" id="simulate">Simular un pedido de VENDER</button>
-            </div>
             <div class="table-wrapper"><table class="data-table">
                 <thead><tr><th>N.º</th><th>Proveedor</th><th>Descripción</th><th>Llegó</th><th>Estado</th></tr></thead>
                 <tbody id="orderRows">${ordersMarkup(orders, selectedId)}</tbody>
@@ -179,30 +175,6 @@ export async function mountOutbound(host, { go, view }) {
         host.querySelector('#pickPanel').innerHTML = listMarkup(order, stock);
         editor.render();
         wirePicks();
-    });
-    host.querySelector('#simulate').addEventListener('click', async (event) => {
-        const done = window.SD_UI.setButtonBusy(event.currentTarget, 'Enviando…');
-        try {
-            if (!current.vender_code) {
-                notify('Este almacén no está asociado a uno de VENDER: asócialo en «Plano de la instalación».', 'error');
-                return;
-            }
-            const accepted = await WmsService.sendOutbound(sampleOrder(current.vender_code), `SIM-${Date.now()}`);
-            if (!accepted.order_id) {
-                notify(`No entró el pedido: ${accepted.reason ? reasonText(accepted.reason)
-                    : rejectedText(accepted.lines_rejected)}.`, 'error');
-                return;
-            }
-            sessionStorage.setItem('wms_order', accepted.order_id);
-            const aside = accepted.lines_rejected.length ? ` Apartadas: ${rejectedText(accepted.lines_rejected)}.` : '';
-            notify(`Llegó el pedido ${accepted.order_id}.${aside}`, aside ? 'info' : 'success');
-        } catch (error) {
-            notify(errorText(error, 'El servicio no respondió: el pedido no llegó.'), 'error');
-            return;
-        } finally {
-            done();
-        }
-        await reload();
     });
     host.querySelector('#warehousePick').addEventListener('change', (event) => {
         selection.warehouse = event.target.value;
