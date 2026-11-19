@@ -32,8 +32,7 @@ class AIError(str, Enum):
 
 
 # A view is named by the product that shows it, and it exists when it has an
-# active role in the prompts table (Rafael, 19-oct-2026: AI is a base service,
-# so FINANCE or BILLING add their views without changing AI). The pattern keeps
+# active role in the prompts table. The pattern keeps
 # the name a slug: an arbitrary string never reaches the model as text.
 VIEW_PATTERN = r'^[a-z][a-z0-9_]{2,59}$'
 
@@ -113,7 +112,7 @@ class RoleSummary(BaseModel):
 class PromptCaller(BaseModel):
     '''
         Who is administering the roles: the ADMIN writes the general ones, a
-        manager those of their company (Rafael, 21-oct).
+        manager those of their company.
     '''
     owner: str = Field(..., description = 'The caller\'s company, or e-mail when it has none.')
     role: str | None = Field(None, description = 'The caller\'s role in the token.')

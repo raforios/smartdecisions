@@ -1,7 +1,7 @@
 '''
     "Vender hoy o esperar": a sale settled today against one settled later.
 
-    Moved from QUOTES (23-oct-2026), which is a base service now: the decision
+    Moved from QUOTES, which is a base service now: the decision
     is about minerals, and QUOTES only answers where the dollar is heading.
 '''
 from typing import Any

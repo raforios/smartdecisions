@@ -115,7 +115,7 @@ def get_active_prompt(
         Returns the role in force for a view and a company.
 
         The company's own active role wins; without one, the general role in
-        force (Rafael, 21-oct: the general ones are every company's default).
+        force.
         Newest first, and only active ones: that is what makes a rollback a
         matter of flipping `active` rather than deleting anything.
 

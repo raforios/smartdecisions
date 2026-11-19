@@ -1,5 +1,5 @@
 '''
-    Route-level tests: only an ADMIN signs a user up (Rafael, 19-oct-2026).
+    Route-level tests: only an ADMIN signs a user up.
 '''
 import asyncio
 from datetime import datetime, timezone

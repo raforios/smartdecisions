@@ -1,7 +1,7 @@
 '''
     Linear, multiple linear and logistic regression trained by gradient
     descent: the functions the Machine Learning training notebooks call
-    through the API (Rafael, 5-nov-2026: they are kept for the courses).
+    through the API.
 
     The names of the API fields (x, y, w, b, J_history) are the notebooks'
     contract; inside, the arrays carry what they mean.

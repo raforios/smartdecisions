@@ -1,7 +1,7 @@
 '''
     DynamoDB item definitions for the quotations data (minerals and prices).
 
-    The service runs only on DynamoDB since 02-11-2026; the relational copy
+    The service runs only on DynamoDB; the relational copy
     of the quotations lives in `tools/etl_minerals/`, which publishes here.
 
     Key design, driven by how the data is actually read:

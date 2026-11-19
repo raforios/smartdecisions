@@ -8,7 +8,6 @@
     provider. They show up as a confident explanation of the wrong thing.
 '''
 import asyncio
-from dataclasses import replace
 from unittest.mock import patch
 
 import pytest
@@ -423,7 +422,7 @@ def test_a_version_that_does_not_exist_answers_not_found():
 def test_turning_a_version_on_retires_the_one_in_force():
     '''Rolling back is turning the old version on: the newer one goes off.'''
     stored = {}
-    old, new = replace(_prompt(1), active = False), _prompt(2)
+    old, new = _prompt(1).model_copy(update = {'active': False}), _prompt(2)
     with patch.object(ai, 'get_prompt', lambda view, version: {1: old, 2: new}[version]), \
          patch.object(ai, 'put_prompt',
                       lambda prompt: stored.__setitem__(prompt.version, prompt.active)), \
@@ -470,7 +469,7 @@ def test_the_configured_temperature_reaches_the_model(
     assert model[0]['temperature'] == SETTINGS.temperature
 
 
-# ---------- Roles per company (Rafael, 21-oct) ----------
+# ---------- Roles per company ----------
 
 ROLE_BODY = {'view': 'rate_forecast', 'version': 1, 'role': 'Analista de acme.',
              'instructions': 'Explica la serie.', 'rules': [], 'max_tokens': 500,
@@ -480,8 +479,8 @@ ROLE_BODY = {'view': 'rate_forecast', 'version': 1, 'role': 'Analista de acme.',
 def test_a_company_role_wins_and_the_general_one_is_the_default():
     '''acme gets its own role in force; any other company, the general one.'''
     general = _prompt(1)
-    own = replace(_prompt(2), client = 'acme')
-    retired = replace(_prompt(3), client = 'acme', active = False)
+    own = _prompt(2).model_copy(update = {'client': 'acme'})
+    retired = _prompt(3).model_copy(update = {'client': 'acme', 'active': False})
     with patch.object(ai_utils, '_versions', lambda view: [retired, own, general]):
         assert ai_utils.get_active_prompt('rate_forecast', 'acme') == own
         assert ai_utils.get_active_prompt('rate_forecast', 'other') == general
@@ -489,7 +488,7 @@ def test_a_company_role_wins_and_the_general_one_is_the_default():
 
 def test_the_next_version_counts_every_company():
     '''Numbers are per view across companies, so no one writes over another.'''
-    stored = [_prompt(1), replace(_prompt(4), client = 'other')]
+    stored = [_prompt(1), _prompt(4).model_copy(update = {'client': 'other'})]
     with patch.object(ai_utils, '_versions', lambda view: stored):
         assert ai_utils.next_version('rate_forecast') == 5
 
@@ -497,7 +496,7 @@ def test_the_next_version_counts_every_company():
 def test_a_manager_stores_for_their_company_and_retires_only_theirs():
     '''The company comes from the token; the general role stays in force.'''
     general = _prompt(1)
-    older = replace(_prompt(2), client = 'acme')
+    older = _prompt(2).model_copy(update = {'client': 'acme'})
     written = []
     with patch.object(ai, 'put_prompt', written.append), \
          patch.object(ai, 'next_version', lambda view: 3), \
@@ -518,8 +517,8 @@ def test_only_the_admin_and_managers_write_roles():
 
 def test_a_manager_sees_the_general_roles_and_theirs_only():
     '''Another company's role is left out of the list.'''
-    stored = [_prompt(1), replace(_prompt(2), client = 'acme'),
-              replace(_prompt(3), client = 'other')]
+    stored = [_prompt(1), _prompt(2).model_copy(update = {'client': 'acme'}),
+              _prompt(3).model_copy(update = {'client': 'other'})]
     with patch.object(ai, 'list_prompts', lambda: stored):
         listed = _run(ai.list_roles_service(MANAGER))
         everything = _run(ai.list_roles_service(ADMIN))
@@ -529,8 +528,8 @@ def test_a_manager_sees_the_general_roles_and_theirs_only():
 
 def test_another_company_role_answers_like_one_that_does_not_exist():
     '''Same 404 as a missing version: nothing says it exists.'''
-    with patch.object(ai, 'get_prompt', lambda view, version: replace(_prompt(5),
-                                                                       client = 'other')):
+    foreign = _prompt(5).model_copy(update = {'client': 'other'})
+    with patch.object(ai, 'get_prompt', lambda view, version: foreign):
         with pytest.raises(HTTPException) as hidden:
             _run(ai.get_role_service('rate_forecast', 5, MANAGER))
     assert hidden.value.detail == AIError.ROLE_NOT_FOUND.value
@@ -548,8 +547,8 @@ def test_a_manager_cannot_switch_the_general_role():
 def test_the_admin_deletes_a_company_role():
     '''The deleted version is reported with its company.'''
     deleted = []
-    with patch.object(ai, 'get_prompt', lambda view, version: replace(_prompt(7),
-                                                                       client = 'acme')), \
+    owned = _prompt(7).model_copy(update = {'client': 'acme'})
+    with patch.object(ai, 'get_prompt', lambda view, version: owned), \
          patch.object(ai, 'delete_prompt', lambda view, version: deleted.append(version)):
         result = _run(ai.delete_role_service('rate_forecast', 7, ADMIN))
     assert (deleted, result['client']) == ([7], 'acme')

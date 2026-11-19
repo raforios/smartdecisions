@@ -7,7 +7,7 @@
     rest under a name nobody has.
 
     The sector and whether it bought the invoicing product live here, once
-    for every user of the company (Rafael, 2-nov-2026): the menu offers what
+    for every user of the company: the menu offers what
     the sector has, the products bought and the role allow.
 '''
 from enum import Enum
@@ -28,8 +28,8 @@ class CompanyError(str, Enum):
 
 class Sector(str, Enum):
     '''
-        What a company does, from the sectors SmartDecisions serves (the
-        approved chat design, 2-nov-2026): a closed catalogue, so one
+        What a company does, from the sectors SmartDecisions serves: a closed
+        catalogue, so one
         business is not three spellings.
     '''
     FOOD_AND_DRINKS = 'FOOD_AND_DRINKS'

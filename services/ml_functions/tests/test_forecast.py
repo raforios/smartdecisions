@@ -36,7 +36,7 @@ SMOOTHING = (0.4, 0.1, 0.9)
 # Monthly net sales with a December peak and a January drop, each month of
 # the second year 15.39 % above the same month of the first: the shape of the
 # FINANCE test company, whose projection did worse than the naive guess
-# while the model ignored the seasons (19-oct-2026).
+# while the model ignored the seasons.
 SEASONAL = [548467.2, 542982.52, 592237.08, 605522.72, 625294.9, 645454.41, 640392.01,
             654557.48, 655853.64, 683635.6, 711989.88, 802103.62, 632873.36, 626544.62,
             683379.18, 698709.42, 721524.42, 744786.37, 738944.91, 755290.36, 756785.99]
@@ -96,7 +96,7 @@ def test_the_naive_error_is_measured_out_of_sample():
 
 
 def test_a_seasonal_series_is_projected_with_its_seasons():
-    '''The case of 19-oct: the seasonal model beats the naive guess and sees December.'''
+    '''The seasonal model beats the naive guess and sees December.'''
     projection = choose_and_project(SEASONAL, ForecastSpec(12, 12, 12))
     assert projection.model == HOLT_WINTERS
     assert projection.error_percent < projection.naive_error_percent
@@ -129,7 +129,7 @@ def test_the_request_keeps_the_season_in_range():
 
 
 def test_an_older_caller_is_still_understood():
-    '''The fields a caller sent before 19-oct are ignored, not rejected.'''
+    '''The fields an older caller still sends are ignored, not rejected.'''
     request = ForecastRequest(values = [1, 2], horizon = 3, backtest_points = 3,
                               model = 'DAMPED_TREND',
                               smoothing = {'alpha': 0.4, 'beta': 0.1, 'phi': 0.9})

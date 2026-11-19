@@ -20,7 +20,7 @@
          most, and tuning it must not need a release.
 '''
 import json
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
@@ -53,8 +53,8 @@ from services.bedrock_client import invoke
 
 
 # The business values of an explanation live in the service's own table
-# `ai_parameters`, not in the .env (Rafael, 17-oct-2026; 24-oct-2026: every
-# service keeps its parameters in its own tables).
+# `ai_parameters`, not in the .env: every service keeps its parameters in its
+# own tables.
 SETTINGS_SPEC = {'EXPLANATION_CACHE_HOURS': int, 'MAX_PAYLOAD_CHARACTERS': int,
                  'LIST_SAMPLE_SIZE': int, 'EXPLANATION_QUESTION': str,
                  'BEDROCK_TEMPERATURE': float}
@@ -365,7 +365,7 @@ def _retire_others(prompt: PromptItem) -> int:
     for stored in list_prompts():
         if (stored.view == prompt.view and stored.client == prompt.client
                 and stored.version != prompt.version and stored.active):
-            put_prompt(replace(stored, active = False))
+            put_prompt(stored.model_copy(update = {'active': False}))
             retired += 1
     return retired
 
@@ -536,7 +536,7 @@ async def set_role_active_service(
         error_msg = f'{caller.owner} tried to switch role {view} v{version} of another owner.'
         logger.warning(error_msg)
         raise ForbiddenError(detail = 'ROLE_NOT_ALLOWED')
-    prompt = replace(stored, active = active)
+    prompt = stored.model_copy(update = {'active': active})
     put_prompt(prompt)
     if active:
         _retire_others(prompt)
@@ -553,7 +553,7 @@ async def delete_role_service(
 ) -> dict[str, Any]:
     '''
         Deletes one version of a role, of any company (the ADMIN only, by the
-        route: Rafael, 21-oct). The company falls back on the general role.
+        route). The company falls back on the general role.
 
         Args:
             view (str): View the role explains.

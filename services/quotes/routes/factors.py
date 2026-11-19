@@ -51,7 +51,7 @@ async def get_factors_owner(payload: dict[str, Any] = Depends(get_current_payloa
     '''
         FastAPI dependency: whose factors the caller works on. The ADMIN
         declares and loads the general ones, for every company; anyone else,
-        their company's, and reads the general ones besides (Rafael, 21-oct).
+        their company's, and reads the general ones besides.
 
         Args:
             payload (dict[str, Any]): Decoded token claims.

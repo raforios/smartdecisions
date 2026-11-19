@@ -63,7 +63,7 @@ FUEL_EFFICIENCY_CODE = ENV_VARS['FUEL_EFFICIENCY_FACTOR_CODE']
 # empty, so the fuel is spent over both legs.
 _RETURN_LEGS = 2
 # The owner the general factors live under: the ADMIN declares them for every
-# company (Rafael, 21-oct). No company name or e-mail starts with '#', so it
+# company. No company name or e-mail starts with '#', so it
 # can never be somebody's own partition.
 GENERAL_OWNER = '#GENERAL'
 

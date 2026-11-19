@@ -101,7 +101,7 @@ class PresignedUrlRequest(BaseS3FileModel):
     expiration_seconds: int = Field(3600,
                     description = 'Expiration time of the URL in seconds.')
     # The extension is always checked and the MIME type is the one it calls
-    # for: the caller no longer chooses either (5-nov-2026). A `validation` or
+    # for: the caller no longer chooses either. A `validation` or
     # a `content_type` still sent by an old client is ignored.
 
 class PresignedUrlResponse(BaseModel):

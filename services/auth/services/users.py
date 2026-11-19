@@ -177,7 +177,7 @@ def update_user(
         logger.warning(error_msg)
         return None
     # The company is chosen from the companies table, never typed freely
-    # (Rafael, 21-oct-2026): it must exist and be active.
+    #: it must exist and be active.
     if change.client is not None:
         check_company_for_user(change.client)
     update = user_update(change)

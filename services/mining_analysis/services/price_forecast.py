@@ -16,8 +16,8 @@
                       a series that oscillates without direction, where a fitted
                       line would invent a trend that is not there.
 
-    The arithmetic is asked of ML_FUNCTIONS, the base service of calculations
-    (Rafael, 17-oct and 23-oct-2026); what stays here is what belongs to the
+    The arithmetic is asked of ML_FUNCTIONS, the base service of calculations;
+    what stays here is what belongs to the
     minerals: the confidence, the fallback when the line sinks, the floor at
     zero and the official quotation. Nothing heavier is used on purpose: with
     roughly a hundred daily points, a fitted line and a moving average are as

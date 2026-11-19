@@ -1,13 +1,11 @@
 '''
     Projection of a series: the shared calculation every service asks for by
-    HTTP instead of keeping its own copy (Rafael, 17-oct-2026: ML_FUNCTIONS is
-    the base service of calculations, formulas, predictions, projections and
-    classifications).
+    HTTP instead of keeping its own copy.
 
     Pure Python and free of the environment: the CI runs this service's tests
     with no .env, and every function here is tested there.
 
-    Three candidates, and the series decides (Rafael, 19-oct-2026):
+    Three candidates, and the series decides:
       - NAIVE: the next value is the same as the last one.
       - DAMPED_TREND: Holt's linear trend with damping; the level and the trend
         follow the series and the trend fades step by step.
@@ -20,8 +18,7 @@
     predicted by a model fitted only on the points before it— and the one with
     the lowest error wins. A model has to beat the naive guess to be used.
 
-    More models any service may ask for by name (23-oct-2026, from the copies
-    ANALYTICS, QUOTES and MINING_ANALYSIS kept): LINEAR, the least-squares line
+    More models any service may ask for by name: LINEAR, the least-squares line
     over the points; MOVING_AVERAGE, the mean of the last `window` points;
     MEAN; DRIFT, the slope from the first point to the last; SIMPLE_EXPONENTIAL,
     a smoothed level; HOLT, the trend that never fades; and THETA, half the

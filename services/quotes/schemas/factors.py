@@ -100,7 +100,7 @@ class FactorResponseSchema(FactorDefinitionSchema):
         False,
         description = 'A general factor, declared by the ADMIN for every company: '
                       'read only for them, and a factor of their own with the same '
-                      'code takes its place (Rafael, 21-oct).'
+                      'code takes its place.'
     )
 
 

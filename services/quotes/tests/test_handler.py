@@ -123,9 +123,9 @@ def test_a_failed_scheduled_sync_fails_the_invocation():
 
 def test_the_api_still_answers_after_a_scheduled_sync():
     '''
-        The sync and the API share a warm container. On 13-oct the sync ran at
-        09:00 and every request after it failed with "There is no current event
-        loop": the sync must leave a loop for Mangum, which asks for it.
+        The sync and the API share a warm container. Without a loop left by
+        the sync, every request after it would fail with "There is no current
+        event loop": the sync must leave a loop for Mangum, which asks for it.
     '''
     async def _sync():
         return _sync_payload()

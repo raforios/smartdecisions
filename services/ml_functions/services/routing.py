@@ -1,7 +1,6 @@
 '''
-    Routing calculations every service may ask for by HTTP (moved from
-    COMMERCIAL on 24-oct-2026; Rafael, 21-oct: the route algorithm belongs to
-    ML_FUNCTIONS). Implemented here because the libraries that provide them
+    Routing calculations every service may ask for by HTTP: the route
+    algorithm belongs to ML_FUNCTIONS. Implemented here because the libraries that provide them
     (osmnx, networkx, scikit-learn, OR-Tools) do not fit in the Lambda.
 
       - Clusters: k-means over (lat, lon), then evened out so no group carries

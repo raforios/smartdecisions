@@ -3,7 +3,7 @@
 
     `/read/{bucket}/{file_key}` did not match a key with a slash, so a file kept
     in a folder (`ingest/normalized/<id>.csv`) answered 404 before reaching the
-    reader (23-oct-2026, the first read of COMMERCIAL through FILES).
+    reader.
 '''
 from starlette.routing import Match
 

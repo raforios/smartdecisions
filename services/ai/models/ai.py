@@ -17,8 +17,9 @@
           whole without losing anything — that is what makes it a cache and not
           storage.
 '''
-from dataclasses import dataclass
 from typing import Any
+
+from pydantic import BaseModel, ConfigDict
 
 
 PROMPTS_PARTITION_KEY = 'view'
@@ -31,14 +32,15 @@ CACHE_TTL_ATTRIBUTE = 'expires_at'
 # who, how to read it, what never to do, the ceiling, the model, whether it is
 # in force, when it was written and whose it is. Grouping any of them would
 # only hide one.
-@dataclass(frozen = True)
-class PromptItem: # pylint: disable=too-many-instance-attributes
+class PromptItem(BaseModel):
     '''
         One versioned role, as stored.
 
         `rules` is a list rather than a paragraph so adding a prohibition is a
         row edit and not a rewrite of the whole prompt.
     '''
+    model_config = ConfigDict(frozen = True)
+
     view: str
     version: int
     role: str
@@ -49,8 +51,7 @@ class PromptItem: # pylint: disable=too-many-instance-attributes
     active: bool
     created_at: str
     # The company it belongs to; None is a general one, the default of every
-    # company (Rafael, 21-oct: the ADMIN writes the general ones and each
-    # company may write its own).
+    # company.
     client: str | None = None
 
     @classmethod
@@ -106,8 +107,7 @@ class PromptItem: # pylint: disable=too-many-instance-attributes
 # Eight fields because a cached answer has to carry what produced it: serving
 # text without its role, model and version would make a stale answer
 # indistinguishable from a fresh one.
-@dataclass(frozen = True)
-class ExplanationItem: # pylint: disable=too-many-instance-attributes
+class ExplanationItem(BaseModel):
     '''
         One cached answer.
 
@@ -115,6 +115,8 @@ class ExplanationItem: # pylint: disable=too-many-instance-attributes
         if any of the three differs, the answer would differ too, so it must not
         be served from here.
     '''
+    model_config = ConfigDict(frozen = True)
+
     cache_key: str
     view: str
     text: str

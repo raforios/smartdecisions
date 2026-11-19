@@ -47,9 +47,9 @@ APP_ENV = ENV_VARS['APP_ENV']
 DOCS_BASE = '/v1/events'
 OPENAPI_URL = f'{DOCS_BASE}/openapi.json'
 
-# Until 21-oct-2026 only other services called EVENTS; now the portal reads it
-# too (Administración: the health of its tables, the recent events), so it
-# answers the browser's preflight like every other service.
+# The portal reads EVENTS too, besides the other services (Administración: the
+# health of its tables, the recent events), so it answers the browser's
+# preflight like every other service.
 CORS_ALLOWED_ORIGINS_ENV = ENV_VARS.get('CORS_ALLOWED_ORIGINS') or ''
 ORIGINS = [
     origin.strip() for origin in CORS_ALLOWED_ORIGINS_ENV.split(',') if origin.strip()
@@ -232,7 +232,7 @@ HEALTH_TABLE_VARS = (
 def tables_health_endpoint() -> TablesHealthResponse:
     '''
         The state of every table this service uses (ADMIN only): the table
-        names stay off the public health check (Rafael, 21-oct-2026).
+        names stay off the public health check.
     '''
     names = load_and_validate_env_vars(env_vars = dict.fromkeys(HEALTH_TABLE_VARS, str))
     return tables_health(boto3.client('dynamodb'), 'events',

@@ -24,7 +24,7 @@ def test_every_view_the_portal_explains_is_known(view):
 @pytest.mark.parametrize('view', ['finance_summary', 'finance_projection', 'billing_till'])
 def test_a_product_names_its_own_views(view):
     '''
-        AI is a base service (19-oct-2026): FINANCE or BILLING bring their views
+        AI is a base service: FINANCE or BILLING bring their views
         without changing AI. A view exists when it has an active role.
     '''
     assert re.fullmatch(VIEW_PATTERN, view)

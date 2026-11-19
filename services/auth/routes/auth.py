@@ -46,7 +46,7 @@ async def login(request: LoginRequest) -> Token:
     '/signup',
     response_model = SignupResponse,
     status_code = status.HTTP_201_CREATED,
-    # Only an ADMIN signs users up (Rafael, 19-oct-2026): an open sign-up let
+    # Only an ADMIN signs users up: an open sign-up let
     # anyone create an account. The new user starts as REQUESTER without a
     # client; the ADMIN then sets role and client with PATCH /v1/users/{email}.
     dependencies = [Depends(get_current_admin_user)]

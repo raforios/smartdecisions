@@ -39,7 +39,7 @@ PUBLIC_READ_PREFIXES: tuple[str, ...] = tuple(
     prefix.strip('/') + '/' for prefix in ENV_VARS['PUBLIC_READ_PREFIXES'].split())
 
 # Every other object lives in the folder of the company that owns it
-# (Rafael, 5-nov-2026): the caller names a key relative to its own folder, so
+#: the caller names a key relative to its own folder, so
 # it cannot name another company's file.
 TENANTS_ROOT = 'tenants'
 
@@ -185,7 +185,7 @@ def _sheet_rows(
     '''
     # Empty is said here, not left to pandas: from 3.1 an empty CSV no longer
     # raises EmptyDataError but a delimiter error, and the caller's mistake came
-    # back as a 503 (GitHub Actions, 22-oct-2026).
+    # back as a 503.
     try:
         if not content.strip():
             raise pd.errors.EmptyDataError(f'{file_key} has no content.')

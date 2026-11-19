@@ -219,7 +219,7 @@ HEALTH_TABLE_VARS = (
 def tables_health_endpoint() -> TablesHealthResponse:
     '''
         The state of every table this service uses (ADMIN only): the table
-        names stay off the public health check (Rafael, 21-oct-2026).
+        names stay off the public health check.
     '''
     names = load_and_validate_env_vars(env_vars = dict.fromkeys(HEALTH_TABLE_VARS, str))
     return tables_health(boto3.client('dynamodb'), 'ai',

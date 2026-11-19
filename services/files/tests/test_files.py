@@ -190,7 +190,7 @@ def test_missing_file_answers_a_code_and_logs_bucket_and_key(
 ) -> None:
     '''
         The caller receives FILE_NOT_FOUND; the log says which file was
-        missing, not "Bucket None or file None" (Rafael, 19-oct-2026).
+        missing, not "Bucket None or file None".
     '''
     monkeypatch.setattr(files, 's3_client', _MissingS3())
     with pytest.raises(ResourceNotFoundError) as raised:

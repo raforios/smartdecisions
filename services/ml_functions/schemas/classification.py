@@ -245,8 +245,7 @@ class PredictLogisticResponse(BaseModel):
 
 class TiersRequest(BaseModel):
     '''
-        Values to split in tiers by their place in the ranking (24-oct-2026,
-        from the segmentation COMMERCIAL kept).
+        Values to split in tiers by their place in the ranking.
     '''
     values: list[float] = Field(..., min_length = 1, max_length = 100000,
                                 description = 'One value per member, in any order.')
@@ -280,8 +279,7 @@ class TiersResponse(BaseModel):
 
 class AssociationRulesRequest(BaseModel):
     '''
-        Transactions to mine for association rules (24-oct-2026, from the
-        Apriori COMMERCIAL kept).
+        Transactions to mine for association rules (Apriori).
     '''
     transactions: list[list[str]] = Field(
         ..., max_length = 200000, description = 'The items of each transaction.')

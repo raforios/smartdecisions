@@ -250,8 +250,8 @@ class ForecastRequest(BaseModel):
     '''
         A series to project. The caller sends the series and what it is; the
         parameters of each model are fitted by the service, from the series
-        itself (Rafael, 19-oct-2026). It may also name the models: one is used
-        as asked, several compete (23-oct-2026).
+        itself. It may also name the models: one is used
+        as asked, several compete.
     '''
     values: list[float] = Field(..., min_length = 2, max_length = 1000,
                                 description = 'The history, oldest first.')
@@ -287,9 +287,9 @@ class ForecastResponse(BaseModel):
 
 class CompareRequest(BaseModel):
     '''
-        Several models measured on the same series (23-oct-2026, from the bench
-        QUOTES kept): each projects `horizon` steps from every point that
-        leaves `min_train` behind it, and the misses are averaged.
+        Several models measured on the same series: each projects `horizon`
+        steps from every point that leaves `min_train` behind it, and the
+        misses are averaged.
     '''
     values: list[float] = Field(..., min_length = 2, max_length = 5000,
                                 description = 'The history, oldest first.')

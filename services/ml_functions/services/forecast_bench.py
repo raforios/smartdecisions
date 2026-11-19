@@ -1,6 +1,5 @@
 '''
-    The bench: several models measured on the same series (23-oct-2026, from
-    the copy QUOTES kept for the exchange rate).
+    The bench: several models measured on the same series.
 
     Each model projects `horizon` steps from every point that leaves
     `min_train` points behind it, and its misses are averaged: the error

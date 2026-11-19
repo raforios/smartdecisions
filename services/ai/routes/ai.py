@@ -39,7 +39,7 @@ router = APIRouter(prefix = '/v1/ai', tags = ['AI'])
 async def get_prompt_caller(payload: dict[str, Any] = Depends(get_current_payload)) -> PromptCaller:
     '''
         FastAPI dependency: the caller's company and role, which decide whose
-        roles they see and write (Rafael, 21-oct).
+        roles they see and write.
 
         Args:
             payload (dict[str, Any]): Decoded token claims.
@@ -194,7 +194,7 @@ async def set_role_active_endpoint(
     status_code = status.HTTP_200_OK,
     summary = 'Delete one version of a view\'s expert role (ADMIN).',
     description = 'The ADMIN deletes a version of any company or a general one '
-                  '(Rafael, 21-oct). A company without its own role in force '
+                  '. A company without its own role in force '
                   'goes back to the general one.'
 )
 async def delete_role_endpoint(

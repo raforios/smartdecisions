@@ -196,8 +196,8 @@ def test_a_user_never_signed_in_has_no_last_session():
     assert user.last_login is None and user.previous_login is None and user.login_count == 0
 
 
-# Made by passlib 1.7.4 + bcrypt 4.0.1, the pinned pair AUTH used until
-# 19-oct-2026, for the password 'clave-de-prueba': stored users must still sign in.
+# Made by passlib 1.7.4 + bcrypt 4.0.1, the pinned pair AUTH used before, for
+# the password 'clave-de-prueba': stored users must still sign in.
 PASSLIB_HASH = '$2b$12$LyB5FW4uHMqwmo2bCy.mMOvTot8M6bICFmTH6qi3cMXvj1WI/cm7e'
 
 

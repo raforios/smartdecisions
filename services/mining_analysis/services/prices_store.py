@@ -8,7 +8,7 @@
     — "the average of this mineral between these two dates" — and answer them
     by reading the partition and aggregating in Python.
 
-    The relational backend was removed on 02-11-2026: the fortnightly load runs
+    There is no relational backend here: the fortnightly load runs
     from `tools/etl_minerals/`, which owns its own MySQL, and the service only
     reads DynamoDB.
 '''

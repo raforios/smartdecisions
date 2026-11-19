@@ -35,7 +35,7 @@ def handle_aws_client_error(
     '''
     error_code = e.response.get('Error', {}).get('Code')
     # The bucket, the key and the prefix go to the log, where the 404 must name
-    # them (Rafael, 19-oct-2026); the caller receives the code.
+    # them; the caller receives the code.
     where = ', '.join(f'{name} {value}' for name, value in context_info.items() if value)
     error_msg = f'S3 answered {error_code} for {where or "an S3 resource"}: {e}'
     logger.error(error_msg, exc_info = True)
@@ -64,7 +64,7 @@ def handle_aws_operation(
             # The names come from the call itself: as plain arguments (read:
             # bucket_name, file_key) or as fields of the request body. Reading
             # only the body left a read's 404 saying "Bucket None or file None"
-            # (Rafael, 19-oct-2026).
+            #.
             context: dict[str, Any] = {}
             bound = inspect.signature(func).bind_partial(*args, **kwargs).arguments
             request_body = next(iter(bound.values()), None)
@@ -76,7 +76,7 @@ def handle_aws_operation(
             handle_aws_client_error(e, context)
         except HTTPException:
             # Already an answer for the caller (an empty or unsupported file is
-            # a 400); wrapping it below would turn it into a 503 (Rafael, 19-oct-2026).
+            # a 400); wrapping it below would turn it into a 503.
             raise
         except Exception as e:
             error_msg = f'Internal server error while processing the operation: {e}'

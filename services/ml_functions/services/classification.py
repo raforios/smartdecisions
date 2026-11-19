@@ -1,6 +1,6 @@
 '''
     Classifications every service may ask for by HTTP instead of keeping its
-    own copy (Rafael, 17-oct-2026; moved from COMMERCIAL on 24-oct-2026):
+    own copy:
 
       - Tiers by rank: the values are sorted from the highest down and each one
         takes the tier of the share of the ranking it falls in. With cuts

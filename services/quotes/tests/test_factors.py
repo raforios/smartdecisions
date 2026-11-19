@@ -291,7 +291,7 @@ def test_a_missing_factor_refuses_instead_of_inventing_a_cost(factor_store):
     assert refused.value.detail == FactorError.NO_VALUE_FOR_DATE.value
 
 
-# ---------- General factors, declared by the ADMIN (Rafael, 21-oct) ----------
+# ---------- General factors, declared by the ADMIN ----------
 
 def _general_diesel(
     factor_store,

@@ -30,7 +30,7 @@ from services.market_sources import MARKET_SYNC_DAYS
 
 router = APIRouter(prefix = '/v1/mining-analysis', tags = ['Market quotations'])
 
-# Minerales belongs to the platform's administrator (Rafael, 21-oct-2026): the
+# Minerales belongs to the platform's administrator: the
 # companies do not see it, and the Streamlit reports sign in as the ADMIN.
 MINERALS_ROLES = ('ADMIN',)
 RULE_EDITORS = MINERALS_ROLES

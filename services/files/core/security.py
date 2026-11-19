@@ -86,7 +86,7 @@ async def get_current_user(authorization: str | None = Header(None)) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Owner of the files (added 5-nov-2026, authorized by Rafael): the same
+# Owner of the files: the same
 # functions the services with the common boilerplate carry, so FILES keeps
 # every file inside the folder of the company that owns it.
 # ---------------------------------------------------------------------------

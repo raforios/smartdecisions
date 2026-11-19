@@ -239,7 +239,7 @@ def test_estimate_row_averages_the_fortnight_and_applies_the_scale(dynamodb):
 
 
 def test_estimate_all_names_the_periods(dynamodb):
-    '''On 21-sep the fortnight in progress is 16-30 Sep and it will rule 1-15 Oct.'''
+    '''A day in the second half of September: 16-30 Sep in progress, ruling 1-15 Oct.'''
     with patch.object(official_estimate, 'list_minerals', lambda resource: CATALOGUE), \
          patch.object(official_estimate, 'average_low', lambda *args: None):
         result = official_estimate.estimate_all(dynamodb, date(2026, 9, 21))
