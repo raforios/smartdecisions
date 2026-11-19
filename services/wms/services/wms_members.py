@@ -1,7 +1,7 @@
 '''
     Who works in each facility and what they see. The company's managers
-    (ADMIN and MANAGER in AUTH) see every facility and design every layout; anybody else sees only the
-    facility they work in: its person in charge also designs its layout, an
+    (ADMIN and MANAGER in AUTH) see every facility and design every layout;
+    anybody else sees only the facility they work in: its person in charge also designs its layout, an
     operator receives, places and dispatches. A user who works in none sees
     nothing.
 
