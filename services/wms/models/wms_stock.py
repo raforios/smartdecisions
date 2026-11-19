@@ -46,9 +46,10 @@ class Movement(Base):  # pylint: disable=too-few-public-methods
 
 class ArchivedMovement(Base):  # pylint: disable=too-few-public-methods
     '''
-        A movement of a warehouse that went back to being built: its kárdex stays though its racks change or go. The
-        locations are copied as their codes, the only thing left of them;
-        the product and lot stay keys, they are never deleted.
+        A movement of a warehouse that went back to being built: its kárdex
+        stays though its racks change or go. The locations are copied as
+        their codes, the only thing left of them; the product and lot stay
+        keys, they are never deleted.
     '''
     __tablename__ = 'wms_archived_movements'
 

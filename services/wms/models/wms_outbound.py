@@ -2,8 +2,9 @@
     WMS Models: the dispatch orders VENDER sends, their lines and what was
     set aside for each line in which location.
 
-    An order is of one supplier and from one warehouse. A line keeps the lot as VENDER asked for it: the lot may
-    not be in stock, and what was set aside from another lot is said apart.
+    An order is of one supplier and from one warehouse. A line keeps the lot
+    as VENDER asked for it: the lot may not be in stock, and what was set
+    aside from another lot is said apart.
     The customer, route, truck and delivery date are kept when they come,
     though nothing uses them for now.
 '''
