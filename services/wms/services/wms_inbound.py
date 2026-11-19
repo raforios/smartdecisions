@@ -364,7 +364,8 @@ def line_progress(line: InboundLine) -> LineProgress:
         Args:
             line (InboundLine): The line.
     '''
-    return LineProgress(sku = line.product.sku, lot = line.lot.lot_code if line.lot else None,
+    return LineProgress(sku = line.product.sku, name = line.product.name,
+                        lot = line.lot.lot_code if line.lot else None,
                         units = float(line.units), packages = float(line.packages),
                         quantity = units_of(line), quantity_done = placed_of(line))
 
@@ -431,7 +432,7 @@ def list_products(
     '''
     rows = db.scalars(select(Product).where(Product.client == client).order_by(Product.sku)).all()
     return ProductsResponse(items = [ProductOut(
-        product_id = row.id, vender_id = row.vender_id, sku = row.sku,
+        product_id = row.id, vender_id = row.vender_id, sku = row.sku, name = row.name,
         supplier_code = row.supplier.code, supplier_name = row.supplier.name,
         factor = row.factor, barcode = row.barcode, active = row.active,
         stock_min_uni = None if row.stock_min_uni is None else float(row.stock_min_uni),

@@ -9,7 +9,7 @@
  */
 import { WmsService } from '../services/WmsService.js';
 import { elementTypes, listFacilities, listWarehouses, warehouseLayout } from '../store.js';
-import { escapeHtml, icon, selection, stamp } from '../ui.js';
+import { escapeHtml, productMarkup, icon, selection, stamp } from '../ui.js';
 import { occupancyOf, occupancyTitle, PlanEditor } from '../plan.js';
 import { aislePart, planLabel } from '../codes.js';
 import { alarmMarkup, levelBadge, levelsBySku } from '../levels.js';
@@ -53,7 +53,7 @@ function movementMarkup(title, movement) {
     if (!movement) return `<section class="sd-panel"><div class="sd-panel-head"><h2>${title}</h2></div><p class="sd-empty">Todavía no hay.</p></section>`;
     return `
         <section class="sd-panel"><div class="sd-panel-head"><h2>${title}</h2><span class="muted small">${stamp(movement.created_at)}</span></div>
-            <p><span class="code">${escapeHtml(movement.sku)}</span>${movement.lot ? ` · lote ${escapeHtml(movement.lot)}` : ''}</p>
+            <p>${productMarkup(movement)}${movement.lot ? ` · lote ${escapeHtml(movement.lot)}` : ''}</p>
             <p><strong>${number(movement.quantity)}</strong> u.
                ${movement.to_code ? `en <span class="code">${escapeHtml(movement.to_code)}</span>` : ''}
                ${movement.from_code ? `desde <span class="code">${escapeHtml(movement.from_code)}</span>` : ''}</p>
@@ -73,8 +73,8 @@ function elementMarkup(element, typeName, byLabel) {
                 <p class="panel-label"><span class="code">${escapeHtml(spot.code)}</span>
                     · ${Math.round(used)} % ocupado · ${Math.max(0, Math.round(100 - used))} % libre</p>
                 ${held && held.items.length ? `<div class="table-wrapper"><table class="data-table" data-no-pager>
-                    <thead><tr><th>Código</th><th>Proveedor</th><th>Lote</th><th>Vencimiento</th><th>Cantidad</th></tr></thead>
-                    <tbody>${held.items.map((one) => `<tr><td><span class="code">${escapeHtml(one.sku)}</span></td>
+                    <thead><tr><th>Producto</th><th>Proveedor</th><th>Lote</th><th>Vencimiento</th><th>Cantidad</th></tr></thead>
+                    <tbody>${held.items.map((one) => `<tr><td>${productMarkup(one)}</td>
                         <td>${escapeHtml(one.supplier)}</td><td>${escapeHtml(one.lot || '—')}</td>
                         <td>${escapeHtml(one.expiry_date || '—')}</td>
                         <td>${number(one.quantity)} u.</td></tr>`).join('')}</tbody>
@@ -87,9 +87,9 @@ function holdingsMarkup(holdings, levels) {
     if (!holdings.length) return '<p class="sd-empty">El almacén está vacío.</p>';
     return `
         <div class="table-wrapper"><table class="data-table">
-            <thead><tr><th>Código</th><th>Proveedor</th><th>Existencia</th><th>Nivel</th><th>Lotes</th><th>Ubicaciones</th></tr></thead>
+            <thead><tr><th>Producto</th><th>Proveedor</th><th>Existencia</th><th>Nivel</th><th>Lotes</th><th>Ubicaciones</th></tr></thead>
             <tbody>${holdings.map((one) => `
-                <tr><td><span class="code">${escapeHtml(one.sku)}</span></td><td>${escapeHtml(one.supplier)}</td>
+                <tr><td>${productMarkup(one)}</td><td>${escapeHtml(one.supplier)}</td>
                     <td>${number(one.quantity)} u.</td><td>${levelBadge(levels.get(one.sku))}</td><td>${one.lots.size || '—'}</td>
                     <td>${[...one.locations].sort((a, b) => a.localeCompare(b, 'es', { numeric: true }))
                         .map((code) => `<span class="code">${escapeHtml(code)}</span>`).join(' ')}</td></tr>`).join('')}

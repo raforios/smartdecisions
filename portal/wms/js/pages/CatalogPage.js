@@ -8,7 +8,7 @@
  * row and its reason.
  */
 import { WmsService, errorText, reasonText } from '../services/WmsService.js';
-import { escapeHtml, notify } from '../ui.js';
+import { escapeHtml, productMarkup, notify } from '../ui.js';
 
 const TEMPLATE = 'plantillas/plantilla_catalogo.xlsx';
 
@@ -22,12 +22,12 @@ function productsMarkup(products) {
     }
     return `
         <div class="table-wrapper"><table class="data-table">
-            <thead><tr><th>Id</th><th>SKU</th><th>Proveedor</th><th class="numeric">Factor</th><th>Unidad</th>
+            <thead><tr><th>Id</th><th>Producto</th><th>Proveedor</th><th class="numeric">Factor</th><th>Unidad</th>
                 <th>Paquete</th><th>Mín. – máx. (u.)</th><th>Código de barras</th><th>Estado</th></tr></thead>
             <tbody>${products.map((one) => `
                 <tr>
                     <td>${one.vender_id}</td>
-                    <td><span class="code">${escapeHtml(one.sku)}</span></td>
+                    <td>${productMarkup(one)}</td>
                     <td>${escapeHtml(one.supplier_name)} <span class="muted small">${escapeHtml(one.supplier_code)}</span></td>
                     <td class="numeric">${one.factor}</td>
                     <td>${measures(one, 'uni')}</td>

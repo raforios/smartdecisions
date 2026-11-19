@@ -134,7 +134,8 @@ def _suggestion(
     origin, destination = route
     product = house.products[item.product_id]
     lot = house.lots.get(item.lot_id)
-    return Suggestion(kind = kind, sku = product.sku, supplier = product.supplier.name,
+    return Suggestion(kind = kind, sku = product.sku, name = product.name,
+                      supplier = product.supplier.name,
                       lot = lot.lot_code if lot else None,
                       expiry_date = lot.expiry_date if lot else None,
                       quantity = round(house.free(origin, item), 3),

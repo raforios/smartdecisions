@@ -17,6 +17,7 @@ import { mountOutbound } from './pages/OutboundPage.js';
 import { mountMovements } from './pages/MovementsPage.js';
 import { mountCoding } from './pages/CodingPage.js';
 import { mountCatalog } from './pages/CatalogPage.js';
+import { mountIntegration } from './pages/IntegrationPage.js';
 import { mountHome } from './pages/HomePage.js';
 import { mountStockReport } from './pages/StockReportPage.js';
 
@@ -34,6 +35,7 @@ const MENU = [
         ] },
         { id: 'operation', label: 'Operación', icon: 'commerce', children: [
             { id: 'catalog', label: 'Catálogo', mount: mountCatalog },
+            { id: 'integration', label: 'Integración VENDER', mount: mountIntegration },
             { id: 'inbound', label: 'Ingresos', mount: mountInbound },
             { id: 'outbound', label: 'Salidas', mount: mountOutbound },
             { id: 'movements', label: 'Movimientos', mount: mountMovements },

@@ -19,20 +19,23 @@ const WAREHOUSES = [
     { Id: 2, code: '2', description: 'Almacen Danados', lat: '0', lon: '0', sale: false }
 ];
 
-/** A product: its unit and its package of `factor` units, outer measures in cm and kg, and its stock range. */
-const product = (id, sku, supplier, factor, unit, pack, barcode = '') => ({
-    Id: id, sku, supplier, factor, barcode,
+/**
+ * A product: its name when VENDER gives it, its unit and its package of `factor` units, outer measures in
+ * cm and kg, and its stock range.
+ */
+const product = (id, [sku, name], supplier, factor, unit, pack, barcode = '') => ({
+    Id: id, sku, ...(name ? { name } : {}), supplier, factor, barcode,
     length_cm_uni: unit[0], width_cm_uni: unit[1], height_cm_uni: unit[2], weight_kg_uni: unit[3],
     length_cm_pack: pack[0], width_cm_pack: pack[1], height_cm_pack: pack[2], weight_kg_pack: pack[3],
     stockMinUni: 100, stockMaxUni: 1000
 });
 
 const PRODUCTS = [
-    product(1, 'NUT-GALL-40', 'PRO01', 40, [80, 50, 15, 40.2], [120, 100, 165, 1630], '7771234500012'),
-    product(2, 'NUT-CERD-40', 'PRO01', 40, [82, 52, 16, 40.3], [120, 100, 170, 1640]),
-    product(3, 'NUT-POLL-25', 'PRO01', 1, [70, 45, 12, 25.2], [70, 45, 12, 25.2]),
-    product(4, 'SUP-VIT-1L', 'PRO01', 12, [10, 10, 25, 1.1], [32, 42, 26, 13.5]),
-    product(5, 'SAL-MIN-25', 'MOL01', 1, [60, 40, 12, 25.1], [60, 40, 12, 25.1])
+    product(1, ['NUT-GALL-40', 'Balanceado gallinas 40 kg'], 'PRO01', 40, [80, 50, 15, 40.2], [120, 100, 165, 1630], '7771234500012'),
+    product(2, ['NUT-CERD-40', 'Balanceado cerdos 40 kg'], 'PRO01', 40, [82, 52, 16, 40.3], [120, 100, 170, 1640]),
+    product(3, ['NUT-POLL-25', 'Balanceado pollos 25 kg'], 'PRO01', 1, [70, 45, 12, 25.2], [70, 45, 12, 25.2]),
+    product(4, ['SUP-VIT-1L', 'Suplemento vitamínico 1 L'], 'PRO01', 12, [10, 10, 25, 1.1], [32, 42, 26, 13.5]),
+    product(5, ['SAL-MIN-25'], 'MOL01', 1, [60, 40, 12, 25.1], [60, 40, 12, 25.1])
 ];
 
 export const sampleSuppliers = () => ({ kind: 'SUPLIER', items: SUPPLIERS });

@@ -46,6 +46,7 @@ def _line_view(
     '''
     return InboundLineView(
         line_number = line.line_number, sku = line.product.sku,
+        name = line.product.name,
         lot = line.lot.lot_code if line.lot else None, units = float(line.units),
         packages = float(line.packages), quantity = units_of(line),
         quantity_done = placed_of(line),

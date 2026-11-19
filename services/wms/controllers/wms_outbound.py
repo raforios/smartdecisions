@@ -13,7 +13,8 @@ from schemas.wms_outbound import (
     OutboundStatusOut,
     PickIn
 )
-from services import wms_outbound, wms_outbound_records
+from schemas.wms_integration import MessageFrom, MessageKind
+from services import wms_integration, wms_outbound, wms_outbound_records
 
 SERVICE = 'WMS'
 
@@ -31,7 +32,9 @@ async def receive_outbound_controller(
         Accepts a dispatch order from VENDER and sets it aside.
     '''
     order, idempotency_key = target
-    return wms_outbound.receive_outbound(db, owner, order, idempotency_key, current_user)
+    return wms_integration.take_message(
+        db, MessageFrom(client = owner, user = current_user, kind = MessageKind.ORDER),
+        lambda: wms_outbound.receive_outbound(db, owner, order, idempotency_key, current_user))
 
 
 @handle_service_errors(SERVICE)

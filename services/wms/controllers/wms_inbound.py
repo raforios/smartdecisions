@@ -2,6 +2,8 @@
     What VENDER describes (suppliers, warehouses, catalog) and the receipts
     it sends: orchestration between the HTTP layer and the services.
 '''
+from datetime import date
+
 from sqlalchemy.orm import Session
 from fastapi import Request
 
@@ -21,7 +23,8 @@ from schemas.wms_inbound import (
     VenderWarehousesIn,
     VenderWarehousesResponse
 )
-from services import wms_catalog, wms_inbound, wms_inbound_records, wms_vender
+from schemas.wms_integration import MessageChannel, MessageFrom, MessageKind, MessagesResponse
+from services import wms_catalog, wms_inbound, wms_inbound_records, wms_integration, wms_vender
 
 SERVICE = 'WMS'
 
@@ -39,7 +42,9 @@ async def receive_inbound_controller(
         Accepts a receipt from VENDER.
     '''
     inbound, idempotency_key = target
-    return wms_inbound.receive_inbound(db, owner, inbound, idempotency_key, current_user)
+    return wms_integration.take_message(
+        db, MessageFrom(client = owner, user = current_user, kind = MessageKind.RECEIPT),
+        lambda: wms_inbound.receive_inbound(db, owner, inbound, idempotency_key, current_user))
 
 
 @handle_service_errors(SERVICE)
@@ -82,7 +87,9 @@ async def receive_catalog_controller(
     '''
         Takes the client's catalog, always whole.
     '''
-    return wms_catalog.receive_catalog(db, owner, catalog, current_user)
+    return wms_integration.take_message(
+        db, MessageFrom(client = owner, user = current_user, kind = MessageKind.CATALOG),
+        lambda: wms_catalog.receive_catalog(db, owner, catalog, current_user))
 
 
 @handle_service_errors(SERVICE)
@@ -98,7 +105,10 @@ async def receive_catalog_file_controller(
         Takes the catalog the client filled in the template.
     '''
     catalog_file, auth_token = target
-    return wms_catalog.receive_catalog_file(db, owner, catalog_file, current_user, auth_token)
+    sender = MessageFrom(client = owner, user = current_user, kind = MessageKind.CATALOG,
+                         channel = MessageChannel.FILE)
+    return wms_integration.take_message(db, sender, lambda: wms_catalog.receive_catalog_file(
+        db, owner, catalog_file, current_user, auth_token))
 
 
 @handle_service_errors(SERVICE)
@@ -126,7 +136,9 @@ async def receive_suppliers_controller(
     '''
         Takes VENDER's suppliers.
     '''
-    return wms_vender.receive_suppliers(db, owner, suppliers, current_user)
+    return wms_integration.take_message(
+        db, MessageFrom(client = owner, user = current_user, kind = MessageKind.SUPPLIER),
+        lambda: wms_vender.receive_suppliers(db, owner, suppliers, current_user))
 
 
 @handle_service_errors(SERVICE)
@@ -154,7 +166,9 @@ async def receive_vender_warehouses_controller(
     '''
         Takes VENDER's warehouses.
     '''
-    return wms_vender.receive_vender_warehouses(db, owner, warehouses, current_user)
+    return wms_integration.take_message(
+        db, MessageFrom(client = owner, user = current_user, kind = MessageKind.WAREHOUSE),
+        lambda: wms_vender.receive_vender_warehouses(db, owner, warehouses, current_user))
 
 
 @handle_service_errors(SERVICE)
@@ -168,3 +182,17 @@ async def list_vender_warehouses_controller(
         VENDER's warehouses of the client.
     '''
     return wms_vender.list_vender_warehouses(db, owner)
+
+
+@handle_service_errors(SERVICE)
+async def list_messages_controller(
+    db: Session,
+    owner: str,
+    day: date | None,
+    request: Request, # pylint: disable=unused-argument
+    current_user: str # pylint: disable=unused-argument
+) -> MessagesResponse:
+    '''
+        What VENDER sent on a day, and what each message did.
+    '''
+    return wms_integration.list_messages(db, owner, day)

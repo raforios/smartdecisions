@@ -188,6 +188,18 @@ def test_the_catalog_is_whole_and_found_by_vender_id(db):
     assert all(one.active for one in wms_inbound.list_products(db, CLIENT).items)
 
 
+def test_a_product_keeps_its_name_when_the_catalog_does_not_bring_it(db):
+    '''Named once; the catalog again without names: the name stays; a new one replaces it.'''
+    wms_vender.receive_suppliers(db, CLIENT, suppliers(), VENDER)
+    wms_catalog.receive_catalog(db, CLIENT, catalog({**GALL, 'name': ' Alimento pollos '}, SALT),
+                                VENDER)
+    wms_catalog.receive_catalog(db, CLIENT, catalog(GALL, SALT), VENDER)
+    names = {one.sku: one.name for one in wms_inbound.list_products(db, CLIENT).items}
+    assert names == {'NUT-GALL-40': 'Alimento pollos', 'SAL-MIN-25': None}
+    wms_catalog.receive_catalog(db, CLIENT, catalog({**GALL, 'name': 'Balanceado'}), VENDER)
+    assert wms_inbound.list_products(db, CLIENT).items[0].name == 'Balanceado'
+
+
 def test_suppliers_and_vender_warehouses_keep_their_vender_id(db):
     '''A code changed by id; a code another id holds is refused; 0 is no point.'''
     wms_vender.receive_suppliers(db, CLIENT, suppliers(), VENDER)

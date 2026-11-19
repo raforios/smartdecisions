@@ -7,14 +7,14 @@
     expiry, never counting twice on the same stock; a lot short is served
     from another and VENDER is told which; what cannot be set aside is an
     inventory break that VENDER reads; the pick is recorded product by
-    product out of the locations set aside, and the order ends completed or
-    short.
+    product out of the locations set aside, or out of another that holds the
+    product free, and the order ends completed or short.
 '''
 from datetime import date
 
 import pytest
 
-from core.exceptions import InvalidInputError
+from core.exceptions import InvalidInputError, RegisterNotFoundError
 from schemas.wms_inbound import InboundError
 from schemas.wms_outbound import INVENTORY_BREAK, OutboundError, OutboundIn, OutboundStatus
 from schemas.wms_outbound import LotPart, PickIn
@@ -135,3 +135,30 @@ def test_no_order_comes_out_of_a_warehouse_not_for_sale(db):
     with pytest.raises(InvalidInputError) as refused:
         wms_outbound.receive_outbound(db, CLIENT, order('PD-7', 5), 'PD-7', VENDER)
     assert refused.value.detail == InboundError.WAREHOUSE_NOT_FOR_SALE.value
+
+
+def test_the_pick_may_take_from_another_location(db):
+    '''30 set aside on R3 N1 and R1 N1; 10 taken from R1 N2 by its label, freed from R1 N1.'''
+    warehouse_id, elements = _stock(db)
+    order_id = int(wms_outbound.receive_outbound(db, CLIENT, order('PD-8', 30), 'PD-8',
+                                                 VENDER).order_id)
+    for where, error, kind in (('A1P1R9N9', OutboundError.LOCATION_NOT_FOUND,
+                                RegisterNotFoundError),
+                               ('a1p1r3n3', OutboundError.LOCATION_LACKS_PRODUCT,
+                                InvalidInputError)):
+        with pytest.raises(kind) as refused:
+            wms_outbound.pick(db, CLIENT, order_id, PickIn(line_number = 1, from_location = where),
+                              MANAGER)
+        assert refused.value.detail == error.value
+    wms_outbound.pick(db, CLIENT, order_id, PickIn(
+        line_number = 1, quantity = 10, from_location = elements[0].locations[1].label_id),
+        MANAGER)
+
+    def left() -> dict[str, float]:
+        return {one.code: one.items[0].quantity
+                for one in wms_stock.warehouse_stock(db, CLIENT, warehouse_id).locations}
+
+    assert left() == {'A1P1R1N1': 49, 'A1P1R1N2': 39, 'A1P1R3N1': 20}
+    done = wms_outbound.pick(db, CLIENT, order_id, PickIn(line_number = 1), MANAGER)
+    assert done.status is OutboundStatus.COMPLETED
+    assert left() == {'A1P1R1N1': 49, 'A1P1R1N2': 39}

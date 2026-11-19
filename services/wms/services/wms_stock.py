@@ -272,6 +272,7 @@ def warehouse_stock(
         level = spot.level.level,
         used_volume_pct = used_volume_pct(spot, held[spot.level.id], products),
         items = [StockItem(sku = products[one.product_id].sku,
+                           name = products[one.product_id].name,
                            supplier = products[one.product_id].supplier.name,
                            lot = lots[one.lot_id].lot_code if one.lot_id else None,
                            expiry_date = lots[one.lot_id].expiry_date if one.lot_id else None,

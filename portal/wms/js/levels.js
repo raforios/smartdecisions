@@ -4,7 +4,7 @@
  * within the warning margin above it, green inside the range and a soft
  * blue above the maximum, so the text stays readable.
  */
-import { escapeHtml } from './ui.js';
+import { escapeHtml, productMarkup } from './ui.js';
 
 const LEVELS = {
     BELOW_MIN: ['En el mínimo', 'level-below'],
@@ -33,7 +33,7 @@ export function alarmMarkup(levels) {
     return `
         <section class="sd-panel stock-alarm"><div class="sd-panel-head"><h2>Alarma de stock</h2></div>
             <ul class="change-list">${alarmed.map((one) => `<li>${levelBadge(one.level)}
-                <span class="code">${escapeHtml(one.sku)}</span> ${escapeHtml(one.supplier)} ·
+                ${productMarkup(one)} ${escapeHtml(one.supplier)} ·
                 <strong>${one.available} u.</strong> disponibles, mínimo ${one.stock_min_uni} u.</li>`).join('')}</ul>
         </section>`;
 }

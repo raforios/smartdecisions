@@ -108,7 +108,7 @@ def stock_levels(
     moved = set(db.scalars(select(Movement.product_id).where(or_(
         Movement.to_level_id.in_(level_ids), Movement.from_level_id.in_(level_ids)))))
     available = _available(db, level_ids)
-    items = [ProductLevel(sku = product.sku, supplier = product.supplier.name,
+    items = [ProductLevel(sku = product.sku, name = product.name, supplier = product.supplier.name,
                           available = round(max(0.0, available[product.id]), 3),
                           stock_min_uni = None if product.stock_min_uni is None
                           else float(product.stock_min_uni),

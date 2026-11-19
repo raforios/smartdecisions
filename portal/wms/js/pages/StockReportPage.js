@@ -9,9 +9,9 @@ import { escapeHtml, selection } from '../ui.js';
 import { downloadSheet } from '../xlsx.js';
 import { levelBadge, levelsBySku, levelText } from '../levels.js';
 
-const HEADERS = ['Ubicación', 'Código', 'Proveedor', 'Lote', 'Vencimiento', 'Cantidad (u.)', 'Stock del producto',
+const HEADERS = ['Ubicación', 'Código', 'Producto', 'Proveedor', 'Lote', 'Vencimiento', 'Cantidad (u.)', 'Stock del producto',
                  'Ocupación del nivel (%)'];
-const WIDTHS = [16, 16, 30, 14, 13, 13, 18, 12];
+const WIDTHS = [16, 16, 30, 30, 14, 13, 13, 18, 12];
 const number = (value) => Number(value).toLocaleString('es-BO', { maximumFractionDigits: 3 });
 
 /** One row per product and lot of each location, by location code. */
@@ -28,6 +28,7 @@ function tableMarkup(rows) {
             <thead><tr>${HEADERS.map((header) => `<th>${header}</th>`).join('')}</tr></thead>
             <tbody>${rows.map((row) => `
                 <tr><td><span class="code">${escapeHtml(row.code)}</span></td><td><span class="code">${escapeHtml(row.sku)}</span></td>
+                    <td>${escapeHtml(row.name || '—')}</td>
                     <td>${escapeHtml(row.supplier)}</td><td class="stock-lot">${escapeHtml(row.lot || '—')}</td><td>${escapeHtml(row.expiry_date || '—')}</td>
                     <td>${number(row.quantity)}</td><td>${levelBadge(row.level)}</td><td>${Math.round(row.used)} %</td></tr>`).join('')}
             </tbody></table></div>`;
@@ -75,7 +76,7 @@ export async function mountStockReport(host, { go, view }) {
     const filter = host.querySelector('#productFilter');
     const shown = () => {
         const wanted = filter.value.trim().toLowerCase();
-        return wanted ? all.filter((row) => `${row.sku} ${row.supplier}`.toLowerCase().includes(wanted)) : all;
+        return wanted ? all.filter((row) => `${row.sku} ${row.name || ''} ${row.supplier}`.toLowerCase().includes(wanted)) : all;
     };
     filter.addEventListener('input', () => {
         host.querySelector('#stockRows').innerHTML = tableMarkup(shown());
@@ -88,7 +89,7 @@ export async function mountStockReport(host, { go, view }) {
         const day = new Date().toISOString().slice(0, 10);
         downloadSheet(`existencias_${current.code}_${day}.xlsx`, {
             name: 'Existencias', headers: HEADERS, widths: WIDTHS,
-            rows: shown().map((row) => [row.code, row.sku, row.supplier, row.lot, row.expiry_date,
+            rows: shown().map((row) => [row.code, row.sku, row.name || '', row.supplier, row.lot, row.expiry_date,
                                         row.quantity, levelText(row.level), Math.round(row.used)])
         });
     });

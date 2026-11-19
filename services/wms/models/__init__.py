@@ -8,6 +8,7 @@ from models import (
     wms,
     wms_history,
     wms_inbound,
+    wms_integration,
     wms_layout,
     wms_layout_history,
     wms_outbound,

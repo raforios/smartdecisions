@@ -65,6 +65,8 @@ class Product(Base):  # pylint: disable=too-few-public-methods
     client = Column(String(120), nullable = False, index = True)
     vender_id = Column(Integer, nullable = False)
     sku = Column(String(60), nullable = False)
+    # VENDER's catalog may not give it: the screens then show the SKU alone.
+    name = Column(String(160), nullable = True)
     supplier_id = parent('wms_suppliers')
     factor = Column(Integer, nullable = False)
     barcode = Column(String(40), nullable = True)

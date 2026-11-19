@@ -6,6 +6,8 @@
     names, never part of the message. Anybody of the client reads the
     receipts to place them.
 '''
+from datetime import date
+
 from sqlalchemy.orm import Session
 from fastapi import APIRouter, Body, Depends, Header, Path, Query, Request, status
 
@@ -15,6 +17,7 @@ from core.security import get_current_owner, get_current_user
 from controllers.wms_inbound import (
     inbound_status_controller,
     list_inbound_controller,
+    list_messages_controller,
     list_products_controller,
     list_wms_suppliers_controller,
     list_vender_warehouses_controller,
@@ -25,6 +28,7 @@ from controllers.wms_inbound import (
     receive_vender_warehouses_controller
 )
 from routes.wms_members import load_caller
+from schemas.wms_integration import MessagesResponse
 from schemas.wms_inbound import (
     CatalogAccepted,
     CatalogFileIn,
@@ -221,4 +225,18 @@ async def list_vender_warehouses_endpoint(
     ''' Endpoint for VENDER's warehouses, each with the layout's warehouse matched to it. '''
     return await list_vender_warehouses_controller(
         db = db, owner = owner, request = request, current_user = current_user
+    )
+
+
+@router.get('/integration-messages', response_model = MessagesResponse)
+async def list_messages_endpoint(
+    request: Request,
+    day: date | None = Query(None, description = 'The day; today when not given.'),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(get_current_owner),
+    current_user: str = Depends(get_current_user)
+) -> MessagesResponse:
+    ''' Endpoint for what VENDER sent on a day: what each message did. '''
+    return await list_messages_controller(
+        db = db, owner = owner, day = day, request = request, current_user = current_user
     )

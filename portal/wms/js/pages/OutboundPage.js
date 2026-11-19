@@ -7,7 +7,7 @@
  */
 import { WmsService, errorText, rejectedText } from '../services/WmsService.js';
 import { elementTypes, listFacilities, listWarehouses, warehouseLayout } from '../store.js';
-import { escapeHtml, notify, selection, stamp } from '../ui.js';
+import { escapeHtml, productMarkup, notify, selection, stamp } from '../ui.js';
 import { PlanEditor } from '../plan.js';
 import { aislePart, planLabel } from '../codes.js';
 import { sampleOrder } from '../samples.js';
@@ -29,7 +29,15 @@ function ordersMarkup(orders, selectedId) {
     }).join('') || '<tr class="empty-row"><td colspan="5">Todavía no llegaron pedidos de salida para este almacén.</td></tr>';
 }
 
-function listMarkup(order) {
+/** Where else the line's product is: each location of the warehouse holding it, with how much it holds. */
+function elsewhere(line, stock) {
+    const reserved = new Set(line.locations.map((spot) => spot.label_id));
+    return stock.locations.flatMap((location) => location.items
+        .filter((item) => item.sku === line.sku && !reserved.has(location.label_id))
+        .map((item) => ({ label: location.label_id, code: location.code, lot: item.lot, quantity: item.quantity })));
+}
+
+function listMarkup(order, stock) {
     if (!order) return '<p class="muted">Selecciona un pedido para ver su lista.</p>';
     return `
         ${order.inventory_break ? `<p class="site-problem">Quiebre de inventario: no hay existencias para todo lo
@@ -39,7 +47,7 @@ function listMarkup(order) {
             const done = left <= 0;
             return `<li class="${done ? 'is-done' : ''}" data-line="${line.line_number}">
                 <div class="pick-head">
-                    <strong>${escapeHtml(line.sku)}</strong>
+                    <strong>${productMarkup(line)}</strong>
                     <span>${line.quantity} u.${line.lot ? ` · lote ${escapeHtml(line.lot)}` : ''}</span>
                     ${line.packages ? `<span class="muted small">${line.packages} paq. + ${line.units} u.</span>` : ''}
                     ${line.shortage > 0 ? `<span class="badge badge-danger">Faltan ${line.shortage}</span>` : ''}
@@ -55,6 +63,11 @@ function listMarkup(order) {
                 <div class="form-actions">
                     <label class="field"><span>Sacado (u.)</span>
                         <input type="number" name="q${line.line_number}" min="0" step="1" value="${left}"></label>
+                    ${elsewhere(line, stock).length ? `<label class="field"><span>Sacado de</span>
+                        <select name="from${line.line_number}"><option value="">Lo apartado</option>
+                        ${elsewhere(line, stock).map((spot) => `<option value="${escapeHtml(spot.label)}">${escapeHtml(spot.code)}
+                            ${spot.lot ? `· lote ${escapeHtml(spot.lot)}` : ''} · ${spot.quantity} u.</option>`).join('')}
+                        </select></label>` : ''}
                     <button type="button" class="btn btn-save btn-small pick" data-btn-icon="check">Sacado</button>
                 </div>`}
             </li>`;
@@ -76,9 +89,10 @@ export async function mountOutbound(host, { go, view }) {
         return;
     }
     selection.warehouse = current.id;
-    const [types, layout, orders] = await Promise.all([
+    const [types, layout, orders, stock] = await Promise.all([
         elementTypes(), warehouseLayout(current),
-        WmsService.listOutbound(current.id).then((answer) => answer.items)]);
+        WmsService.listOutbound(current.id).then((answer) => answer.items),
+        WmsService.warehouseStock(current.id)]);
     const warehouse = layout.warehouse;
     let selectedId = sessionStorage.getItem('wms_order');
     let order = orders.find((one) => one.order_id === selectedId) || null;
@@ -88,7 +102,8 @@ export async function mountOutbound(host, { go, view }) {
             <h1>Salidas · ${escapeHtml(facility.name)}</h1>
             <p>Los pedidos que VENDER envió para este almacén${current.vender_code ? ` (su almacén ${escapeHtml(current.vender_code)})` : ''},
                con las ubicaciones de cada producto: primero el lote pedido y, si no alcanza, lo que vence antes.
-               Marca cada producto al sacarlo, como una lista de compras.</p>
+               Marca cada producto al sacarlo, como una lista de compras; si lo sacas de otra ubicación, elígela
+               en «Sacado de» y lo apartado pasa a esa.</p>
         </div>
         <label class="field warehouse-pick"><span>Almacén</span>
             <select id="warehousePick">${warehouses.map((one) => `<option value="${escapeHtml(one.id)}"
@@ -106,7 +121,7 @@ export async function mountOutbound(host, { go, view }) {
         </section>
         <div class="plan-layout">
             <section class="card plan-card"><div class="plan-host" id="planHost"></div></section>
-            <aside class="card plan-panel" id="pickPanel">${listMarkup(order)}</aside>
+            <aside class="card plan-panel" id="pickPanel">${listMarkup(order, stock)}</aside>
         </div>`;
 
     const reload = () => mountOutbound(host, { go, view });
@@ -137,8 +152,10 @@ export async function mountOutbound(host, { go, view }) {
                 const lineNumber = Number(item.dataset.line);
                 const quantity = Number(String(item.querySelector(`input[name="q${lineNumber}"]`).value).replace(',', '.')) || 0;
                 if (quantity <= 0) return;
+                const from = item.querySelector(`select[name="from${lineNumber}"]`)?.value;
                 try {
-                    const result = await WmsService.pick(order.order_id, { line_number: lineNumber, quantity });
+                    const result = await WmsService.pick(order.order_id, { line_number: lineNumber, quantity,
+                                                                           ...(from ? { from_location: from } : {}) });
                     notify(result.status === 'COMPLETED' ? 'Pedido ejecutado completo.'
                         : result.status === 'SHORT' ? 'Pedido ejecutado con faltante: quiebre de inventario.'
                             : 'Producto marcado como sacado.', result.status === 'SHORT' ? 'error' : 'success');
@@ -159,7 +176,7 @@ export async function mountOutbound(host, { go, view }) {
         sessionStorage.setItem('wms_order', selectedId);
         order = orders.find((one) => one.order_id === selectedId);
         host.querySelector('#orderRows').innerHTML = ordersMarkup(orders, selectedId);
-        host.querySelector('#pickPanel').innerHTML = listMarkup(order);
+        host.querySelector('#pickPanel').innerHTML = listMarkup(order, stock);
         editor.render();
         wirePicks();
     });

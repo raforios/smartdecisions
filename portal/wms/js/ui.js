@@ -100,3 +100,7 @@ export function guardLeave(view, isDirty) {
         return false;
     };
 }
+
+// A product as every screen shows it: its SKU and, when the catalog gave it, its name.
+export const productMarkup = (one) => `<span class="code">${escapeHtml(one.sku)}</span>${one.name
+    ? ` <span class="product-name">${escapeHtml(one.name)}</span>` : ''}`;

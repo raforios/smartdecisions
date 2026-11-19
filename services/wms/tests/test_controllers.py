@@ -43,6 +43,7 @@ from schemas.wms_inbound import (
     SuppliersResponse,
     VenderWarehousesResponse
 )
+from schemas.wms_integration import MessagesResponse
 from schemas.wms_layout import (
     AisleIn,
     CodingIn,
@@ -231,12 +232,14 @@ def test_the_vender_endpoints_return_their_models(
     products = asyncio.run(inbound_controllers.list_products_controller(**common))
     known = asyncio.run(inbound_controllers.list_wms_suppliers_controller(**common))
     theirs = asyncio.run(inbound_controllers.list_vender_warehouses_controller(**common))
+    received = asyncio.run(inbound_controllers.list_messages_controller(day = None, **common))
 
     assert isinstance(accepted, InboundAccepted) and isinstance(status, InboundStatusOut)
     assert isinstance(listed, InboundListResponse) and len(listed.items) == 1
     assert isinstance(products, ProductsResponse) and len(products.items) == 3
     assert isinstance(known, SuppliersResponse) and len(known.items) == 2
     assert isinstance(theirs, VenderWarehousesResponse) and theirs.items[0].warehouse_id
+    assert isinstance(received, MessagesResponse) and len(received.items) == 4
     assert audited[-1] == ('InboundRequest', 'CREATE')
 
 

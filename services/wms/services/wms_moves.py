@@ -259,6 +259,7 @@ def movement_out(
     db.refresh(movement)
     return MovementOut(
         movement_id = movement.id, kind = movement.kind, sku = movement.product.sku,
+        name = movement.product.name,
         lot = movement.lot.lot_code if movement.lot else None, quantity = float(movement.quantity),
         from_code = codes.get(movement.from_level_id) if movement.from_level_id else None,
         to_code = codes.get(movement.to_level_id) if movement.to_level_id else None,
@@ -304,6 +305,7 @@ def _archived_out(row: ArchivedMovement) -> MovementOut:
     '''
     return MovementOut(
         movement_id = row.id, kind = row.kind, sku = row.product.sku,
+        name = row.product.name,
         lot = row.lot.lot_code if row.lot else None, quantity = float(row.quantity),
         from_code = row.from_code, to_code = row.to_code,
         created_by = row.created_by or '', created_at = row.moved_at)

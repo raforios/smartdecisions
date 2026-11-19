@@ -14,7 +14,9 @@
     aside no other order can count on. What cannot be set aside is an
     inventory break: the order carries it and VENDER reads it in the status.
     The warehouse picks product by product, like a shopping list; each pick
-    is a movement out of the locations set aside.
+    is a movement out of the locations set aside or, when the warehouse
+    takes it elsewhere, out of another location that holds it free, where
+    it is set aside instead.
 '''
 from collections import defaultdict
 
@@ -380,14 +382,108 @@ def order_status(
     for line in order.lines:
         asked, picked, short = line_figures(line)
         lines.append(OutboundLineStatus(
-            sku = line.product.sku, lot = line.lot_code, units = float(line.units),
-            packages = float(line.packages), quantity = asked, quantity_done = picked,
-            shortage = short, other_lots = other_lots(line)))
+            sku = line.product.sku, name = line.product.name, lot = line.lot_code,
+            units = float(line.units), packages = float(line.packages), quantity = asked,
+            quantity_done = picked, shortage = short, other_lots = other_lots(line)))
     return OutboundStatusOut(order_id = str(order.id), supplier = order.supplier.code,
                              warehouse_code = warehouse_code_of(order.warehouse),
                              status = order.status,
                              reason = INVENTORY_BREAK if has_break(order) else None,
                              completed_at = order.completed_at, lines = lines)
+
+
+def _location(
+    db: Session,
+    client: str,
+    order: OutboundOrder,
+    name: str
+) -> Spot:
+    '''
+        A location of the order's warehouse, by its label or its code.
+
+        Args:
+            db (Session): The database session.
+            client (str): The company the token names.
+            order (OutboundOrder): The order.
+            name (str): The label or the code, as the warehouse gave it.
+
+        Returns:
+            Spot: The location.
+
+        Raises:
+            RegisterNotFoundError: LOCATION_NOT_FOUND.
+    '''
+    wanted = name.strip()
+    spot = next((one for one in spots_of(db, client, [order.warehouse])
+                 if one.level.label_id == wanted or one.code == wanted.upper()), None)
+    if spot is None:
+        raise RegisterNotFoundError(detail = OutboundError.LOCATION_NOT_FOUND.value)
+    return spot
+
+
+def _release(
+    line: OutboundLine,
+    quantity: float,
+    kept_level_id: int
+) -> None:
+    '''
+        Frees what a line had set aside in its other locations, the last set
+        aside first; a reservation left with nothing, and never picked, goes.
+
+        Args:
+            line (OutboundLine): The line.
+            quantity (float): How much to free, in units.
+            kept_level_id (int): The location it is not freed from.
+    '''
+    for reservation in reversed(list(line.reservations)):
+        if quantity <= _EPSILON:
+            break
+        take = round(min(still_reserved(reservation), quantity), 3)
+        if reservation.level_id == kept_level_id or take <= _EPSILON:
+            continue
+        reservation.quantity = round(float(reservation.quantity) - take, 3)
+        quantity = round(quantity - take, 3)
+        if reservation.quantity <= _EPSILON:
+            line.reservations.remove(reservation)
+
+
+def _move_here(
+    db: Session,
+    line: OutboundLine,
+    spot: Spot,
+    quantity: float
+) -> None:
+    '''
+        Sets aside in a location what the line takes from it beyond what it
+        already had set aside there, freed from its other locations: the
+        line keeps what it had set aside in all.
+
+        Args:
+            db (Session): The database session.
+            line (OutboundLine): The line.
+            spot (Spot): The location the warehouse takes it from.
+            quantity (float): What it takes there, in units.
+
+        Raises:
+            InvalidInputError: LOCATION_LACKS_PRODUCT, when the location does
+                not hold that much of the product free.
+    '''
+    here = sum(still_reserved(one) for one in line.reservations if one.level_id == spot.level.id)
+    missing = round(quantity - here, 3)
+    if missing <= _EPSILON:
+        return
+    free = _candidates(db, line, [spot])
+    if sum(available for _, _, available in free) + _EPSILON < missing:
+        raise InvalidInputError(detail = OutboundError.LOCATION_LACKS_PRODUCT.value)
+    _release(line, missing, spot.level.id)
+    for _, lot_id, available in free:
+        if missing <= _EPSILON:
+            break
+        take = round(min(available, missing), 3)
+        line.reservations.append(Reservation(level_id = spot.level.id, lot_id = lot_id,
+                                             quantity = take))
+        missing = round(missing - take, 3)
+    db.flush()
 
 
 def pick(
@@ -399,7 +495,8 @@ def pick(
 ) -> OutboundStatusOut:
     '''
         Records a product of the order as taken out of the locations set
-        aside for it, oldest expiry first.
+        aside for it, oldest expiry first, or out of the location the
+        warehouse names: what it takes there is set aside there first.
 
         Args:
             db (Session): The database session.
@@ -413,8 +510,9 @@ def pick(
                 is picked.
 
         Raises:
-            InvalidInputError: ORDER_CLOSED or PICK_EXCEEDS_RESERVED.
-            RegisterNotFoundError: ORDER_LINE_NOT_FOUND.
+            InvalidInputError: ORDER_CLOSED, PICK_EXCEEDS_RESERVED or
+                LOCATION_LACKS_PRODUCT.
+            RegisterNotFoundError: ORDER_LINE_NOT_FOUND or LOCATION_NOT_FOUND.
     '''
     order = find_order(db, client, order_id)
     if order.status in (OutboundStatus.COMPLETED, OutboundStatus.SHORT):
@@ -426,7 +524,12 @@ def pick(
     wanted = open_base if data.quantity is None else round(data.quantity, 3)
     if wanted > open_base + _EPSILON:
         raise InvalidInputError(detail = OutboundError.PICK_EXCEEDS_RESERVED.value)
-    for reservation in line.reservations:
+    reservations = line.reservations
+    if data.from_location:
+        spot = _location(db, client, order, data.from_location)
+        _move_here(db, line, spot, wanted)
+        reservations = [one for one in line.reservations if one.level_id == spot.level.id]
+    for reservation in reservations:
         take = round(min(still_reserved(reservation), wanted), 3)
         if take <= _EPSILON:
             continue

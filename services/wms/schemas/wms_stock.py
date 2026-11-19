@@ -81,6 +81,7 @@ class StockItem(BaseModel):
         A product and lot in a location, in units.
     '''
     sku: str
+    name: str | None = Field(..., description = 'The product\'s name, when the catalog gives it.')
     supplier: str = Field(..., description = 'The product\'s supplier, by name.')
     lot: str | None
     expiry_date: date | None
@@ -147,6 +148,7 @@ class MovementOut(BaseModel):
     movement_id: int
     kind: MovementKind
     sku: str
+    name: str | None = Field(..., description = 'The product\'s name, when the catalog gives it.')
     lot: str | None
     quantity: float
     from_code: str | None
@@ -215,6 +217,7 @@ class Suggestion(BaseModel):
     '''
     kind: SuggestionKind
     sku: str
+    name: str | None = Field(..., description = 'The product\'s name, when the catalog gives it.')
     supplier: str = Field(..., description = 'The product\'s supplier, by name.')
     lot: str | None
     expiry_date: date | None
@@ -253,6 +256,7 @@ class ProductLevel(BaseModel):
         catalog gives it no range.
     '''
     sku: str
+    name: str | None = Field(..., description = 'The product\'s name, when the catalog gives it.')
     supplier: str
     available: float
     stock_min_uni: float | None

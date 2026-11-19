@@ -39,6 +39,7 @@ _PACK = 'Medida exterior del paquete; si se vende por unidad, la misma de la uni
 _GUIDE: dict[str, tuple[str, str, str]] = {
     'vender_id': ('Sí', 'Número', 'El Id del producto en tu sistema'),
     'sku': ('Sí', 'Texto', 'El código del producto que llega en los ingresos y salidas'),
+    'name': ('No', 'Texto', 'El nombre del producto, como lo verán las pantallas'),
     'supplier': ('Sí', 'Texto', 'El código del proveedor, ya enviado en la lista de proveedores'),
     'factor': ('Sí', 'Número entero', 'Cuántas unidades trae el paquete; 1 si se vende por unidad'),
     'barcode': ('No', 'Texto', 'El código de barras del producto'),
@@ -57,7 +58,8 @@ _GUIDE: dict[str, tuple[str, str, str]] = {
 # Plausible rows, so the format is understood at a glance: a product sold in
 # packages of 40 and one sold by the unit.
 _SAMPLE_ROWS: list[dict[str, object]] = [
-    {'vender_id': 1, 'sku': 'NUT-GALL-40', 'supplier': 'UNI01', 'factor': 40,
+    {'vender_id': 1, 'sku': 'NUT-GALL-40', 'name': 'Galletas de avena 40 u.',
+     'supplier': 'UNI01', 'factor': 40,
      'barcode': '7771234500012', 'length_cm_uni': 80, 'width_cm_uni': 50, 'height_cm_uni': 15,
      'weight_kg_uni': 40.2, 'length_cm_pack': 120, 'width_cm_pack': 100, 'height_cm_pack': 165,
      'weight_kg_pack': 1630, 'stock_min_uni': 100, 'stock_max_uni': 10000},
@@ -67,7 +69,7 @@ _SAMPLE_ROWS: list[dict[str, object]] = [
      'stock_max_uni': 10000},
 ]
 
-_TEXT = ('sku', 'supplier', 'barcode')
+_TEXT = ('sku', 'name', 'supplier', 'barcode')
 
 
 def build(path: Path) -> list[str]:

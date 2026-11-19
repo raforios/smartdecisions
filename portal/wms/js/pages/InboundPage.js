@@ -12,7 +12,7 @@
  */
 import { WmsService, errorText, rejectedText } from '../services/WmsService.js';
 import { elementTypes, listFacilities, listWarehouses, warehouseLayout } from '../store.js';
-import { escapeHtml, notify, numberOf, selection, stamp } from '../ui.js';
+import { escapeHtml, productMarkup, notify, numberOf, selection, stamp } from '../ui.js';
 import { occupancyOf, occupancyTitle, PlanEditor } from '../plan.js';
 import { aislePart, planLabel } from '../codes.js';
 import { sampleCatalog, sampleReceipt, sampleSuppliers, sampleWarehouses } from '../samples.js';
@@ -41,7 +41,7 @@ function linesMarkup(receipt) {
         const pending = pendingOf(line);
         return `<div class="inbound-line${pending <= 0 ? ' is-done' : ''}" draggable="${pending > 0}"
                      data-line="${index + 1}">
-            <strong>${escapeHtml(line.sku)}</strong>${line.lot ? ` · lote ${escapeHtml(line.lot)}` : ''}
+            <strong>${productMarkup(line)}</strong>${line.lot ? ` · lote ${escapeHtml(line.lot)}` : ''}
             <span>${pending > 0 ? `${pending} u. por ubicar de ${line.quantity}` : `${line.quantity} u. ubicadas`}
                 ${line.packages ? `<span class="muted small">(${line.packages} paq. + ${line.units} u.)</span>` : ''}</span>
             ${line.placements?.length ? `<p class="placed-in">Ubicado en: ${line.placements.map((part) =>
@@ -135,7 +135,7 @@ export async function mountInbound(host, { go, view }) {
         panel.innerHTML = `<h3>${escapeHtml(typeOf(item).name || '')}</h3>${item.locations.map((spot) => {
             const held = byLabel.get(spot.label_id);
             return `<p class="panel-label">${escapeHtml(spot.code)}${held ? ` · ${held.used_volume_pct}% lleno` : ''}</p>
-                ${held ? `<ul class="change-list">${held.items.map((one) => `<li><strong>${escapeHtml(one.sku)}</strong>
+                ${held ? `<ul class="change-list">${held.items.map((one) => `<li><strong>${productMarkup(one)}</strong>
                     ${one.lot ? `lote ${escapeHtml(one.lot)}` : ''} · ${one.quantity} u.</li>`).join('')}</ul>`
                     : '<p class="muted small">Vacío.</p>'}`;
         }).join('')}`;

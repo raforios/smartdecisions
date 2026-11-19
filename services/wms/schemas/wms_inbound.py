@@ -198,6 +198,8 @@ class CatalogItemIn(BaseModel):
     '''
     vender_id: VenderId
     sku: Sku
+    name: Annotated[str | None, BeforeValidator(_as_text)] = Field(
+        None, max_length = 160, description = 'Kept as it was when not given.')
     supplier: Code
     factor: int = Field(..., ge = 1)
     barcode: Annotated[str | None, BeforeValidator(_as_text)] = Field(None, max_length = 40)
@@ -247,6 +249,7 @@ class CatalogColumn:
 CATALOG_COLUMNS: tuple[CatalogColumn, ...] = (
     CatalogColumn('vender_id', 'Id VENDER'),
     CatalogColumn('sku', 'SKU'),
+    CatalogColumn('name', 'Nombre'),
     CatalogColumn('supplier', 'Proveedor'),
     CatalogColumn('factor', 'Factor'),
     CatalogColumn('barcode', 'Código de barras'),
@@ -326,6 +329,7 @@ class LineAsked(BaseModel):
         packages times the product's factor plus the units.
     '''
     sku: str
+    name: str | None = Field(..., description = 'The product\'s name, when the catalog gives it.')
     lot: str | None
     units: float
     packages: float
@@ -358,6 +362,7 @@ class ProductOut(BaseModel):
     product_id: int
     vender_id: int
     sku: str
+    name: str | None = Field(..., description = 'The product\'s name, when the catalog gives it.')
     supplier_code: str
     supplier_name: str
     factor: int

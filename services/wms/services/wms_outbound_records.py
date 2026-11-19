@@ -26,7 +26,8 @@ def _line_view(
     '''
     asked, picked, short = line_figures(line)
     return OutboundLineView(
-        line_number = line.line_number, sku = line.product.sku, lot = line.lot_code,
+        line_number = line.line_number, sku = line.product.sku, name = line.product.name,
+        lot = line.lot_code,
         units = float(line.units), packages = float(line.packages), quantity = asked,
         picked = picked, shortage = short,
         locations = [PickLocation(

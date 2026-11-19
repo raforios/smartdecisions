@@ -38,6 +38,8 @@ class OutboundError(str, Enum):
     ORDER_LINE_NOT_FOUND = 'ORDER_LINE_NOT_FOUND'
     ORDER_CLOSED = 'ORDER_CLOSED'
     PICK_EXCEEDS_RESERVED = 'PICK_EXCEEDS_RESERVED'
+    LOCATION_NOT_FOUND = 'LOCATION_NOT_FOUND'
+    LOCATION_LACKS_PRODUCT = 'LOCATION_LACKS_PRODUCT'
 
 
 class OutboundStatus(str, Enum):
@@ -158,7 +160,11 @@ class OutboundListResponse(BaseModel):
 class PickIn(BaseModel):
     '''
         A product of the order taken out, like a line of a shopping list:
-        everything set aside for it unless a smaller quantity is given.
+        everything set aside for it unless a smaller quantity is given. The
+        warehouse may take it from a location other than those set aside,
+        named by its label or its code, when that location holds it free.
     '''
     line_number: int = Field(..., ge = 1)
     quantity: float | None = Field(None, gt = 0, description = 'In units.')
+    from_location: str | None = Field(None, min_length = 1, max_length = 36,
+                                      description = 'The label or code it was taken from.')

@@ -10,7 +10,7 @@
  */
 import { WmsService, errorText } from '../services/WmsService.js';
 import { elementTypes, listFacilities, listWarehouses, warehouseLayout } from '../store.js';
-import { escapeHtml, notify, selection, stamp } from '../ui.js';
+import { escapeHtml, productMarkup, notify, selection, stamp } from '../ui.js';
 import { occupancyOf, occupancyTitle, PlanEditor } from '../plan.js';
 import { aislePart, planLabel } from '../codes.js';
 
@@ -28,7 +28,7 @@ function suggestionsMarkup(items) {
         <thead><tr><th>Por qué</th><th>Producto</th><th class="numeric">Cantidad</th><th>Desde</th><th>Hasta</th><th></th></tr></thead>
         <tbody>${items.map((one, index) => `<tr>
             <td>${SUGGESTED[one.kind] || escapeHtml(one.kind)}</td>
-            <td><strong>${escapeHtml(one.sku)}</strong>${one.lot ? ` · ${escapeHtml(one.lot)}` : ''}</td>
+            <td><strong>${productMarkup(one)}</strong>${one.lot ? ` · ${escapeHtml(one.lot)}` : ''}</td>
             <td class="numeric">${one.quantity} u.</td>
             <td><span class="code">${escapeHtml(one.from_code)}</span></td>
             <td><span class="code">${escapeHtml(one.to_code)}</span></td>
@@ -39,7 +39,7 @@ function suggestionsMarkup(items) {
 function kardexMarkup(movements) {
     return movements.slice(0, 40).map((one) => `<tr>
         <td>${stamp(one.created_at)}</td><td>${KINDS[one.kind] || escapeHtml(one.kind)}</td>
-        <td><strong>${escapeHtml(one.sku)}</strong>${one.lot ? ` · ${escapeHtml(one.lot)}` : ''}</td>
+        <td><strong>${productMarkup(one)}</strong>${one.lot ? ` · ${escapeHtml(one.lot)}` : ''}</td>
         <td class="numeric">${one.quantity} u.</td>
         <td><span class="code">${escapeHtml(one.from_code || '—')}</span></td>
         <td><span class="code">${escapeHtml(one.to_code || '—')}</span></td>
@@ -132,7 +132,7 @@ export async function mountMovements(host, { go, view }) {
                 ${held ? held.items.map((one, index) => `<div class="move-item" draggable="true"
                         data-label="${escapeHtml(spot.label_id)}" data-index="${index}">
                     <span class="drag-grip" aria-hidden="true">⠿</span>
-                    <strong>${escapeHtml(one.sku)}</strong>${one.lot ? ` lote ${escapeHtml(one.lot)}` : ''}
+                    <strong>${productMarkup(one)}</strong>${one.lot ? ` lote ${escapeHtml(one.lot)}` : ''}
                     · ${one.quantity} u.
                     <button type="button" class="btn btn-ghost btn-small move">Mover</button></div>`).join('')
                     : '<p class="muted small">Vacío.</p>'}
@@ -211,7 +211,7 @@ export async function mountMovements(host, { go, view }) {
     function moveForm(origin, item, targets) {
         panel.innerHTML = `
             <form id="moveForm" class="panel-form" novalidate>
-                <h3>Mover <strong>${escapeHtml(item.sku)}</strong>${item.lot ? ` lote ${escapeHtml(item.lot)}` : ''}</h3>
+                <h3>Mover <strong>${productMarkup(item)}</strong>${item.lot ? ` lote ${escapeHtml(item.lot)}` : ''}</h3>
                 <p>Desde <span class="code">${escapeHtml(codeOf(origin))}</span>, hay ${item.quantity} u..</p>
                 <label class="field"><span>Hasta</span><select name="to">${targets.map((spot) =>
                     `<option value="${escapeHtml(spot.label_id)}">${escapeHtml(spot.code)}</option>`).join('')}</select></label>

@@ -66,13 +66,14 @@ All of them require `Authorization: Bearer <jwt>` unless stated otherwise.
 | `POST` | `/v1/wms/inbound` | VENDER sends a receipt of a supplier into a warehouse (by VENDER's code), its lines by SKU in units and packages; optional header `Idempotency-Key`; answers 202. A line out of the catalog, of another supplier, without quantity or with an expiry not its lot's is set aside with its reason; with none entering, nothing is recorded (REJECTED) |
 | `GET` | `/v1/wms/inbound/{request_id}` | Where a receipt stands, per line how much was placed, in units; never where |
 | `GET` | `/v1/wms/inbound?warehouse_id=` | The receipts to place, of a warehouse, latest first, each line with where each part of it went |
-| `GET` | `/v1/wms/products` | The client's products with their supplier, factor, measures, and whether they stand in the catalog |
+| `GET` | `/v1/wms/products` | The client's products with their name (when the catalog gives it), supplier, factor, measures, and whether they stand in the catalog |
+| `GET` | `/v1/wms/integration-messages?day=` | What VENDER sent on a day (today by default): each message with how many items entered, those set aside with their reason, or the code it was refused with |
 | `GET` | `/v1/wms/inbound/{request_id}/lines/{line_number}/proposal?label_id=` | How much of a line fits where it was dropped and where the rest would go, nearest first (the same rack, then its warehouse by distance); without a location, the locations already holding the product first |
 | `POST` | `/v1/wms/inbound/{request_id}/placements` | Place part or all of a line where the warehouse decided; refused beyond what is pending or what fits; the receipt completes when every line is placed |
 | `POST` | `/v1/wms/outbound` | VENDER sends a dispatch order of a supplier out of a warehouse (never one not for sale); optional header `Idempotency-Key`; accepted (202) with the lines that can enter, set aside at once: the lot asked first, then the other lots, oldest expiry first; the rest set aside with its reason |
 | `GET` | `/v1/wms/outbound/{order_id}` | Where an order stands for VENDER: per line done, short and what was set aside of another lot; `reason: INVENTORY_BREAK` when it fell short |
 | `GET` | `/v1/wms/outbound?warehouse_id=` | The orders to pick, each line with the locations set aside (code, lot, expiry, quantity) |
-| `POST` | `/v1/wms/outbound/{order_id}/picks` | A product of the order taken out, like a shopping list (all set aside, or less); the order ends COMPLETED or SHORT |
+| `POST` | `/v1/wms/outbound/{order_id}/picks` | A product of the order taken out, like a shopping list (all set aside, or less), or out of another location named by `from_location` (label or code) that holds it free, where it is set aside instead; the order ends COMPLETED or SHORT |
 | `POST` | `/v1/wms/movements` | Move part of what a location holds to another one, within what fits there; what is set aside for an order does not move. With `vehicle_id`, also the trips: the weight over what the vehicle carries, rounded up |
 | `POST` | `/v1/wms/movements/swap` | Two locations exchange what they hold straight, each way recorded; if one does not fit where the other was, nothing moves. With `vehicle_id`, also the trips |
 | `GET` | `/v1/wms/warehouses/{warehouse_id}/suggestions` | Moves that would reorganize a warehouse, only suggestions: a product and lot spread over two locations comes together, what expires first comes down to a first level, a level below `WMS_NEARLY_EMPTY_PCT` goes into another that holds something. A location gives or takes, never both; what an order set aside is left out |
@@ -108,8 +109,9 @@ Inside a warehouse everything is in metres on the warehouse's own plan: x along 
 | `wms_layout_changes` | Each change of a version: entity, action, code before and after |
 | `wms_suppliers` | A supplier of the client as VENDER keeps it: VENDER's id, code, name |
 | `wms_vender_warehouses` | A warehouse as VENDER keeps it: VENDER's id, code, description, point, whether it is for sale; `wms_warehouses.vender_warehouse_id` matches a layout's warehouse to it |
-| `wms_products` | A product of the client's catalog by VENDER's id and SKU: supplier, factor, barcode, outer measures of the unit and the package, active (withdrawn, never deleted) |
+| `wms_products` | A product of the client's catalog by VENDER's id and SKU: its name when the catalog gives it, supplier, factor, barcode, outer measures of the unit and the package, active (withdrawn, never deleted) |
 | `wms_lots` | Its lots with their dates |
+| `wms_integration_messages`, `wms_integration_issues` | Each message VENDER sent: kind, channel, who, when, how many entered, the receipt or order it created or the code it was refused with; and each item it set aside with its reason |
 | `wms_inbound_requests` | A receipt from VENDER: warehouse, supplier, date, description, idempotency key and the hash of what arrived, status |
 | `wms_inbound_lines` | Its lines: product, lot, units and packages |
 | `wms_vehicles` | A facility's forklifts or similar: name, what it carries in kg, active |

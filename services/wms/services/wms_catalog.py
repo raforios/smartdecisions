@@ -49,7 +49,8 @@ def _save(
 ) -> None:
     '''
         Writes the catalog's data on the product, taken again if it was
-        withdrawn; a SKU changed under the same id is logged, its trace.
+        withdrawn; a name not given keeps the one it had; a SKU changed under
+        the same id is logged, its trace.
 
         Args:
             product (Product): The row, new or recorded.
@@ -59,6 +60,8 @@ def _save(
     '''
     for field in PRODUCT_FIELDS:
         setattr(product, field, getattr(item, field))
+    if item.name is not None:
+        product.name = item.name
     product.supplier = supplier
     product.active = True
     if old_sku is not None and old_sku != item.sku:
