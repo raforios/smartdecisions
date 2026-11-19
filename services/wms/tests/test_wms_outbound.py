@@ -132,9 +132,9 @@ def test_no_order_comes_out_of_a_warehouse_not_for_sale(db):
     _stock(db)
     wms_vender.receive_vender_warehouses(db, CLIENT, vender_warehouses(
         {'Id': 1, 'code': '1', 'description': 'Almacen Central', 'sale': False}), VENDER)
-    with pytest.raises(InvalidInputError) as refused:
-        wms_outbound.receive_outbound(db, CLIENT, order('PD-7', 5), 'PD-7', VENDER)
-    assert refused.value.detail == InboundError.WAREHOUSE_NOT_FOR_SALE.value
+    refused = wms_outbound.receive_outbound(db, CLIENT, order('PD-7', 5), 'PD-7', VENDER)
+    assert (refused.order_id, refused.status, refused.reason) == (
+        None, OutboundStatus.REJECTED, InboundError.WAREHOUSE_NOT_FOR_SALE)
 
 
 def test_the_pick_may_take_from_another_location(db):

@@ -315,12 +315,15 @@ class InboundIn(DocumentIn):
 class InboundAccepted(BaseModel):
     '''
         The immediate answer to VENDER: the lines that entered and those set
-        aside, with the receipt's id to ask for its status.
+        aside, with the receipt's id to ask for its status; REJECTED with the
+        reason when it was refused whole.
     '''
     request_id: str | None
     status: InboundStatus
     lines_received: int
     lines_rejected: list[LineRejected]
+    reason: InboundError | None = Field(None, description = (
+        'Why it was refused whole; its lines are not checked then.'))
 
 
 class LineAsked(BaseModel):

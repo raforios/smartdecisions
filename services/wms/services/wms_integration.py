@@ -1,16 +1,13 @@
 '''
     The record of what VENDER sends, so the client sees its integration at
     work: each message with how many of its items entered, those set aside
-    with their reason, and the code of one refused whole.
+    with their reason, and the reason of one refused whole.
 
-    A message that enters is recorded in its own transaction, with what it
-    did. One refused whole would roll its transaction back with its record,
-    so the refusal is the one case a service ends the transaction itself:
-    what the refused operation did is rolled back, the record is committed
-    alone, and the refusal goes on to VENDER. It uses the operation's own
-    session: the Lambda's pool holds a single connection, and a second
-    session would wait for it. A message the API cannot even read (a field missing or of the
-    wrong type) never reaches the service and is not recorded.
+    The record is written in the message's own transaction: a receipt or an
+    order refused whole is an answer (REJECTED with its reason), not an
+    error, so the transaction ends well and keeps it. A message the API
+    cannot even read (a field missing or of the wrong type) never reaches
+    the service and is not recorded.
 '''
 from collections.abc import Callable
 from datetime import date, datetime, time, timedelta
@@ -19,12 +16,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core.db_connection import TIMEZONE
-from core.exceptions import (
-    InvalidInputError,
-    RegisterAlreadyExistsError,
-    RegisterNotFoundError,
-    ResourceNotFoundError
-)
 from core.logger_config import custom_logger as logger
 from models.wms_integration import IntegrationMessage, MessageIssue
 from schemas.wms_inbound import CatalogAccepted, InboundAccepted, LineRejected, MastersAccepted
@@ -33,21 +24,17 @@ from schemas.wms_outbound import OutboundAccepted
 
 type Accepted = MastersAccepted | CatalogAccepted | InboundAccepted | OutboundAccepted
 
-# What refuses a message whole: its detail is the code of the reason.
-_REFUSALS = (InvalidInputError, RegisterAlreadyExistsError, RegisterNotFoundError,
-             ResourceNotFoundError)
-
 
 def _record(
     sender: MessageFrom,
-    result: Accepted | None
+    result: Accepted
 ) -> IntegrationMessage:
     '''
         The record of a message, from what the service answered.
 
         Args:
             sender (MessageFrom): The client, who sent it, its kind and channel.
-            result (Accepted | None): What it did; None when it was refused.
+            result (Accepted): What the service answered.
 
         Returns:
             IntegrationMessage: The row, not yet added.
@@ -66,6 +53,7 @@ def _record(
         rejected = result.lines_rejected
         document = result.request_id if isinstance(result, InboundAccepted) else result.order_id
         message.document_id = int(document) if document else None
+        message.refused = result.reason
     message.issues = [MessageIssue(line_number = one.line_number, code = one.code[:60],
                                    reason = one.reason) for one in rejected]
     return message
@@ -77,9 +65,7 @@ def take_message[T: Accepted](
     receive: Callable[[], T]
 ) -> T:
     '''
-        Runs the service that takes a message and records what it did; a
-        refusal is committed alone, after rolling back what the refused
-        operation did, and goes on to VENDER.
+        Runs the service that takes a message and records what it did.
 
         Args:
             db (Session): The operation's session.
@@ -89,15 +75,7 @@ def take_message[T: Accepted](
         Returns:
             T: What the service answered, unchanged.
     '''
-    try:
-        result = receive()
-    except _REFUSALS as refusal:
-        refused = _record(sender, None)
-        refused.refused = str(refusal.detail)[:60]
-        db.rollback()
-        db.add(refused)
-        db.commit()
-        raise
+    result = receive()
     db.add(_record(sender, result))
     db.flush()
     return result

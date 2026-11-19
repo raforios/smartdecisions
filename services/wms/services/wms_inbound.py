@@ -9,15 +9,18 @@
     of another supplier, no quantity, an expiry that is not its lot's) is set
     aside with its reason and the rest enters. When VENDER sends an
     idempotency key, a resend under it answers the same and records nothing;
-    another message under that key is refused. VENDER only learns whether a
+    another message under that key is refused. A receipt refused whole is an
+    answer like any other (REJECTED with its reason), never an HTTP error, so
+    the record of what VENDER sent keeps it. VENDER only learns whether a
     receipt was processed, never where it went.
 '''
 import hashlib
+from dataclasses import dataclass
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.exceptions import RegisterAlreadyExistsError, RegisterNotFoundError
+from core.exceptions import RegisterNotFoundError
 from core.logger_config import custom_logger as logger
 from models.wms import Warehouse
 from models.wms_inbound import InboundLine, InboundRequest, Lot, Product, Supplier
@@ -62,32 +65,6 @@ def warehouse_code_of(warehouse: Warehouse) -> str:
             warehouse (Warehouse): The warehouse.
     '''
     return warehouse.vender_warehouse.code if warehouse.vender_warehouse else ''
-
-
-def document_parties(
-    db: Session,
-    client: str,
-    data: DocumentIn
-) -> tuple[Warehouse, Supplier]:
-    '''
-        The warehouse and the supplier a receipt or an order names.
-
-        Args:
-            db (Session): The database session.
-            client (str): The company the token names.
-            data (DocumentIn): The receipt or order.
-
-        Raises:
-            RegisterNotFoundError: WAREHOUSE_NOT_MATCHED (no warehouse of the
-                layout is matched to that code) or SUPPLIER_NOT_FOUND.
-    '''
-    warehouse = document_warehouse(db, client, data.warehouse_code)
-    if warehouse is None:
-        raise RegisterNotFoundError(detail = InboundError.WAREHOUSE_NOT_MATCHED.value)
-    supplier = find_supplier(db, client, data.supplier)
-    if supplier is None:
-        raise RegisterNotFoundError(detail = InboundError.SUPPLIER_NOT_FOUND.value)
-    return warehouse, supplier
 
 
 def lot_of(
@@ -260,15 +237,31 @@ def still_rejected(
     return [one for one in rejected if one.line_number not in entered]
 
 
-def check_request(
+@dataclass(frozen = True)
+class DocumentCheck:
+    '''
+        What a receipt or an order from VENDER finds before it enters: the
+        hash of what arrived, what was recorded under its key, its warehouse
+        and its supplier, and why it is refused whole, if it is.
+    '''
+    digest: str
+    sent: InboundRequest | OutboundOrder | None
+    warehouse: Warehouse | None
+    supplier: Supplier | None
+    refused: InboundError | None
+
+
+def check_document(
     db: Session,
     target: tuple[str, type[InboundRequest] | type[OutboundOrder]],
     data: DocumentIn,
     idempotency_key: str | None
-) -> tuple[str, InboundRequest | OutboundOrder | None]:
+) -> DocumentCheck:
     '''
-        The hash of a message from VENDER and what was already recorded
-        under its key, when it sent one: a receipt or an order.
+        Checks a receipt or an order as a whole: another message under a key
+        already used (DUPLICATE_REQUEST), a warehouse code no warehouse of the
+        layout is matched to (WAREHOUSE_NOT_MATCHED) or a supplier not
+        received (SUPPLIER_NOT_FOUND) refuse it whole, the first that applies.
 
         Args:
             db (Session): The database session.
@@ -277,18 +270,25 @@ def check_request(
             data (DocumentIn): The message.
             idempotency_key (str | None): The `Idempotency-Key` header.
 
-        Raises:
-            RegisterAlreadyExistsError: DUPLICATE_REQUEST.
+        Returns:
+            DocumentCheck: What it found, with the reason when it is refused.
     '''
     client, model = target
     digest = hashlib.sha256(data.model_dump_json().encode()).hexdigest()
-    if not idempotency_key or not idempotency_key.strip():
-        return digest, None
+    key = clean_key(idempotency_key)
     sent = db.scalar(select(model).where(model.client == client,
-                                         model.idempotency_key == idempotency_key))
-    if sent is not None and sent.request_hash != digest:
-        raise RegisterAlreadyExistsError(detail = InboundError.DUPLICATE_REQUEST.value)
-    return digest, sent
+                                         model.idempotency_key == key)) if key else None
+    warehouse = document_warehouse(db, client, data.warehouse_code)
+    supplier = find_supplier(db, client, data.supplier)
+    refused = next((reason for reason, failed in (
+        (InboundError.DUPLICATE_REQUEST, sent is not None and sent.request_hash != digest),
+        (InboundError.WAREHOUSE_NOT_MATCHED, warehouse is None),
+        (InboundError.SUPPLIER_NOT_FOUND, supplier is None)) if failed), None)
+    if refused is not None:
+        error_msg = (f'{model.__tablename__} message of {client} for warehouse '
+                     f'{data.warehouse_code} refused whole: {refused.value}.')
+        logger.warning(error_msg)
+    return DocumentCheck(digest, sent, warehouse, supplier, refused)
 
 
 def clean_key(idempotency_key: str | None) -> str | None:
@@ -320,24 +320,25 @@ def receive_inbound(
 
         Returns:
             InboundAccepted: The receipt's id, its status, its lines and those
-                set aside; REJECTED with no id when none entered.
-
-        Raises:
-            RegisterAlreadyExistsError: DUPLICATE_REQUEST.
-            RegisterNotFoundError: WAREHOUSE_NOT_MATCHED or SUPPLIER_NOT_FOUND.
+                set aside; REJECTED with no id when none entered, or with the
+                reason when it was refused whole.
     '''
-    digest, sent = check_request(db, (client, InboundRequest), data, idempotency_key)
-    warehouse, supplier = document_parties(db, client, data)
+    check = check_document(db, (client, InboundRequest), data, idempotency_key)
+    if check.refused is not None:
+        return InboundAccepted(request_id = None, status = InboundStatus.REJECTED,
+                               lines_received = 0, lines_rejected = [], reason = check.refused)
+    warehouse, supplier = check.warehouse, check.supplier
     entering, rejected = _sort_lines(db, client, data, supplier)
-    if sent is not None:
-        return _accepted(sent, still_rejected(sent, rejected))
+    if check.sent is not None:
+        return _accepted(check.sent, still_rejected(check.sent, rejected))
     if not entering:
         return InboundAccepted(request_id = None, status = InboundStatus.REJECTED,
                                lines_received = 0, lines_rejected = rejected)
     request = InboundRequest(
         client = client, warehouse_id = warehouse.id, supplier_id = supplier.id,
         document_date = data.document_date, description = data.description,
-        idempotency_key = clean_key(idempotency_key), request_hash = digest, received_by = user)
+        idempotency_key = clean_key(idempotency_key), request_hash = check.digest,
+        received_by = user)
     request.lines.extend(_lines(db, entering))
     db.add(request)
     db.flush()

@@ -18,7 +18,7 @@ class IntegrationMessage(Base):  # pylint: disable=too-few-public-methods
         its items entered and, for a catalog, how many products it withdrew.
         `document_id` is the receipt or order it created, without a key: a
         receipt or order deleted with its warehouse leaves the record.
-        `refused` is the code of a message that entered nothing at all.
+        `refused` is why a receipt or an order was refused whole.
     '''
     __tablename__ = 'wms_integration_messages'
 
@@ -31,7 +31,7 @@ class IntegrationMessage(Base):  # pylint: disable=too-few-public-methods
     accepted = Column(Integer, nullable = False)
     withdrawn = Column(Integer, nullable = True)
     document_id = Column(Integer, nullable = True)
-    refused = Column(String(60), nullable = True)
+    refused = Column(enum_of(InboundError), nullable = True)
 
     issues = relationship('MessageIssue', order_by = 'MessageIssue.line_number',
                           cascade = 'all, delete-orphan')

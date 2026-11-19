@@ -20,6 +20,7 @@ from schemas.wms_inbound import (
     DocumentIn,
     DocumentSummary,
     EitherDateOrNone,
+    InboundError,
     LineAsked,
     LineProgress,
     LineRejected
@@ -46,7 +47,8 @@ class OutboundStatus(str, Enum):
     '''
         Where an order stands: received, being picked, picked whole, or
         picked with a shortfall (an inventory break). REJECTED only answers
-        an order none of whose lines entered: nothing is recorded.
+        an order refused whole or none of whose lines entered: nothing is
+        recorded.
     '''
     RECEIVED = 'RECEIVED'
     IN_PROGRESS = 'IN_PROGRESS'
@@ -84,6 +86,8 @@ class OutboundAccepted(BaseModel):
     status: OutboundStatus
     lines_received: int
     lines_rejected: list[LineRejected]
+    reason: InboundError | None = Field(None, description = (
+        'Why it was refused whole; its lines are not checked then.'))
 
 
 class LotPart(BaseModel):

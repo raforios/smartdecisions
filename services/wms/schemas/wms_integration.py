@@ -8,7 +8,7 @@ from enum import Enum
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from schemas.wms_inbound import LineRejected
+from schemas.wms_inbound import InboundError, LineRejected
 
 
 class MessageKind(str, Enum):
@@ -47,8 +47,8 @@ class MessageFrom(BaseModel):
 class MessageOut(BaseModel):
     '''
         A message received: when, from whom, how many of its items entered,
-        and those set aside with their reason; `refused` is the code of a
-        message that did not enter at all.
+        and those set aside with their reason; `refused` is why a receipt or
+        an order was refused whole.
     '''
     message_id: int
     kind: MessageKind
@@ -58,7 +58,7 @@ class MessageOut(BaseModel):
     accepted: int
     withdrawn: int | None = Field(..., description = 'Products the catalog no longer had.')
     document_id: int | None = Field(..., description = 'The receipt or order it created.')
-    refused: str | None
+    refused: InboundError | None
     rejected: list[LineRejected]
 
 

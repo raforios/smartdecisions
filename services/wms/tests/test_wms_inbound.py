@@ -155,9 +155,9 @@ def test_a_resend_records_nothing_and_another_message_is_refused(db):
     first = wms_inbound.receive_inbound(db, CLIENT, receipt(), 'NI-000123', VENDER)
     again = wms_inbound.receive_inbound(db, CLIENT, receipt(), 'NI-000123', VENDER)
     assert again.request_id == first.request_id
-    with pytest.raises(RegisterAlreadyExistsError) as other:
-        wms_inbound.receive_inbound(db, CLIENT, receipt(quantity = 10), 'NI-000123', VENDER)
-    assert other.value.detail == InboundError.DUPLICATE_REQUEST.value
+    other = wms_inbound.receive_inbound(db, CLIENT, receipt(quantity = 10), 'NI-000123', VENDER)
+    assert (other.request_id, other.status, other.reason) == (
+        None, InboundStatus.REJECTED, InboundError.DUPLICATE_REQUEST)
     wms_inbound.receive_inbound(db, CLIENT, receipt(), None, VENDER)
     assert len(wms_inbound_records.list_inbound(db, CLIENT, None).items) == 2
 
@@ -247,17 +247,16 @@ def test_a_warehouse_of_the_layout_is_one_of_vender(db):
 
 
 def test_a_receipt_that_cannot_be_placed_is_refused(db):
-    '''A code no warehouse is matched to, an unknown supplier, no line that can enter.'''
+    '''Refused whole, with its reason: a code no warehouse is matched to, an unknown supplier.'''
     facility_id = wms.create_facility(db, CLIENT, facility_in(), MANAGER).facility_id
     load_catalog(db)
-    with pytest.raises(RegisterNotFoundError) as unmatched:
-        wms_inbound.receive_inbound(db, CLIENT, receipt(), 'K-1', VENDER)
-    assert unmatched.value.detail == InboundError.WAREHOUSE_NOT_MATCHED.value
+    unmatched = wms_inbound.receive_inbound(db, CLIENT, receipt(), 'K-1', VENDER)
+    assert (unmatched.request_id, unmatched.status, unmatched.reason) == (
+        None, InboundStatus.REJECTED, InboundError.WAREHOUSE_NOT_MATCHED)
     matched_warehouse(db, facility_id)
     stranger = InboundIn.model_validate({**receipt().model_dump(), 'supplier': 'XX'})
-    with pytest.raises(RegisterNotFoundError) as no_supplier:
-        wms_inbound.receive_inbound(db, CLIENT, stranger, 'K-2', VENDER)
-    assert no_supplier.value.detail == InboundError.SUPPLIER_NOT_FOUND.value
+    no_supplier = wms_inbound.receive_inbound(db, CLIENT, stranger, 'K-2', VENDER)
+    assert no_supplier.reason == InboundError.SUPPLIER_NOT_FOUND
     empty = wms_inbound.receive_inbound(db, CLIENT, receipt(units = 0), 'K-3', VENDER)
     assert (empty.request_id, empty.status, empty.lines_rejected[0].reason) == (
         None, InboundStatus.REJECTED, InboundError.QUANTITY_REQUIRED)

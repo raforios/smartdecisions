@@ -2,7 +2,9 @@
     Dispatch orders from VENDER and how the warehouse picks them.
 
     An order is of one supplier out of one warehouse, never one whose VENDER
-    warehouse is not for sale. It is accepted with the lines that can enter:
+    warehouse is not for sale: that one, like one for no warehouse or no
+    supplier, is refused whole, an answer with its reason and never an HTTP
+    error. It is accepted with the lines that can enter:
     a line whose product is not in the catalog or is another supplier's, that
     brings no quantity, or whose expiry is not its lot's is set aside with
     its reason. A product withdrawn from the catalog is still dispatched from
@@ -45,9 +47,8 @@ from schemas.wms_outbound import (
 from schemas.wms_stock import MovementKind
 from services.wms import code_order
 from services.wms_inbound import (
-    check_request,
+    check_document,
     clean_key,
-    document_parties,
     line_reason,
     products_of,
     still_rejected,
@@ -225,26 +226,26 @@ def _sort_lines(
     return entering, rejected
 
 
-def _check_for_sale(
+def _not_for_sale(
     warehouse: Warehouse,
     client: str
-) -> None:
+) -> InboundError | None:
     '''
-        Refuses an order out of a warehouse VENDER keeps not for sale
+        Why an order cannot come out of a warehouse VENDER keeps not for sale
         (prizes, exchanges, expired…): its stock only moves inside the WMS.
 
         Args:
             warehouse (Warehouse): The warehouse, matched to VENDER's.
             client (str): The company the token names.
 
-        Raises:
-            InvalidInputError: WAREHOUSE_NOT_FOR_SALE.
+        Returns:
+            InboundError | None: WAREHOUSE_NOT_FOR_SALE, or None when it is for sale.
     '''
-    if not warehouse.vender_warehouse.sale:
-        error_msg = (f'Order of {client} out of warehouse {warehouse.code} refused: '
-                     f'it is not for sale.')
-        logger.warning(error_msg)
-        raise InvalidInputError(detail = InboundError.WAREHOUSE_NOT_FOR_SALE.value)
+    if warehouse.vender_warehouse.sale:
+        return None
+    error_msg = f'Order of {client} out of warehouse {warehouse.code} refused: it is not for sale.'
+    logger.warning(error_msg)
+    return InboundError.WAREHOUSE_NOT_FOR_SALE
 
 
 def _set_aside_all(
@@ -293,16 +294,15 @@ def receive_outbound(
 
         Returns:
             OutboundAccepted: The order's id, its status, its lines and those
-                set aside; REJECTED with no id when none entered.
-
-        Raises:
-            InvalidInputError: WAREHOUSE_NOT_FOR_SALE.
-            RegisterAlreadyExistsError: DUPLICATE_REQUEST.
-            RegisterNotFoundError: WAREHOUSE_NOT_MATCHED or SUPPLIER_NOT_FOUND.
+                set aside; REJECTED with no id when none entered, or with the
+                reason when it was refused whole.
     '''
-    digest, sent = check_request(db, (client, OutboundOrder), data, idempotency_key)
-    warehouse, supplier = document_parties(db, client, data)
-    _check_for_sale(warehouse, client)
+    check = check_document(db, (client, OutboundOrder), data, idempotency_key)
+    refused = check.refused or _not_for_sale(check.warehouse, client)
+    if refused is not None:
+        return OutboundAccepted(order_id = None, status = OutboundStatus.REJECTED,
+                                lines_received = 0, lines_rejected = [], reason = refused)
+    warehouse, supplier, sent = check.warehouse, check.supplier, check.sent
     entering, rejected = _sort_lines(db, client, data, supplier)
     if sent is not None:
         return OutboundAccepted(order_id = str(sent.id), status = sent.status,
@@ -318,7 +318,8 @@ def receive_outbound(
         customer_code = data.customer.code if data.customer else None,
         customer_name = data.customer.name if data.customer else None,
         route_code = data.route_code, truck_code = data.truck_code,
-        idempotency_key = clean_key(idempotency_key), request_hash = digest, received_by = user)
+        idempotency_key = clean_key(idempotency_key), request_hash = check.digest,
+        received_by = user)
     db.add(order)
     _set_aside_all(db, order, entering, spots_of(db, client, [warehouse]))
     message = (f'{user} sent order {order.id} of {supplier.code} from warehouse '

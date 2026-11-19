@@ -5,7 +5,7 @@
  * product by product like a shopping list. A part set aside of another lot
  * says so; an order that could not be set aside whole is an inventory break.
  */
-import { WmsService, errorText, rejectedText } from '../services/WmsService.js';
+import { WmsService, errorText, reasonText, rejectedText } from '../services/WmsService.js';
 import { elementTypes, listFacilities, listWarehouses, warehouseLayout } from '../store.js';
 import { escapeHtml, productMarkup, notify, selection, stamp } from '../ui.js';
 import { PlanEditor } from '../plan.js';
@@ -189,7 +189,8 @@ export async function mountOutbound(host, { go, view }) {
             }
             const accepted = await WmsService.sendOutbound(sampleOrder(current.vender_code), `SIM-${Date.now()}`);
             if (!accepted.order_id) {
-                notify(`No entró el pedido: ${rejectedText(accepted.lines_rejected)}.`, 'error');
+                notify(`No entró el pedido: ${accepted.reason ? reasonText(accepted.reason)
+                    : rejectedText(accepted.lines_rejected)}.`, 'error');
                 return;
             }
             sessionStorage.setItem('wms_order', accepted.order_id);

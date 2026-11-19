@@ -10,7 +10,7 @@
  * the warehouse gets its proposal beside itself without dragging;
  * «Proponer» asks for it on any line.
  */
-import { WmsService, errorText, rejectedText } from '../services/WmsService.js';
+import { WmsService, errorText, reasonText, rejectedText } from '../services/WmsService.js';
 import { elementTypes, listFacilities, listWarehouses, warehouseLayout } from '../store.js';
 import { escapeHtml, productMarkup, notify, numberOf, selection, stamp } from '../ui.js';
 import { occupancyOf, occupancyTitle, PlanEditor } from '../plan.js';
@@ -317,7 +317,8 @@ export async function mountInbound(host, { go, view }) {
             }
             const accepted = await WmsService.sendInbound(sampleReceipt(current.vender_code), `SIM-${Date.now()}`);
             if (!accepted.request_id) {
-                notify(`No entró el ingreso: ${rejectedText(accepted.lines_rejected)}.`, 'error');
+                notify(`No entró el ingreso: ${accepted.reason ? reasonText(accepted.reason)
+                    : rejectedText(accepted.lines_rejected)}.`, 'error');
                 return;
             }
             sessionStorage.setItem('wms_receipt', accepted.request_id);
