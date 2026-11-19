@@ -30,6 +30,8 @@ const OUTLINE_STYLE = { color: '#12796f', weight: 3, fillColor: '#12796f', fillO
 const SHAPE_STYLES = {
     site: { color: '#f2c94c', weight: 2, dashArray: '8 6', fill: false, interactive: false },
     warehouse: { color: '#5aa2f0', weight: 2, fillColor: '#2f6fb5', fillOpacity: 0.35 },
+    // A warehouse VENDER keeps not for sale (prizes, exchanges, expired…), in amber.
+    noSale: { color: '#e8a33c', weight: 2, fillColor: '#c47f1a', fillOpacity: 0.4 },
     selected: { color: '#12796f', weight: 3, fillColor: '#12796f', fillOpacity: 0.35 }
 };
 

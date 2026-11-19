@@ -19,11 +19,12 @@ const WAREHOUSES = [
     { Id: 2, code: '2', description: 'Almacen Danados', lat: '0', lon: '0', sale: false }
 ];
 
-/** A product: its unit and its package of `factor` units, with outer measures in cm and kg. */
+/** A product: its unit and its package of `factor` units, outer measures in cm and kg, and its stock range. */
 const product = (id, sku, supplier, factor, unit, pack, barcode = '') => ({
     Id: id, sku, supplier, factor, barcode,
     length_cm_uni: unit[0], width_cm_uni: unit[1], height_cm_uni: unit[2], weight_kg_uni: unit[3],
-    length_cm_pack: pack[0], width_cm_pack: pack[1], height_cm_pack: pack[2], weight_kg_pack: pack[3]
+    length_cm_pack: pack[0], width_cm_pack: pack[1], height_cm_pack: pack[2], weight_kg_pack: pack[3],
+    stockMinUni: 100, stockMaxUni: 1000
 });
 
 const PRODUCTS = [

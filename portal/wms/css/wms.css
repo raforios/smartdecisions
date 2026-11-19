@@ -291,3 +291,13 @@
 }
 .home-dialog::backdrop { background: rgb(0 0 0 / 0.45); }
 .home-level { display: grid; gap: 0.35rem; padding: 0.6rem 0; border-top: 1px solid var(--border); }
+
+/* A warehouse VENDER keeps not for sale: the same amber as its outline on the map. */
+.sale-band {
+    display: inline-block;
+    padding: 0.25rem 0.75rem;
+    border-radius: var(--radius-sm, 6px);
+    background: #fbe7c4;
+    color: #7a4b07;
+    font-weight: 600;
+}

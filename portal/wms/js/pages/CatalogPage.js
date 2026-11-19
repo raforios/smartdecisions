@@ -23,7 +23,7 @@ function productsMarkup(products) {
     return `
         <div class="table-wrapper"><table class="data-table">
             <thead><tr><th>Id</th><th>SKU</th><th>Proveedor</th><th class="numeric">Factor</th><th>Unidad</th>
-                <th>Paquete</th><th>Código de barras</th><th>Estado</th></tr></thead>
+                <th>Paquete</th><th>Mín. – máx. (u.)</th><th>Código de barras</th><th>Estado</th></tr></thead>
             <tbody>${products.map((one) => `
                 <tr>
                     <td>${one.vender_id}</td>
@@ -32,6 +32,7 @@ function productsMarkup(products) {
                     <td class="numeric">${one.factor}</td>
                     <td>${measures(one, 'uni')}</td>
                     <td>${one.factor > 1 ? measures(one, 'pack') : '<span class="muted">por unidad</span>'}</td>
+                    <td>${one.stock_min_uni ?? '—'} – ${one.stock_max_uni ?? '—'}</td>
                     <td>${escapeHtml(one.barcode || '—')}</td>
                     <td><span class="badge ${one.active ? 'badge-info' : 'badge-muted'}">${one.active ? 'Activo' : 'De baja'}</span></td>
                 </tr>`).join('')}

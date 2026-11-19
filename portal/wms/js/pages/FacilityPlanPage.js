@@ -25,8 +25,9 @@ import {
 const shapesOf = (facility, warehouses, selectedId) => [
     { id: facility.id, kind: 'site', points: facility.boundary },
     ...warehouses.filter((one) => one.boundary).map((one) => ({
-        id: one.id, kind: one.id === selectedId ? 'selected' : 'warehouse', points: one.boundary,
-        label: one.code
+        id: one.id, points: one.boundary,
+        kind: one.id === selectedId ? 'selected' : one.sale === false ? 'noSale' : 'warehouse',
+        label: one.sale === false ? `${one.code} · sin venta` : one.code
     }))
 ];
 

@@ -65,6 +65,7 @@ export async function mountWarehouse(host, { go, view }) {
         <header class="sd-page-head"><div>
             <h1>${escapeHtml(warehouse.code)} · ${escapeHtml(warehouse.name)}
                 ${warehouse.in_use ? '<span class="badge badge-info">en uso</span>' : '<span class="badge badge-warn">en construcción</span>'}</h1>
+            ${current.sale === false ? '<p class="sale-band">Almacén sin venta: de él no salen pedidos de VENDER.</p>' : ''}
             <p>${escapeHtml(facility.name)} · plano de ${metres(warehouse.width_m)} × ${metres(warehouse.length_m)}
                a lo largo de su pared más larga, ${metres(warehouse.height_m)} de alto. Replica el almacén como está:
                cada elemento toma el pasillo que tiene al lado y el número del módulo donde está, impares de un
@@ -255,7 +256,8 @@ export async function mountWarehouse(host, { go, view }) {
             const tab = window.open('', '_blank');
             try {
                 const printed = await WmsService.printLabels(warehouse.id, {
-                    label_format: panel.querySelector('[data-labels-format]').value, ...scope });
+                    label_format: panel.querySelector('[data-labels-format]').value, ...scope,
+                    note: current.sale === true ? 'Para venta' : current.sale === false ? 'No es para venta' : null });
                 tab.location = await WmsService.fileUrl(printed.file_key);
                 notify(`${printed.labels} etiqueta${printed.labels === 1 ? '' : 's'} lista${printed.labels === 1 ? '' : 's'} para imprimir.`, 'success');
             } catch (error) {
