@@ -61,7 +61,7 @@ from schemas.wms_outbound import OutboundAccepted, OutboundListResponse, Outboun
 from schemas.wms_stock import Allocation, MoveIn, MovementsResponse, PlacementIn, PlacementProposal
 from schemas.wms_stock import MovesDone, SuggestionsResponse, SwapIn, VehicleIn, VehicleOut
 from schemas.wms_stock import VehiclesResponse
-from schemas.wms_stock import WarehouseStockOut
+from schemas.wms_stock import StockLevelsOut, WarehouseStockOut
 from services import wms, wms_catalog, wms_labels, wms_members
 from tests.test_wms_inbound import (
     catalog,
@@ -298,7 +298,10 @@ def test_the_stock_endpoints_return_their_models(
         warehouse_id = warehouse_id, **common))
 
     assert isinstance(proposal, PlacementProposal) and isinstance(placed, InboundStatusOut)
+    levels = asyncio.run(stock_controllers.stock_levels_controller(
+        warehouse_id = warehouse_id, **common))
     assert isinstance(stock, WarehouseStockOut) and len(stock.locations) == 1
+    assert isinstance(levels, StockLevelsOut) and levels.for_sale
     assert audited[-1] == ('Placement', 'CREATE')
 
 

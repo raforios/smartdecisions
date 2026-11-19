@@ -79,6 +79,7 @@ All of them require `Authorization: Bearer <jwt>` unless stated otherwise.
 | `GET` | `/v1/wms/facilities/{facility_id}/vehicles` | The vehicles of a facility and what each carries by weight |
 | `POST` | `/v1/wms/facilities/{facility_id}/vehicles` | Adds a vehicle (managers or the facility's person in charge) |
 | `PUT` | `/v1/wms/vehicles/{vehicle_id}` | Changes a vehicle's name or capacity |
+| `GET` | `/v1/wms/warehouses/{warehouse_id}/stock-levels` | The stock alarm of a warehouse for sale: each product that moved through it, what is available (held minus set aside) and its level against the catalog's minimum and maximum (`BELOW_MIN`, `NEAR_MIN` within `WMS_STOCK_WARNING_PCT` above the minimum, `NORMAL`, `ABOVE_MAX`) |
 | `DELETE` | `/v1/wms/vehicles/{vehicle_id}` | Takes a vehicle out of use; the row stays, inactive |
 | `GET` | `/v1/wms/warehouses/{warehouse_id}/movements` | The kárdex of a warehouse: every placement, move and pick, the latest first |
 | `GET` | `/v1/wms/warehouses/{warehouse_id}/stock` | The locations that hold something: products, lots, quantities, how full by volume |

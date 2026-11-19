@@ -301,3 +301,17 @@
     color: #7a4b07;
     font-weight: 600;
 }
+
+/* The stock alarm: soft backgrounds, so the text over them stays readable. */
+.level-badge {
+    display: inline-block;
+    padding: 0.1rem 0.5rem;
+    border-radius: var(--radius-sm, 8px);
+    font-weight: 600;
+    white-space: nowrap;
+}
+.level-below { background: #fde2e1; color: #9b1c1c; }
+.level-near { background: #fff3c4; color: #7a5b00; }
+.level-normal { background: #dcf3e3; color: #1d6b3a; }
+.level-above { background: #e3f2fd; color: #1b5e8c; }
+

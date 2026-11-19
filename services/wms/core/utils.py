@@ -50,6 +50,7 @@ from core.exceptions import (
 )
 from core.environment import load_and_validate_env_vars
 from core.db_connection import ENGINE
+from models.wms import Parameter
 from schemas.files import FilesError
 
 # Loads the environment variables this module needs
@@ -557,8 +558,6 @@ def _read_service_parameters() -> dict[str, Any]:
     # Read on import, before the service creates its tables on startup: on a
     # first deploy the table is created here, and stays empty until the
     # INSERT of docs/parametros.md is applied.
-    # Imported here: the models import this module for their timestamps.
-    from models.wms import Parameter  # pylint: disable=import-outside-toplevel
     Parameter.__table__.create(ENGINE, checkfirst = True)
     with Session(ENGINE) as db:
         rows = db.execute(select(Parameter.code, Parameter.value)).all()

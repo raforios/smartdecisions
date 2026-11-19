@@ -218,5 +218,6 @@ export const WmsService = {
     swap: (body) => call('/movements/swap', send('POST', body)),
     movements: (warehouseId) => call(`/warehouses/${warehouseId}/movements`),
     suggestions: (warehouseId) => call(`/warehouses/${warehouseId}/suggestions`),
+    stockLevels: (warehouseId) => call(`/warehouses/${warehouseId}/stock-levels`),
     printLabels: (warehouseId, body) => call(`/warehouses/${warehouseId}/labels`, send('POST', body))
 };

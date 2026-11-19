@@ -13,6 +13,7 @@ from schemas.wms_stock import (
     MovesDone,
     PlacementIn,
     PlacementProposal,
+    StockLevelsOut,
     SuggestionsResponse,
     SwapIn,
     VehicleIn,
@@ -20,7 +21,8 @@ from schemas.wms_stock import (
     VehiclesResponse,
     WarehouseStockOut
 )
-from services import wms, wms_moves, wms_placement, wms_stock, wms_suggestions, wms_vehicles
+from services import wms, wms_levels, wms_moves, wms_placement, wms_stock, wms_suggestions
+from services import wms_vehicles
 
 SERVICE = 'WMS'
 
@@ -189,3 +191,17 @@ async def suggestions_controller(
         The moves suggested to reorganize a warehouse.
     '''
     return wms_suggestions.suggestions(db, owner, warehouse_id)
+
+
+@handle_service_errors(SERVICE)
+async def stock_levels_controller(
+    db: Session,
+    owner: str,
+    warehouse_id: int,
+    request: Request, # pylint: disable=unused-argument
+    current_user: str # pylint: disable=unused-argument
+) -> StockLevelsOut:
+    '''
+        The stock levels of a warehouse's products.
+    '''
+    return wms_levels.stock_levels(db, owner, warehouse_id)

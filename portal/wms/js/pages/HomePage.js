@@ -12,6 +12,7 @@ import { elementTypes, listFacilities, listWarehouses, warehouseLayout } from '.
 import { escapeHtml, icon, selection, stamp } from '../ui.js';
 import { occupancyOf, occupancyTitle, PlanEditor } from '../plan.js';
 import { aislePart, planLabel } from '../codes.js';
+import { alarmMarkup, levelBadge, levelsBySku } from '../levels.js';
 
 const statusBadge = (inUse) => (inUse
     ? '<span class="badge badge-info">en uso</span>'
@@ -82,14 +83,14 @@ function elementMarkup(element, typeName, byLabel) {
         }).join('')}`;
 }
 
-function holdingsMarkup(holdings) {
+function holdingsMarkup(holdings, levels) {
     if (!holdings.length) return '<p class="sd-empty">El almacén está vacío.</p>';
     return `
         <div class="table-wrapper"><table class="data-table">
-            <thead><tr><th>Código</th><th>Proveedor</th><th>Existencia</th><th>Lotes</th><th>Ubicaciones</th></tr></thead>
+            <thead><tr><th>Código</th><th>Proveedor</th><th>Existencia</th><th>Nivel</th><th>Lotes</th><th>Ubicaciones</th></tr></thead>
             <tbody>${holdings.map((one) => `
                 <tr><td><span class="code">${escapeHtml(one.sku)}</span></td><td>${escapeHtml(one.supplier)}</td>
-                    <td>${number(one.quantity)} u.</td><td>${one.lots.size || '—'}</td>
+                    <td>${number(one.quantity)} u.</td><td>${levelBadge(levels.get(one.sku))}</td><td>${one.lots.size || '—'}</td>
                     <td>${[...one.locations].sort((a, b) => a.localeCompare(b, 'es', { numeric: true }))
                         .map((code) => `<span class="code">${escapeHtml(code)}</span>`).join(' ')}</td></tr>`).join('')}
             </tbody></table></div>`;
@@ -124,9 +125,9 @@ export async function mountHome(host, { go, view }) {
     selection.facility = facility.id;
     selection.warehouse = current.id;
 
-    const [types, layout, stock, kardex] = await Promise.all([
+    const [types, layout, stock, kardex, stockLevels] = await Promise.all([
         elementTypes(), warehouseLayout(current), WmsService.warehouseStock(current.id),
-        WmsService.movements(current.id)]);
+        WmsService.movements(current.id), WmsService.stockLevels(current.id)]);
     const warehouse = layout.warehouse;
     const byLabel = new Map(stock.locations.map((one) => [one.label_id, one]));
     const levels = layout.elements.flatMap((one) => one.locations);
@@ -158,7 +159,8 @@ export async function mountHome(host, { go, view }) {
             <section class="card plan-card"><div class="plan-host" id="homePlan"></div></section>
             <div class="sd-grid">${movementMarkup('Último ingreso', lastIn)}${movementMarkup('Última salida', lastOut)}</div>
         </div>
-        <section class="card"><h3>Existencias</h3>${holdingsMarkup(holdings)}</section>
+        ${alarmMarkup(stockLevels)}
+        <section class="card"><h3>Existencias</h3>${holdingsMarkup(holdings, levelsBySku(stockLevels))}</section>
         <dialog class="home-dialog" id="levelDialog"></dialog>`;
 
     const typeOf = (element) => types.find((one) => one.code === element.type) || {};

@@ -3,3 +3,6 @@
 INSERT INTO wms_parameters (code, value_type, value, description)
 VALUES ('WMS_NEARLY_EMPTY_PCT', 'NUMBER', '25', 'Ocupación por volumen (%) por debajo de la cual un nivel se sugiere vaciar en otro que ya guarda algo')
 ON CONFLICT (code) DO UPDATE SET value_type = excluded.value_type, value = excluded.value, description = excluded.description;
+INSERT INTO wms_parameters (code, value_type, value, description)
+VALUES ('WMS_STOCK_WARNING_PCT', 'NUMBER', '20', 'Margen (%) sobre el stock mínimo dentro del cual un producto pasa a aviso (amarillo)')
+ON CONFLICT (code) DO UPDATE SET value_type = excluded.value_type, value = excluded.value, description = excluded.description;

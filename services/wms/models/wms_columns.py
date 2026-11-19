@@ -10,7 +10,6 @@ from enum import Enum as PyEnum
 from sqlalchemy import Column, Date, DateTime, Enum, ForeignKey, Integer, Numeric, String, Text
 from sqlalchemy import func
 
-from core.utils import get_current_time_gmt
 
 
 def enum_of(kind: type[PyEnum]) -> Enum:
@@ -31,11 +30,10 @@ def enum_of(kind: type[PyEnum]) -> Enum:
 
 def created_stamp() -> Column:
     '''
-        When the row was written, in the target timezone; the database's own
-        clock when a row comes from SQL applied by hand (the parameters seed).
+        When the row was written, by the database's own clock, in the
+        service's zone (the session's, `core/db_connection.py`).
     '''
-    return Column(DateTime(timezone = True), nullable = False, default = get_current_time_gmt,
-                  server_default = func.now())
+    return Column(DateTime(timezone = True), nullable = False, server_default = func.now())
 
 
 def parent(

@@ -18,6 +18,7 @@ from controllers.wms_stock import (
     place_controller,
     propose_placement_controller,
     remove_vehicle_controller,
+    stock_levels_controller,
     suggestions_controller,
     swap_controller,
     update_vehicle_controller,
@@ -32,6 +33,7 @@ from schemas.wms_stock import (
     MovesDone,
     PlacementIn,
     PlacementProposal,
+    StockLevelsOut,
     SuggestionsResponse,
     SwapIn,
     VehicleIn,
@@ -263,3 +265,16 @@ async def suggestions_endpoint(
     ''' Endpoint for the moves suggested to reorganize a warehouse. '''
     return await suggestions_controller(db = db, owner = owner, warehouse_id = warehouse_id,
                                         request = request, current_user = current_user)
+
+
+@router.get('/warehouses/{warehouse_id}/stock-levels', response_model = StockLevelsOut)
+async def stock_levels_endpoint(
+    request: Request,
+    warehouse_id: int = WAREHOUSE_ID,
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(get_current_owner),
+    current_user: str = Depends(get_current_user)
+) -> StockLevelsOut:
+    ''' Endpoint for the stock alarm of a warehouse for sale. '''
+    return await stock_levels_controller(db = db, owner = owner, warehouse_id = warehouse_id,
+                                         request = request, current_user = current_user)

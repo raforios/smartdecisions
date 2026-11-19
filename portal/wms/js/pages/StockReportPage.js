@@ -7,9 +7,11 @@ import { WmsService } from '../services/WmsService.js';
 import { listFacilities, listWarehouses } from '../store.js';
 import { escapeHtml, selection } from '../ui.js';
 import { downloadSheet } from '../xlsx.js';
+import { levelBadge, levelsBySku, levelText } from '../levels.js';
 
-const HEADERS = ['Ubicación', 'Código', 'Proveedor', 'Lote', 'Vencimiento', 'Cantidad (u.)', 'Ocupación del nivel (%)'];
-const WIDTHS = [16, 16, 30, 14, 13, 13, 12];
+const HEADERS = ['Ubicación', 'Código', 'Proveedor', 'Lote', 'Vencimiento', 'Cantidad (u.)', 'Stock del producto',
+                 'Ocupación del nivel (%)'];
+const WIDTHS = [16, 16, 30, 14, 13, 13, 18, 12];
 const number = (value) => Number(value).toLocaleString('es-BO', { maximumFractionDigits: 3 });
 
 /** One row per product and lot of each location, by location code. */
@@ -27,7 +29,7 @@ function tableMarkup(rows) {
             <tbody>${rows.map((row) => `
                 <tr><td><span class="code">${escapeHtml(row.code)}</span></td><td><span class="code">${escapeHtml(row.sku)}</span></td>
                     <td>${escapeHtml(row.supplier)}</td><td class="stock-lot">${escapeHtml(row.lot || '—')}</td><td>${escapeHtml(row.expiry_date || '—')}</td>
-                    <td>${number(row.quantity)}</td><td>${Math.round(row.used)} %</td></tr>`).join('')}
+                    <td>${number(row.quantity)}</td><td>${levelBadge(row.level)}</td><td>${Math.round(row.used)} %</td></tr>`).join('')}
             </tbody></table></div>`;
 }
 
@@ -46,7 +48,9 @@ export async function mountStockReport(host, { go, view }) {
         return;
     }
     selection.warehouse = current.id;
-    const all = rowsOf(await WmsService.warehouseStock(current.id));
+    const [stock, levels] = await Promise.all([WmsService.warehouseStock(current.id), WmsService.stockLevels(current.id)]);
+    const bySku = levelsBySku(levels);
+    const all = rowsOf(stock).map((row) => ({ ...row, level: bySku.get(row.sku) }));
 
     host.innerHTML = `
         <header class="sd-page-head"><div>
@@ -85,7 +89,7 @@ export async function mountStockReport(host, { go, view }) {
         downloadSheet(`existencias_${current.code}_${day}.xlsx`, {
             name: 'Existencias', headers: HEADERS, widths: WIDTHS,
             rows: shown().map((row) => [row.code, row.sku, row.supplier, row.lot, row.expiry_date,
-                                        row.quantity, Math.round(row.used)])
+                                        row.quantity, levelText(row.level), Math.round(row.used)])
         });
     });
 }

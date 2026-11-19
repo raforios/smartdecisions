@@ -232,3 +232,39 @@ class SuggestionsResponse(BaseModel):
     '''
     warehouse_id: int
     items: list[Suggestion]
+
+
+class StockLevel(str, Enum):
+    '''
+        Where a product's available stock stands against its range: at or
+        below its minimum, within the warning margin above it, inside the
+        range, or above its maximum.
+    '''
+    BELOW_MIN = 'BELOW_MIN'
+    NEAR_MIN = 'NEAR_MIN'
+    NORMAL = 'NORMAL'
+    ABOVE_MAX = 'ABOVE_MAX'
+
+
+class ProductLevel(BaseModel):
+    '''
+        A product of a warehouse, its available stock in units (what it holds
+        minus what orders set aside) and its level; no level when the
+        catalog gives it no range.
+    '''
+    sku: str
+    supplier: str
+    available: float
+    stock_min_uni: float | None
+    stock_max_uni: float | None
+    level: StockLevel | None
+
+
+class StockLevelsOut(BaseModel):
+    '''
+        The stock levels of a warehouse's products. Only a warehouse for sale
+        has them: one not for sale, or not matched to VENDER, answers none.
+    '''
+    warehouse_id: int
+    for_sale: bool
+    items: list[ProductLevel]
