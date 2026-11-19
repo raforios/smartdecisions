@@ -511,7 +511,7 @@ def _caller_email(request: Request | None) -> str | None:
 # SERVICE PARAMETERS: the standard block for a service with business values
 # ---------------------------------------------------------------------------
 #
-# Rafael, 24-oct-2026: every microservice keeps its own parameters in its own
+# Every microservice keeps its own parameters in its own
 # tables and starts without depending on any other service. The values that
 # are the same for every company live in `<service>_parameters`, one item per
 # code; what each company changes lives in a table of the service that ties

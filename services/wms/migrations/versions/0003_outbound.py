@@ -1,7 +1,7 @@
 # Alembic names the revision files and their module variables itself, and fills
 # alembic.op when it runs them. pylint: disable=invalid-name,no-member
 '''
-    Dispatch orders (13-nov-2026): the orders, their lines and what is set
+    Dispatch orders: the orders, their lines and what is set
     aside for each line; each pick says which reservation it took.
 
     Revision: 0003_outbound, after 0002_rotation.

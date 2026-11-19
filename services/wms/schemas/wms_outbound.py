@@ -5,7 +5,7 @@
     An order is accepted with the lines that can enter: what it asks for is
     set aside in its warehouse as soon as it arrives, the lot VENDER names
     first and then, if that lot is short, the oldest expiry of the others.
-    What cannot be set aside is an inventory break (Rafael, 13-nov-2026):
+    What cannot be set aside is an inventory break:
     one of the two systems or someone failed. The warehouse sees it on the order; VENDER reads it in
     the order's status. The pick is recorded product by product, like a
     shopping list.
@@ -65,7 +65,7 @@ class OutboundIn(DocumentIn):
     '''
         A dispatch order from VENDER: goods of one supplier out of one
         warehouse. The customer, route, truck and delivery date are kept
-        when they come; nothing uses them for now (Rafael, 18-nov-2026).
+        when they come; nothing uses them for now.
     '''
     kind: Annotated[Literal['SALIDA'], BeforeValidator(as_upper)]
     delivery_date: EitherDateOrNone = None
@@ -87,8 +87,7 @@ class OutboundAccepted(BaseModel):
 class LotPart(BaseModel):
     '''
         What was set aside of a lot other than the one VENDER asked for, in
-        units: its lot was short and another one has it (Rafael,
-        18-nov-2026: no inventory break while there is stock to serve).
+        units: its lot was short and another one has it.
     '''
     lot: str | None
     expiry_date: date | None

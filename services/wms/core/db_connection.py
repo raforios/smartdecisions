@@ -2,7 +2,7 @@
     Database Connection
 
     Taken from LOCALIZATION and TRADE, tested there with MySQL and PostgreSQL
-    (Rafael, 10-nov-2026), with three changes for this platform:
+   , with three changes for this platform:
 
         - Lambda: every concurrent execution is its own process with its own
           pool, so the pool size comes from the .env (one connection per

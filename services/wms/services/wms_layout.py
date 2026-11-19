@@ -234,7 +234,7 @@ def _drop_levels(
 ) -> None:
     '''
         Clears the way to remove some locations. In a warehouse being built
-        their test stock and movements go with them (Rafael, 14-nov-2026); in
+        their test stock and movements go with them; in
         one in use, a location that holds stock or has history stays.
 
         Args:
@@ -359,7 +359,7 @@ def save_layout(
     db.expire_all()
     after = _state(warehouse, types)
     changes = wms_layout_history.changes_between(before, after)
-    # History only for a warehouse in use (Rafael, 14-nov-2026).
+    # History only for a warehouse in use.
     if changes and warehouse.status is WarehouseStatus.IN_USE:
         wms_layout_history.record_version(db, warehouse, wms_layout_history.Author(data.note, user),
                                           changes)

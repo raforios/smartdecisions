@@ -3,7 +3,7 @@
 
     What they protect: warehouses are numbered and fit the ground without
     sharing floor; each carries the client's code, unique in the facility and
-    freed when it is removed (Rafael, 14-nov-2026); the plan has history only
+    freed when it is removed; the plan has history only
     in use, each version with what it did and the warehouses as they were.
 '''
 import pytest

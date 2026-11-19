@@ -50,10 +50,12 @@ from verify_checks import (
     check_except_pass,
     check_foreign_tables,
     check_getenv,
+    check_history_comments,
     check_imports,
     check_log_vars,
     check_modern_typing,
     check_pylint,
+    check_pylint_disables,
     check_signatures,
     check_size,
     check_tests,
@@ -248,6 +250,8 @@ CHECKS = (
     ('modern-typing', check_modern_typing),
     ('log-vars', check_log_vars),
     ('comment-language', check_comment_language),
+    ('history-comments', check_history_comments),
+    ('pylint-disables', check_pylint_disables),
     ('code-language', check_code_language),
     ('private-imports', check_private_imports),
     ('docstring-args', check_docstring_args),
@@ -320,6 +324,8 @@ TOOL_CHECKS = (
     ('except-pass', check_except_pass),
     ('modern-typing', check_modern_typing),
     ('comment-language', check_comment_language),
+    ('history-comments', check_history_comments),
+    ('pylint-disables', check_pylint_disables),
 )
 
 

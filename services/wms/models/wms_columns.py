@@ -88,7 +88,7 @@ def degrees() -> Column:
 class VenderColumns:  # pylint: disable=too-few-public-methods
     '''
         What VENDER keeps of a supplier or a warehouse: the client, VENDER's
-        id and the code documents name it by (the contract of 18-nov-2026).
+        id and the code documents name it by (the contract with VENDER).
     '''
     id = Column(Integer, primary_key = True, index = True)
     client = Column(String(120), nullable = False, index = True)

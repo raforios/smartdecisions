@@ -590,6 +590,87 @@ def check_comment_language(service: Path) -> tuple[bool, str]:
     return not hits, ', '.join(sorted(hits)[:5]) if hits else 'none'
 
 
+# A person's name or a date in a comment is the history of a decision: it
+# belongs to the plans and the log, not to the code.
+_HISTORY = re.compile(
+    r'Rafael|\b\d{1,2}-(ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)\b'
+    r'|\b\d{1,2}-\d{1,2}-(19|20)\d{2}\b', re.IGNORECASE)
+# What a disable may silence, and where: a parameter a decorator asks for, a
+# sixth argument, a model without methods; what Alembic imposes on its
+# revisions; the dependency names the base gives `db_connection.py`.
+_ALLOWED_DISABLES = frozenset({'unused-argument', 'too-few-public-methods',
+                               'too-many-arguments', 'too-many-positional-arguments'})
+_ALLOWED_BY_FILE = {'migrations': frozenset({'invalid-name', 'no-member', 'unused-import'}),
+                    'db_connection.py': frozenset({'invalid-name'})}
+
+
+def _comments_and_docstrings(source: str) -> list[tuple[int, str]]:
+    '''
+        Every comment and docstring of a source, with its line.
+
+        Args:
+            source (str): The file's text.
+
+        Returns:
+            list[tuple[int, str]]: Line and text.
+    '''
+    found = [(number, line.split('#', 1)[1]) for number, line in
+             enumerate(source.splitlines(), 1) if '#' in line
+             and line.lstrip().startswith('#')]
+    found += [(number, line[line.index('#') + 1:]) for number, line in
+              enumerate(source.splitlines(), 1) if '  # ' in line
+              and not line.lstrip().startswith('#')]
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return found
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            doc = ast.get_docstring(node)
+            if doc:
+                found.append((getattr(node, 'lineno', 1), doc))
+    return found
+
+
+def check_history_comments(service: Path) -> tuple[bool, str]:
+    '''
+        No comment or docstring names a person or a date: the code says the
+        rule as it is; who decided it and when lives in the plans.
+    '''
+    hits = []
+    for path in sorted(service.rglob('*.py')):
+        if '__pycache__' in path.parts or '.venv' in path.parts:
+            continue
+        for number, text in _comments_and_docstrings(path.read_text()):
+            if _HISTORY.search(text):
+                hits.append(f'{path.relative_to(service)}:{number}')
+    return not hits, (f'{len(hits)} — ' + ', '.join(hits[:5])) if hits else 'none'
+
+
+def check_pylint_disables(service: Path) -> tuple[bool, str]:
+    '''
+        A Pylint disable only where it is strictly necessary: nothing is
+        silenced to reach 10.00.
+    '''
+    hits = []
+    for path in sorted(service.rglob('*.py')):
+        if '__pycache__' in path.parts or '.venv' in path.parts or 'tests' in path.parts:
+            continue
+        allowed = set(_ALLOWED_DISABLES)
+        for part, extra in _ALLOWED_BY_FILE.items():
+            if part in path.parts or path.name == part:
+                allowed |= extra
+        for number, line in enumerate(path.read_text().splitlines(), 1):
+            found = re.search(r'pylint:\s*disable=([\w,\s-]+)', line)
+            if not found:
+                continue
+            names = {name.strip() for name in found.group(1).split(',') if name.strip()}
+            if names - allowed:
+                hits.append(f'{path.relative_to(service)}:{number} '
+                            f'({", ".join(sorted(names - allowed))})')
+    return not hits, (f'{len(hits)} — ' + '; '.join(hits[:4])) if hits else 'none'
+
+
 def check_getenv(service: Path) -> tuple[bool, str]:
     '''Configuration only through load_and_validate_env_vars.'''
     hits = []

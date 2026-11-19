@@ -1,5 +1,5 @@
 '''
-    The labels of the locations (Rafael, 10-nov-2026): each carries its code
+    The labels of the locations: each carries its code
     in large letters, the code as a Code 39 barcode and a QR with the
     location's label id, which never changes when the element is moved and
     recoded. Three ways to print them: one per thermal label, several on an
@@ -8,9 +8,8 @@
     gateway.
 
     Nothing on a label is wording of the WMS: the code, the aisle's name as
-    the client wrote it, and a short note the portal sends (whether the
-    warehouse is for sale, Rafael, 19-nov-2026: «texto simple»). The page
-    and label sizes are those of the paper.
+    the client wrote it, and a short note the portal sends: whether the
+    warehouse is for sale. The page and label sizes are those of the paper.
 '''
 import io
 from dataclasses import dataclass

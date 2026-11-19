@@ -1,5 +1,5 @@
 '''
-    Receipts from VENDER (the contract of 18-nov-2026).
+    Receipts from VENDER (the contract with VENDER).
 
     A receipt is of one supplier into one warehouse: the warehouse of the
     layout matched to VENDER's warehouse of the code it names. It is
@@ -118,7 +118,7 @@ def line_reason(
         Why a line of a receipt or an order cannot enter, if it cannot: its
         product is not in the catalog or is another supplier's, it brings no
         quantity, or its expiry is not the one its lot already has (both
-        came from VENDER: they must match, Rafael, 18-nov-2026).
+        came from VENDER: they must match).
 
         Args:
             db (Session): The database session.

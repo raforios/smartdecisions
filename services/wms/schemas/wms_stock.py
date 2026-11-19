@@ -199,7 +199,7 @@ class VehiclesResponse(BaseModel):
 
 class SuggestionKind(str, Enum):
     '''
-        Why a move is suggested (17-nov-2026): a product and lot spread over
+        Why a move is suggested: a product and lot spread over
         several locations comes together; what expires first comes down to
         the lowest level; a nearly empty level is emptied into another.
     '''

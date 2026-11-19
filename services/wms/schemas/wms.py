@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, field_validator
 # The portal asks for the number of vertices beforehand within these bounds.
 MAX_VERTICES = 50
 
-# A warehouse code the client writes (Rafael, 14-nov-2026): letters and digits,
+# A warehouse code the client writes: letters and digits,
 # no spaces, up to ten; it starts every location code of the warehouse.
 WAREHOUSE_CODE = r'^[A-Z0-9]{1,10}$'
 
@@ -63,8 +63,7 @@ class WmsError(str, Enum):
 
 class FacilityRole(str, Enum):
     '''
-        What a user does in a facility (the data model presented on
-        12-nov-2026): the person in charge, who also designs its layout, or
+        What a user does in a facility: the person in charge, who also designs its layout, or
         an operator, who receives, places and dispatches. The company's
         managers (ADMIN and MANAGER in AUTH) see every facility.
     '''
@@ -113,7 +112,7 @@ class WarehouseStatus(str, Enum):
         Whether a warehouse is still being drawn (it can be deleted at once,
         with everything inside, and keeps no history) or already in use (it
         cannot be deleted, and every change is history). It goes back to
-        being built only empty (Rafael, 14-nov-2026).
+        being built only empty.
     '''
     BUILDING = 'BUILDING'
     IN_USE = 'IN_USE'

@@ -1,5 +1,5 @@
 '''
-    How each client codes its locations (Rafael, 14-nov-2026): the warehouse
+    How each client codes its locations: the warehouse
     code it writes, the prefix of its aisles and of its levels, the letter of
     each kind of element, and a separator between the parts. The numbers are
     sequential. Codes are computed, never stored: once one of the client's

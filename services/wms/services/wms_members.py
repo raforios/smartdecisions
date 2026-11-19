@@ -1,7 +1,6 @@
 '''
-    Who works in each facility and what they see (the data model presented
-    on 12-nov-2026). The company's managers (ADMIN and MANAGER in AUTH) see
-    every facility and design every layout; anybody else sees only the
+    Who works in each facility and what they see. The company's managers
+    (ADMIN and MANAGER in AUTH) see every facility and design every layout; anybody else sees only the
     facility they work in: its person in charge also designs its layout, an
     operator receives, places and dispatches. A user who works in none sees
     nothing.

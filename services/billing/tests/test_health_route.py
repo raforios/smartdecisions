@@ -7,7 +7,7 @@ from jose import jwt
 import main
 from core import security
 from core.db_connection import ENGINE, Base
-from models.billing import MODEL_TABLES
+from models import MODEL_TABLES
 from models.billing_tables import TABLES, LegacyBase
 
 

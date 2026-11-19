@@ -1,7 +1,7 @@
 # Alembic names the revision files and their module variables itself, and fills
 # alembic.op when it runs them. pylint: disable=invalid-name,no-member
 '''
-    The vehicles of each facility (Rafael, 17-nov-2026): a forklift or
+    The vehicles of each facility: a forklift or
     similar with how much it carries by weight, in place of the pivot area;
     a move made with one says how many trips it takes.
 

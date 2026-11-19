@@ -28,7 +28,7 @@ from core.db_connection import ENGINE, GET_DB_TRANSACTION, Base
 from core.security import require_roles
 from core.environment import load_and_validate_env_vars
 from core.logger_config import custom_logger as logger
-from models.billing import MODEL_TABLES
+from models import MODEL_TABLES
 from models.billing_tables import TABLES, LegacyBase
 from routes.billing import router as billing_router
 from routes.billing_cash import router as billing_cash_router

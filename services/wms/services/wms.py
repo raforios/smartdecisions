@@ -328,8 +328,7 @@ def active_warehouses(facility: Facility) -> list[Warehouse]:
 
 def facility_in_use(facility: Facility) -> bool:
     '''
-        Whether the facility is in use: one of its warehouses is (Rafael,
-        14-nov-2026). It has no status of its own.
+        Whether the facility is in use: one of its warehouses is. It has no status of its own.
 
         Args:
             facility (Facility): The facility.
@@ -371,7 +370,7 @@ def delete_facility(
 ) -> FacilityOut:
     '''
         Deletes a facility with its warehouses, when none of them is in use
-        (Rafael, 14-nov-2026).
+       .
 
         Args:
             db (Session): The database session.

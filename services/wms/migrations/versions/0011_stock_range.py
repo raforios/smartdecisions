@@ -1,7 +1,7 @@
 # Alembic names the revision files and their module variables itself, and fills
 # alembic.op when it runs them. pylint: disable=invalid-name,no-member
 '''
-    The stock each product is kept between (Rafael, 19-nov-2026): VENDER's
+    The stock each product is kept between: VENDER's
     catalog brings its minimum and maximum, in units.
 
     Revision: 0011_stock_range, after 0010_vender_contract.

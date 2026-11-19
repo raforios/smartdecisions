@@ -1,5 +1,5 @@
 '''
-    How each client codes its locations (Rafael, 14-nov-2026).
+    How each client codes its locations.
 
     What they protect: the warehouse code the client writes, its prefixes,
     its letters and its separator make every code, with sequential numbers;

@@ -1,6 +1,5 @@
 '''
-    Suggestions to reorganize a warehouse (Rafael, 16 and 17-nov-2026: only
-    suggestions, where it is most comfortable; the warehouse decides). Three
+    Suggestions to reorganize a warehouse. Three
     kinds, from what the warehouse already holds:
 
     - a product and lot spread over several locations comes together: the

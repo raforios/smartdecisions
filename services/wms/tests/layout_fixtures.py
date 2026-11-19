@@ -7,7 +7,7 @@ import math
 import pytest
 
 from core.db_connection import ENGINE, GET_DB_DEPENDENCY, Base
-from models.wms import MODEL_TABLES
+from models import MODEL_TABLES
 from schemas.wms import FacilityIn, Vertex, WarehouseIn
 
 CLIENT = 'proani'

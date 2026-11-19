@@ -3,8 +3,7 @@
     its catalog of products) and the receipts it sends
     (`docs/wms/contrato_api.md`, version 4).
 
-    The contract of 18-nov-2026 (Rafael: «será el modelo oficial»). The
-    messages come as VENDER writes them (`Id`, `warhouseCode`, `lote`,
+    The messages come as VENDER writes them (`Id`, `warhouseCode`, `lote`,
     `SUPLIER`…) and are read here into our own names. Suppliers and products
     keep VENDER's id beside their code, so a code changed in VENDER reaches
     the same row. A receipt or an order is of one supplier and one warehouse,
@@ -20,7 +19,7 @@ from pydantic import AliasChoices, BaseModel, BeforeValidator, Field
 
 from schemas.wms import as_upper
 
-# How DETESIM's system writes a date: 20261112 (Rafael, 16-nov-2026).
+# How DETESIM's system writes a date: 20261112.
 COMPACT_DATE_LENGTH = 8
 
 
@@ -76,7 +75,7 @@ def _as_coordinate(value: object) -> object:
         return text
 
 
-# A date in either form both systems write (Rafael, 17-nov-2026: both are accepted).
+# A date in either form both systems write.
 EitherDate = Annotated[date, BeforeValidator(_either_date)]
 # The same, when it may be missing: an empty one is no date.
 EitherDateOrNone = Annotated[date | None, BeforeValidator(_either_date)]
@@ -219,7 +218,7 @@ class CatalogItemIn(BaseModel):
 class CatalogIn(BaseModel):
     '''
         The client's catalog, always whole: what it no longer has is
-        withdrawn (18-nov-2026).
+        withdrawn.
     '''
     kind: Annotated[Literal['CATALOG'], BeforeValidator(as_upper)]
     items: list[CatalogItemIn] = Field(..., min_length = 1, max_length = 20000)

@@ -1,7 +1,7 @@
 # Alembic names the revision files and their module variables itself, and fills
 # alembic.op when it runs them. pylint: disable=invalid-name,no-member
 '''
-    The schema as it stood when Alembic came in (13-nov-2026): every table up
+    The schema as it stood when Alembic came in: every table up
     to the movements, created by SQLAlchemy at startup. A database of that
     time is sealed here and migrated forward; nothing to apply.
 

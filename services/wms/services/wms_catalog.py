@@ -1,11 +1,10 @@
 '''
-    The client's catalog of products (the contract of 18-nov-2026): one for
+    The client's catalog of products (the contract with VENDER): one for
     the whole company, each product of one supplier, with how many units its
     package holds and the measures of both. Receipts and orders are checked
     against it.
 
-    It always comes whole (Rafael: «lo que no tenemos en el catálogo no
-    existe»): a product it no longer has is withdrawn, never deleted, so what
+    It always comes whole: a product it no longer has is withdrawn, never deleted, so what
     it left in stock is still dispatched; one that comes back is taken again.
     A product is found by VENDER's id, so a SKU changed in VENDER reaches the
     same product. One that cannot be taken is set aside with its reason and

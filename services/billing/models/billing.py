@@ -160,13 +160,3 @@ class Parameter(Base):  # pylint: disable=too-few-public-methods
     value = Column(Text, nullable = False)
     description = Column(Text, nullable = True)
     created_at = created_stamp()
-
-
-# The complements register their tables on import: every table of the model
-# exists once this module is loaded, whichever of them a caller imports.
-# pylint: disable=wrong-import-position,cyclic-import,unused-import,ungrouped-imports
-from models import billing_cash, billing_catalog, billing_inventory, billing_sales, billing_siat
-# pylint: enable=wrong-import-position,cyclic-import,unused-import,ungrouped-imports
-
-MODEL_TABLES = [table for table in Base.metadata.sorted_tables
-                if table.name.startswith('billing_')]

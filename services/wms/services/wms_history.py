@@ -1,7 +1,7 @@
 '''
     The history of a facility's plan: one version per save, with each change
     and the warehouses as they were. Only for a facility in use, one of its
-    warehouses in use (Rafael, 14-nov-2026): what is drawn while it is being
+    warehouses in use: what is drawn while it is being
     built is not history.
 '''
 from dataclasses import dataclass

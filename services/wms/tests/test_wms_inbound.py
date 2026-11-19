@@ -1,6 +1,5 @@
 '''
-    What VENDER describes and the receipts it sends (the contract of
-    18-nov-2026).
+    What VENDER describes and the receipts it sends.
 
     What they protect: suppliers, VENDER's warehouses and products are found
     by VENDER's id, so a code changed in VENDER reaches the same row, and a

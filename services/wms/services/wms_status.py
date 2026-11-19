@@ -1,5 +1,5 @@
 '''
-    A warehouse's status (Rafael, 14-nov-2026). Being built, it is drawn and
+    A warehouse's status. Being built, it is drawn and
     tried freely and nothing is history. Put in use, its layout as it stands
     is the first version of its history. It goes back to being built only
     empty, nothing in it and nothing set aside for an order; its movements

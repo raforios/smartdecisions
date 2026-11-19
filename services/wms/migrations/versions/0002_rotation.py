@@ -1,7 +1,7 @@
 # Alembic names the revision files and their module variables itself, and fills
 # alembic.op when it runs them. pylint: disable=invalid-name,no-member
 '''
-    Aisles and elements turn to any angle (daily of 13-nov-2026): each keeps
+    Aisles and elements turn to any angle: each keeps
     its rotation in degrees around its own centre, in the layout and in the
     copies of its history.
 

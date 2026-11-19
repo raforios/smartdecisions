@@ -1,14 +1,12 @@
 '''
-    What VENDER describes besides its catalog (the contract of 18-nov-2026):
+    What VENDER describes besides its catalog (the contract with VENDER):
     its suppliers and its warehouses.
 
-    Each comes with VENDER's id and its code, and both are kept (Rafael:
-    «usamos los dos para tener todo trazado»): the row is found by the id,
+    Each comes with VENDER's id and its code, and both are kept: the row is found by the id,
     so a code changed in VENDER reaches the same row and the change is
     logged. A code another id already holds is refused. VENDER's warehouses
     are only a reference: the layout's warehouses stay as they are, and each
-    is matched to one of them when it is created or changed (Rafael: «sólo
-    es asociar valores que vienen del VENDER con el layout creado»).
+    is matched to one of them when it is created or changed.
 '''
 from dataclasses import dataclass
 from typing import Any

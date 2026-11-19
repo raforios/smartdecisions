@@ -1,8 +1,7 @@
 # Alembic names the revision files and their module variables itself, and fills
 # alembic.op when it runs them. pylint: disable=invalid-name,no-member
 '''
-    Who works in each facility and as what (the data model presented on
-    12-nov-2026; Rafael, 16-nov-2026: «debemos crear los roles»): its person
+    Who works in each facility and as what: its person
     in charge or an operator, one facility per user at a time within each
     company.
 

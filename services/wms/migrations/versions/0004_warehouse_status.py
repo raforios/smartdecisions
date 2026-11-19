@@ -1,7 +1,7 @@
 # Alembic names the revision files and their module variables itself, and fills
 # alembic.op when it runs them. pylint: disable=invalid-name,no-member
 '''
-    A warehouse is being built or in use (Rafael, 14-nov-2026): while being
+    A warehouse is being built or in use: while being
     built it is deleted at once with everything inside; in use, it is not.
     Every warehouse already drawn starts as being built: all of them hold
     test data.

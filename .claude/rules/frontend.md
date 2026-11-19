@@ -29,6 +29,12 @@ Los portales de módulos ES (SmartBilling y el WMS) comparten además
 `/js/config.js` del sitio (URL de AUTH y claves de almacenamiento propias de
 cada producto), así una sesión de un producto no abre el otro.
 
+## Comentarios
+
+Igual que en Python: explican el porqué de hoy, sin nombres de personas,
+fechas ni historia de decisiones (Rafael, 19-nov-2026); eso va en los planes
+y la bitácora.
+
 ## Rutas: absolutas en el login, relativas en los módulos
 
 La distribución mapea **404 → `/index.html` dejando la URL intacta**, así que la

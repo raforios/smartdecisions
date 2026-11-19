@@ -1,7 +1,7 @@
 # Alembic names the revision files and their module variables itself, and fills
 # alembic.op when it runs them. pylint: disable=invalid-name,no-member
 '''
-    The client's catalog of products (Rafael, 16-nov-2026): a product is
+    The client's catalog of products: a product is
     withdrawn, never deleted, so what it left in stock is still dispatched.
     The products recorded so far came with receipts and stay in the catalog.
     An order none of whose lines entered is answered REJECTED.

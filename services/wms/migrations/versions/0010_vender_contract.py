@@ -1,15 +1,13 @@
 # Alembic names the revision files and their module variables itself, and fills
 # alembic.op when it runs them. pylint: disable=invalid-name,no-member
 '''
-    The contract of 18-nov-2026 with VENDER (Rafael: «será el modelo
-    oficial»): suppliers and VENDER's warehouses come in; a product is of a
-    supplier, with its unit and its package; receipts and orders are of a
-    supplier and a warehouse, no longer of a city; their lines come in units
-    and packages.
+    The contract with VENDER: suppliers and VENDER's warehouses come in; a
+    product is of a supplier, with its unit and its package; receipts and
+    orders are of a supplier and a warehouse, no longer of a city; their
+    lines come in units and packages.
 
-    What was recorded is test data and goes (Rafael: «se elimina, es
-    información inventada»): products, lots, receipts, orders and the
-    kárdex, archived movements included. The layout stays. The tables are
+    What was recorded is test data and goes: products, lots, receipts,
+    orders and the kárdex, archived movements included. The layout stays. The tables are
     made again from today's models: there is nothing left in them to carry.
 
     Revision: 0010_vender_contract, after 0009_no_pivot.

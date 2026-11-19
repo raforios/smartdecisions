@@ -10,7 +10,7 @@ from sqlalchemy import inspect, text
 
 from core.db_connection import ENGINE, Base
 from main import prepare_database
-from models.wms import MODEL_TABLES
+from models import MODEL_TABLES
 
 VERSION = 'SELECT version_num FROM wms_alembic_version'
 

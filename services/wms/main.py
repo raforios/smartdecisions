@@ -31,7 +31,7 @@ from core.db_connection import ENGINE, Base
 from core.security import require_roles
 from core.environment import load_and_validate_env_vars
 from core.logger_config import custom_logger as logger
-from models.wms import MODEL_TABLES
+from models import MODEL_TABLES
 from routes.wms import router as wms_router
 from routes.wms_inbound import router as wms_inbound_router
 from routes.wms_layout import router as wms_layout_router
@@ -64,8 +64,8 @@ DOCS_BASE = '/v1/wms'
 OPENAPI_URL = f'{DOCS_BASE}/openapi.json'
 
 
-# The service's migrations (CLAUDE.md §2: the WMS includes Alembic since
-# 13-nov-2026) and the revision a database made before them is sealed at.
+# The service's migrations (CLAUDE.md §2) and the revision a database made
+# before them is sealed at.
 MIGRATIONS = Path(__file__).resolve().parent / 'migrations'
 BASELINE = '0001_baseline'
 VERSION_TABLE = 'wms_alembic_version'
@@ -246,7 +246,7 @@ def tables_health(
 def tables_health_endpoint() -> TablesHealthResponse:
     '''
         The state of every table this service uses (ADMIN only): the table
-        names stay off the public health check (Rafael, 21-oct-2026).
+        names stay off the public health check.
     '''
     return tables_health(ENGINE, 'wms', MODEL_TABLES)
 

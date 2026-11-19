@@ -1,11 +1,10 @@
 '''
-    Deleting what is still being built (Rafael, 14-nov-2026): a warehouse
-    being built goes at once with everything inside (aisles, elements, their
-    levels, the stock placed there in tests and its movements); its archived
-    kárdex, from when it was in use, stays with its row. Its receipts and
-    orders were tests too, and go with it (Rafael, 16-nov-2026; since
-    18-nov-2026 each document is of one warehouse). A facility goes with its warehouses, archive
-    included, when none of them is in use. A warehouse in use is never
+    Deleting what is still being built: a warehouse being built goes at once
+    with everything inside (aisles, elements, their levels, the stock placed
+    there in tests and its movements); its archived kárdex, from when it was
+    in use, stays with its row. Its receipts and orders were tests too, and
+    go with it. A facility goes with its warehouses, archive included, when
+    none of them is in use. A warehouse in use is never
     deleted.
 '''
 from sqlalchemy import delete, or_, select

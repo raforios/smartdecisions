@@ -1,13 +1,13 @@
 '''
-    Building and using a warehouse (Rafael, 14-nov-2026).
+    Building and using a warehouse.
 
     What they protect: saving a layout again never touches the locations
-    that have history (the 500 of 14-nov); a warehouse or facility being
+    that have history; a warehouse or facility being
     built is deleted at once with everything inside, test stock included;
     once a warehouse is in use it is not deleted, nor are its locations that
     hold stock or have history; it goes back to being built only empty, its
     movements archived and still in its kárdex. Deleting it while being built
-    takes the receipts placed and the orders set aside only there.
+    takes its receipts and orders.
 '''
 import pytest
 from sqlalchemy import select

@@ -17,6 +17,11 @@ Se cargan solos al tocar cualquier `.py` del proyecto.
   `typing` sólo se importa lo que no tiene forma nativa, como `Any`.
 - **Los comentarios explican el porqué** —la intención, la regla de negocio, la
   trampa que se evitó— nunca el cómo.
+- **El código no es la bitácora** (Rafael, 19-nov-2026). Ningún comentario
+  ni docstring lleva nombres de personas, fechas ni la historia de una
+  decisión («Rafael, 18-nov», «desde el 13-nov», «antes era…»): eso vive en
+  los planes y en la bitácora. El comentario dice la regla como es hoy. Lo
+  comprueba el chequeo `history-comments` de `/verificar-servicio`.
 
 ## Formato
 
@@ -40,8 +45,14 @@ Se cargan solos al tocar cualquier `.py` del proyecto.
 
   Se comprueba y se corrige con `python tools/verification/check_signatures.py <servicio> [--fix]`.
 - Sin nombres de un solo carácter, salvo `i`, `j` en iteradores simples.
-- **Pylint 10.00** antes de dar algo por terminado. Un `disable` sólo con un
-  comentario que diga por qué la regla no aplica ahí.
+- **Pylint 10.00 sin trampas** (Rafael, 19-nov-2026). Un `disable` sólo en lo
+  estrictamente necesario: `unused-argument` de un parámetro que pide un
+  decorador, `too-many-arguments` de una función de seis parámetros,
+  `too-few-public-methods` de un modelo, y lo que imponen el framework
+  (Alembic) o la base (`GET_DB_*` en `db_connection.py`). Nada se tapa: un
+  `except Exception` sigue el patrón de TRADE, LOCALIZATION y FORMS (las
+  excepciones esperadas primero; el resto con `rollback` y vuelve a
+  lanzarse). Lo comprueba el chequeo `pylint-disables`.
 
 ## Docstrings
 

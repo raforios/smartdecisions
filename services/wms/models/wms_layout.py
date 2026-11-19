@@ -67,7 +67,7 @@ class ElementType(Base):  # pylint: disable=too-few-public-methods
 
 class Coding(Base):  # pylint: disable=too-few-public-methods
     '''
-        How a client codes its locations (Rafael, 14-nov-2026): the prefix of
+        How a client codes its locations: the prefix of
         its aisles and of its levels and the separator between the parts. A
         client without a row codes with the starter coding.
     '''

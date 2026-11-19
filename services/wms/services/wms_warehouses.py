@@ -4,9 +4,9 @@
     A warehouse may lean on the border of the ground and share a wall with
     another, never floor. Its code is the client's own, unique among the
     warehouses that stand in the facility, and changes only while it is being
-    built; deleting A1 frees A1 (Rafael, 14-nov-2026). Each may be matched
+    built; deleting A1 frees A1. Each may be matched
     to one of VENDER's warehouses, whose code receipts and orders name
-    (18-nov-2026). Every change of a facility in use writes a version of its
+   . Every change of a facility in use writes a version of its
     plan (its history).
 '''
 from sqlalchemy.orm import Session
@@ -251,7 +251,7 @@ def remove_warehouse(
 ) -> WarehouseOut:
     '''
         Deletes a warehouse being built, with everything inside, in one go
-        (Rafael, 14-nov-2026); its row stays, inactive, for the plan's
+       ; its row stays, inactive, for the plan's
         history and its archived kárdex, and its code is free again. A
         warehouse in use is not deleted.
 

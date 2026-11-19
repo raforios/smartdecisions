@@ -17,7 +17,7 @@ from core.exceptions import (
     RegisterAlreadyExistsError,
     RegisterNotFoundError
 )
-from models.billing import MODEL_TABLES
+from models import MODEL_TABLES
 from models.billing_tables import TABLES, LegacyBase
 from schemas.billing import (
     Buyer,

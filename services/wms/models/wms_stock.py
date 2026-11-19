@@ -46,8 +46,7 @@ class Movement(Base):  # pylint: disable=too-few-public-methods
 
 class ArchivedMovement(Base):  # pylint: disable=too-few-public-methods
     '''
-        A movement of a warehouse that went back to being built (Rafael,
-        14-nov-2026): its kárdex stays though its racks change or go. The
+        A movement of a warehouse that went back to being built: its kárdex stays though its racks change or go. The
         locations are copied as their codes, the only thing left of them;
         the product and lot stay keys, they are never deleted.
     '''
@@ -73,8 +72,7 @@ class ArchivedMovement(Base):  # pylint: disable=too-few-public-methods
 class Vehicle(Base):  # pylint: disable=too-few-public-methods
     '''
         A forklift or similar vehicle of a facility, with how much it carries
-        by weight (Rafael, 17-nov-2026: it replaces the pivot area, and a
-        move made with it says how many trips it takes). Taken out of use,
+        by weight. Taken out of use,
         the row stays, inactive.
     '''
     __tablename__ = 'wms_vehicles'

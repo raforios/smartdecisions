@@ -1,5 +1,5 @@
 '''
-    The vehicles of each facility (Rafael, 17-nov-2026): a forklift or
+    The vehicles of each facility: a forklift or
     similar, with how much it carries by weight, in place of the pivot area.
     A move or a swap made with one says how many trips it takes; moving by
     hand needs none. Those who design a facility's layout keep its list.

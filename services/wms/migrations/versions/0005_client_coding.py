@@ -1,7 +1,7 @@
 # Alembic names the revision files and their module variables itself, and fills
 # alembic.op when it runs them. pylint: disable=invalid-name,no-member
 '''
-    Each client codes its locations (Rafael, 14-nov-2026): a warehouse's code
+    Each client codes its locations: a warehouse's code
     is written by the client, unique among the warehouses that stand in the
     facility, so deleting A1 frees A1; the prefixes of aisles and levels and
     the separator are the client's coding; the movements of a warehouse that

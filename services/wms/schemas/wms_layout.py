@@ -90,7 +90,7 @@ class ElementTypeChangeIn(BaseModel):
 
 class CodingIn(BaseModel):
     '''
-        How a client codes its locations (Rafael, 14-nov-2026): the prefix
+        How a client codes its locations: the prefix
         of its aisles and of its levels and the separator between the parts;
         the numbers are sequential. With `P`, `N` and `-`: A1-P3-R5-N2.
     '''
@@ -272,7 +272,7 @@ class WarehouseLayoutVersionsResponse(BaseModel):
 
 class LabelFormat(str, Enum):
     '''
-        How the labels of the locations are printed (Rafael, 10-nov-2026):
+        How the labels of the locations are printed:
         one per thermal label, several on an A4 sheet, or one per large page
         for a sign maker.
     '''

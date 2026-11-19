@@ -6,7 +6,8 @@ from sqlalchemy import create_engine, insert
 
 from core.db_connection import ENGINE, Base
 from main import tables_health
-from models.wms import MODEL_TABLES, Parameter
+from models import MODEL_TABLES
+from models.wms import Parameter
 from schemas.health import TableState
 from schemas.wms import ParameterType
 

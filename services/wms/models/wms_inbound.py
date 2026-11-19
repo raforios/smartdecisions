@@ -2,9 +2,8 @@
     WMS Models: what VENDER describes (its suppliers and its catalog of
     products), the lots, and the receipts it sends.
 
-    The contract of 18-nov-2026 (Rafael: «será el modelo oficial»): each
-    supplier and each product keeps VENDER's id beside its code, so a code
-    changed in VENDER reaches the same row and stays traced. A product lives
+    Each supplier and each product keeps VENDER's id beside its code, so a
+    code changed in VENDER reaches the same row and stays traced. A product lives
     once per client, in two presentations: the unit and the package of
     `factor` units, each with its outer measures. A receipt is for one
     supplier and one warehouse.
@@ -77,7 +76,7 @@ class Product(Base):  # pylint: disable=too-few-public-methods
     width_cm_pack = metres()
     height_cm_pack = metres()
     weight_kg_pack = _kilograms()
-    # The stock to keep between, in units, when VENDER gives it (18-nov-2026).
+    # The stock to keep between, in units, when VENDER gives it.
     stock_min_uni = Column(Numeric(14, 3), nullable = True)
     stock_max_uni = Column(Numeric(14, 3), nullable = True)
     active = Column(Boolean, nullable = False, server_default = true())

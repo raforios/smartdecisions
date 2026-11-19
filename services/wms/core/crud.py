@@ -1,7 +1,7 @@
 '''
     CRUD service
 
-    Taken from LOCALIZATION and TRADE (Rafael, 10-nov-2026). One change: the
+    Taken from LOCALIZATION and TRADE. One change: the
     owner is part of every query (CLAUDE.md §8). A record is looked up by its
     owner and its own key, never by an id alone, so a record of another
     company answers exactly like one that does not exist.
@@ -89,7 +89,11 @@ def create_record(
         db.flush()
         db.refresh(db_record)
         return db_record
-    except Exception as e:  # pylint: disable=broad-exception-caught
+    except (IntegrityError, SQLAlchemyError, RegisterNotFoundError) as e:
+        handle_db_exception(e, f'creation of {model.__name__}')
+        raise
+    except Exception as e:
+        db.rollback()
         handle_db_exception(e, f'creation of {model.__name__}')
         raise
 
@@ -114,7 +118,11 @@ def find_record(
     '''
     try:
         return db.query(model).filter_by(owner = owner, **keys).one_or_none()
-    except Exception as e:  # pylint: disable=broad-exception-caught
+    except (IntegrityError, SQLAlchemyError, RegisterNotFoundError) as e:
+        handle_db_exception(e, f'retrieval of {model.__name__}', keys)
+        raise
+    except Exception as e:
+        db.rollback()
         handle_db_exception(e, f'retrieval of {model.__name__}', keys)
         raise
 
@@ -175,7 +183,11 @@ def update_record(
         db.add(db_record)
         db.flush()
         return db_record
-    except Exception as e:  # pylint: disable=broad-exception-caught
+    except (IntegrityError, SQLAlchemyError, RegisterNotFoundError) as e:
+        handle_db_exception(e, f'update of {type(db_record).__name__}')
+        raise
+    except Exception as e:
+        db.rollback()
         handle_db_exception(e, f'update of {type(db_record).__name__}')
         raise
 
@@ -202,7 +214,11 @@ def delete_record(
     try:
         db.delete(record)
         db.flush()
-    except Exception as e:  # pylint: disable=broad-exception-caught
+    except (IntegrityError, SQLAlchemyError, RegisterNotFoundError) as e:
+        handle_db_exception(e, f'deletion of {model.__name__}', keys)
+        raise
+    except Exception as e:
+        db.rollback()
         handle_db_exception(e, f'deletion of {model.__name__}', keys)
         raise
 
@@ -233,6 +249,10 @@ def get_all_records_paginated(
         if order_by is not None:
             query = query.order_by(order_by)
         return query.offset(skip).limit(limit).all()
-    except Exception as e:  # pylint: disable=broad-exception-caught
+    except (IntegrityError, SQLAlchemyError, RegisterNotFoundError) as e:
+        handle_db_exception(e, f'page of {model.__name__}')
+        raise
+    except Exception as e:
+        db.rollback()
         handle_db_exception(e, f'page of {model.__name__}')
         raise

@@ -90,7 +90,7 @@ class FacilityVertex(Base):  # pylint: disable=too-few-public-methods
 class Warehouse(Base):  # pylint: disable=too-few-public-methods
     '''
         A warehouse inside its facility's ground, outlined by its walls. Its
-        code is the client's own (Rafael, 14-nov-2026), unique among the
+        code is the client's own, unique among the
         warehouses that stand: a deleted one keeps its row (inactive) for the
         plan's history, which holds its own copy of the code, and its code is
         free again. While it is being built it can be deleted with everything
@@ -110,7 +110,7 @@ class Warehouse(Base):  # pylint: disable=too-few-public-methods
     facility_id = parent('wms_facilities')
     code = Column(String(10), nullable = False)
     name = Column(String(120), nullable = False)
-    # VENDER's warehouse this one is (Rafael, 18-nov-2026): its code is what
+    # VENDER's warehouse this one is: its code is what
     # receipts and orders name; ours stays for the layout and the labels.
     vender_warehouse_id = parent('wms_vender_warehouses', nullable = True)
     height_m = metres()
@@ -130,7 +130,7 @@ class Warehouse(Base):  # pylint: disable=too-few-public-methods
 
 class VenderWarehouse(VenderColumns, Base):  # pylint: disable=too-few-public-methods
     '''
-        A warehouse as VENDER keeps it (the contract of 18-nov-2026): its id
+        A warehouse as VENDER keeps it (the contract with VENDER): its id
         in VENDER, the code receipts and orders name, its description, its
         point when given, and whether what it holds is for sale. Only a
         reference: a warehouse of the layout is matched to it.
@@ -149,8 +149,7 @@ class VenderWarehouse(VenderColumns, Base):  # pylint: disable=too-few-public-me
 
 class FacilityMember(Base):  # pylint: disable=too-few-public-methods
     '''
-        Who works in a facility and as what (the data model presented on
-        12-nov-2026): its person in charge, who also designs its layout, or
+        Who works in a facility and as what: its person in charge, who also designs its layout, or
         an operator. A user works in one facility at a time; leaving it keeps
         the row, inactive. The company's managers need no row: they see all.
     '''
@@ -185,14 +184,3 @@ class WarehouseVertex(Base):  # pylint: disable=too-few-public-methods
     position = Column(Integer, nullable = False)
     lat = coordinate()
     lng = coordinate()
-
-
-# The complements register their tables on import: every table of the model
-# exists once this module is loaded, whichever of them a caller imports.
-# pylint: disable=wrong-import-position,cyclic-import,unused-import,ungrouped-imports
-from models import wms_history, wms_inbound, wms_layout, wms_layout_history, wms_outbound
-from models import wms_stock
-# pylint: enable=wrong-import-position,cyclic-import,unused-import,ungrouped-imports
-
-MODEL_TABLES = [table for table in Base.metadata.sorted_tables
-                if table.name.startswith('wms_')]

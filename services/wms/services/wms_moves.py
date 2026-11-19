@@ -3,7 +3,7 @@
 
     A move takes part of what a location holds to another one, within what
     fits there. Two locations exchange what they hold straight from one to
-    the other (Rafael, 17-nov-2026: the pivot area was too bureaucratic);
+    the other;
     each way is a movement. Made with a facility's vehicle, a move or a swap
     also says how many trips it takes. What is set aside for an order does
     not move: the order counts on finding it there.

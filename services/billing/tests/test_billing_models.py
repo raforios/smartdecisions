@@ -13,7 +13,8 @@ from sqlalchemy.orm import Session, configure_mappers
 from sqlalchemy.schema import CreateTable
 
 from core.db_connection import ENGINE, Base
-from models.billing import MODEL_TABLES, Branch, PointOfSale, Shop
+from models import MODEL_TABLES
+from models.billing import Branch, PointOfSale, Shop
 from models.billing_cash import Expense, ExpenseCategory
 from models.billing_catalog import Product, Supplier, SupplierType
 from models.billing_inventory import InventoryMovement, Lot, Stock, Transfer
