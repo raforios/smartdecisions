@@ -1,7 +1,7 @@
 '''
     Tests for the financial report, with figures worked out by hand.
 
-    What they defend: the layout Rafael approved on 16-oct — IVA and IT come
+    What they defend: the approved layout — IVA and IT come
     off the sales every month, the IVA credit off the invoiced purchases, the
     IUE provision is a reserve and never a guess — and that nothing is
     invented when data is missing.
@@ -204,7 +204,7 @@ def test_the_minimum_history_is_said(
     months,
     notices
 ):
-    '''3 months for trends, 12 to project (approved by Rafael).'''
+    '''3 months for trends, 12 to project.'''
     entries = [_entry('6.1.03', 1, date = f'2025-{m:02d}') for m in range(1, months + 1)]
     assert set(_report(entries).notices) == notices
 

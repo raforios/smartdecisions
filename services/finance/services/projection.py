@@ -5,23 +5,24 @@
     The realistic scenario is a damped trend (Holt) over the net sales and
     over the outflow, each on its own, asked to ML_FUNCTIONS: the base service
     of calculations every service asks instead of keeping its own copy of the
-    formulas (Rafael, 17-oct). The worst and the best
+    formulas. The worst and the best
     move the realistic one by the percentages the manager types, starting from
-    the defaults in `finance_parameters` (Rafael, 17-oct).
+    the defaults in `finance_parameters`.
 
     The cash is an approximation, as realistic as the loaded figures allow
-    (Rafael, 17-oct; not an accounting system):
+    (not an accounting system):
     - each month adds its profit, and gives back the depreciation, an expense
       that never leaves the cash;
     - the IUE provision moves from the cash to a reserve, and in the payment
       month the IUE of the year before is paid from that reserve; only what
       the reserve does not cover comes out of the cash, and what is left over
-      returns to it (Rafael, 12-oct: «si queda saldo, pasa a ser parte de la
-      utilidad»). Without a provision, the whole payment comes out of the cash.
+      returns to it. Without a provision, the whole payment comes out of the cash.
 '''
 from dataclasses import dataclass
 from datetime import date as date_type
 from typing import Any
+
+from pydantic import BaseModel, ConfigDict
 
 import requests
 from boto3.resources.base import ServiceResource
@@ -62,11 +63,12 @@ PROJECTION_CODES = (
 MONTHS_PER_YEAR = 12
 
 
-@dataclass(frozen = True)
-class ProjectionSettings:  # pylint: disable=too-many-instance-attributes
+class ProjectionSettings(BaseModel):
     '''
         The business values of the projection, as `finance_parameters` holds them.
     '''
+    model_config = ConfigDict(frozen = True)
+
     horizon: int
     max_horizon: int
     worst: ScenarioInputSchema
@@ -442,7 +444,7 @@ def _forecast(
         Raises:
             ServiceUnavailableError: FORECAST_UNAVAILABLE.
     '''
-    # ML_FUNCTIONS chooses the model and fits it to the series (19-oct-2026):
+    # ML_FUNCTIONS chooses the model and fits it to the series:
     # FINANCE only says the series is monthly.
     body = {'values': values, 'horizon': horizon, 'season_length': MONTHS_PER_YEAR,
             'backtest_points': settings.backtest_months}

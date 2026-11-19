@@ -1,6 +1,6 @@
 '''
     Tests for the business values read from the service's own table (the
-    SERVICE PARAMETERS block of `core/utils.py`), since 24-oct-2026.
+    SERVICE PARAMETERS block of `core/utils.py`),.
 
     The table was seeded in moto from `docs/parametros.md` before any test
     (tests/conftest.py); here the reading itself is tested.

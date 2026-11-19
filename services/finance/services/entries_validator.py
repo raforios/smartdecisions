@@ -3,8 +3,7 @@
 
     Each row gets the first rule it breaks as a code and is set aside; the rest
     goes in. Nothing here is inferred: a missing date, a missing invoice flag
-    or a negative amount is refused, never filled in (Rafael: «no podemos
-    inferir»).
+    or a negative amount is refused, never filled in.
 
     The checks that need stored data —a period already loaded with another
     periodicity— receive it as a function, so the rules stay pure and are
@@ -237,7 +236,7 @@ def parse_date(
 def parse_amount(value: object) -> float:
     '''
         The amount, in bolivianos. Never negative: the accounts that subtract
-        carry their own mark (Rafael, 16-oct).
+        carry their own mark.
 
         Args:
             value (object): The raw amount.

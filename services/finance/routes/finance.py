@@ -35,7 +35,7 @@ router = APIRouter(prefix = '/v1/finance', tags = ['Financial analysis'])
 # body— so the five-argument budget does not describe it.
 # pylint: disable=too-many-arguments, too-many-positional-arguments
 
-# What is global or set by law is changed only by BearSoft (Rafael, 15-oct).
+# What is global or set by law is changed only by BearSoft.
 GLOBAL_EDITORS = ('ADMIN',)
 
 _ACCOUNT_CODE = PathParam(..., min_length = 1, max_length = 20)

@@ -4,7 +4,7 @@
     What they defend: the manager's percentages are kept within the ranges
     `finance_parameters` holds, the realistic series come from ML_FUNCTIONS, and the
     IUE of April is paid from the reserve first and from the cash only for
-    what the reserve does not cover (Rafael, 17-oct). The model itself is
+    what the reserve does not cover. The model itself is
     tested in ML_FUNCTIONS, which owns it.
 '''
 from unittest.mock import Mock
@@ -105,7 +105,7 @@ def test_the_worst_scenario_runs_out_first():
 
 def test_the_realistic_series_are_asked_to_ml_functions(monkeypatch):
     '''Both series go to the shared forecast as monthly series, without model
-    parameters: ML_FUNCTIONS chooses and fits the model (19-oct-2026). If it
+    parameters: ML_FUNCTIONS chooses and fits the model. If it
     cannot answer, the projection says so with a code.'''
     entries = [entry for key in MONTHS for entry in _month(date = key)]
     report = build_report(entries, Context(CATALOG, RATES, None, SETTINGS))

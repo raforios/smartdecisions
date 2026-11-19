@@ -2,9 +2,9 @@
     The financial analysis report: income statement, taxes of the period,
     balance sheet and indicators, per month and per year.
 
-    Computed when it is asked for and never stored (Rafael, 16-oct): a
+    Computed when it is asked for and never stored: a
     corrected amount or a new law rate can never leave a stale figure. The
-    income statement follows the layout Rafael approved on 16-oct — the IVA
+    income statement follows the approved layout — the IVA
     and the IT come off the sales every month, the IVA credit off the
     purchases, and the IUE provision is a cash reserve, not an expense.
 
@@ -12,11 +12,12 @@
     report says why with a code.
 '''
 from collections.abc import Callable
-from typing import Any
 from dataclasses import dataclass
 from datetime import date as date_type
+from typing import Any
 
 from boto3.resources.base import ServiceResource
+from pydantic import BaseModel, ConfigDict
 
 from core.utils import load_parameters
 from schemas.entries import EntrySchema, LoadFlow, Periodicity
@@ -41,8 +42,7 @@ from services.report_periods import Period, add_month, split_periods
 
 # The business values the report reads, by their code in the service's own
 # table `finance_parameters` (the SERVICE PARAMETERS block), never from the
-# .env (Rafael, 24-oct-2026: every service keeps its parameters in its own
-# tables). Numbers come as float, lists as lists, as the report has always
+# .env. Numbers come as float, lists as lists, as the report has always
 # read them.
 FINANCE_CODES = (
     'SALES_GROUP', 'FINANCIAL_EXPENSE_GROUP', 'IT_ACCOUNT', 'CASH_ACCOUNTS',
@@ -75,13 +75,14 @@ def finance_parameters(codes: tuple[str, ...]) -> dict[str, Any]:
     })
 
 
-@dataclass(frozen = True)
-class ReportSettings:  # pylint: disable=too-many-instance-attributes
+class ReportSettings(BaseModel):
     '''
         The business values of the report, as `finance_parameters` holds them. Sixteen
         values the ADMIN can change without a release; grouped here so every
         function receives one argument instead of sixteen.
     '''
+    model_config = ConfigDict(frozen = True)
+
     sales_group: str
     financial_expense_group: str
     it_account: str
@@ -384,7 +385,7 @@ def _statement(
     settings: ReportSettings
 ) -> IncomeStatementSchema:
     '''
-        The income statement of a period, as Rafael approved it on 16-oct.
+        The income statement of a period, in its approved layout.
 
         Args:
             sums (_Sums): The amounts of the period.
@@ -425,7 +426,7 @@ def _provision(
     '''
         The IUE provision: the share of everything invoiced the client chose
         to set aside. None while it has not chosen one — the suggestion is
-        never applied on its own (Rafael, 16-oct).
+        never applied on its own.
 
         Args:
             sums (_Sums): The amounts of the period.
@@ -539,7 +540,7 @@ def balance_sheet(
             e.account_code, settings.current_liabilities_group)),
         equity = equity, difference = difference
     )
-    # A balance that does not square is said, never corrected (Rafael, 15-oct).
+    # A balance that does not square is said, never corrected.
     mismatch = abs(difference) > settings.balance_tolerance
     return sheet, [ReportError.BALANCE_MISMATCH] if mismatch else []
 

@@ -1,8 +1,7 @@
 '''
-    The usage log and the audit record reach EVENTS before the answer leaves
-    (Rafael, 19-oct-2026). In Lambda the function freezes as soon as it
-    answers, and a send left as a background task could die unsent: a report
-    of the 19th never reached EVENTS that way.
+    The usage log and the audit record reach EVENTS before the answer leaves.
+    In Lambda the function freezes as soon as it answers, and a send left as
+    a background task could die unsent.
 
     asyncio.run cancels whatever is still pending when the call ends, as the
     frozen Lambda would; a send that was only scheduled is never recorded.
@@ -110,7 +109,7 @@ def test_audit_records_the_field_that_identifies_the_entity() -> None:
 def test_the_logs_record_who_signed_in_not_the_company() -> None:
     '''
         The user is the e-mail in the token, never the company that owns the
-        data (Rafael, 23-oct-2026): by the user we know the company.
+        data: by the user we know the company.
     '''
     audits: list[dict[str, Any]] = []
     usage: list[dict[str, Any]] = []

@@ -83,9 +83,9 @@ class AccountSchema(BaseModel):
     def code_follows_the_chart(self) -> 'AccountSchema':
         '''
             A code is numbers joined by dots (6.1.07) and its first number is
-            the type, as in the Bolivian chart. On 21-oct-2026 a code typed
-            with commas (6,6,6) was stored as an asset and the catalog could
-            no longer be listed.
+            the type, as in the Bolivian chart. A code typed with commas
+            (6,6,6) would be stored as an asset and the catalog could no
+            longer be listed.
 
             Returns:
                 AccountSchema: The account, unchanged.

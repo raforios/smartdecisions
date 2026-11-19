@@ -5,7 +5,7 @@
     Nothing here is stored. Every figure is computed when the report is asked
     for, from the amounts loaded and the rates in force in each period, so a
     corrected figure or a new law rate never leaves a stale report behind.
-    Each line says whether it was loaded or calculated (Rafael).
+    Each line says whether it was loaded or calculated.
 '''
 from enum import Enum
 from pydantic import BaseModel, Field
@@ -44,7 +44,7 @@ class LineSchema(BaseModel):
 
 class IncomeStatementSchema(BaseModel):
     '''
-        The income statement, as approved by Rafael on 16-oct.
+        The income statement, in its approved layout.
     '''
     sales: LineSchema
     sales_vat: LineSchema

@@ -51,7 +51,7 @@ def test_a_load_stores_what_passed_and_reports_the_rest(catalog):
 
 
 def test_a_reload_only_replaces_what_it_brings(catalog):
-    '''Loading March's rent again keeps March's sales (Rafael, 16-oct).'''
+    '''Loading March's rent again keeps March's sales.'''
     _load(catalog, RENT, SALES)
     _load(catalog, {**RENT, 'amount': 3700})
     stored = {entry.account_code: entry.amount

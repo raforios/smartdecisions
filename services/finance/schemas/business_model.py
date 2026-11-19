@@ -2,7 +2,7 @@
     Pydantic V2 DTOs for the client's business model: what it sells, to whom,
     how it collects, what it spends on and what it expects this year.
 
-    A guided form, not a document (Rafael, 19/20-oct-2026): each answer has its
+    A guided form, not a document: each answer has its
     own field so the AI knows what it is comparing with the figures. No PDF or
     Word is uploaded.
 '''

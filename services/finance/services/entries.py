@@ -6,13 +6,13 @@
     filter after the fact: another client's amount answers exactly like one
     that does not exist. Every load also records which user made it.
 
-    A load only replaces what it brings (Rafael, 16-oct): the same account and
+    A load only replaces what it brings: the same account and
     period overwrite, everything else stays.
 
     Every read here is a consistent one. DynamoDB reads are eventually
-    consistent by default, so a list asked right after a delete showed the
-    amount that was just removed (17-oct, tested from the screen). A wrong amount or date is
-    corrected one by one, and a period is emptied before it is loaded again
+    consistent by default, so a list asked right after a delete would show the
+    amount that was just removed. A wrong amount or date is corrected one by
+    one, and a period is emptied before it is loaded again
     with another periodicity.
 '''
 from datetime import datetime

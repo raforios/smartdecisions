@@ -48,7 +48,7 @@ router = APIRouter(prefix = '/v1/finance', tags = ['Financial analysis — loads
 # pylint: disable=too-many-arguments, too-many-positional-arguments
 
 # The financial analysis is for the people who run the client's business
-# (Rafael: «sólo la plana mayor»), not for the sellers on the street.
+#, not for the sellers on the street.
 FINANCE_ROLES = ('MANAGER',)
 
 
@@ -61,7 +61,7 @@ async def _loading_client(
         Who a load belongs to. A person loading figures must run the business
         (FINANCE_ROLES); a load another application sends through the queue
         —SmartBilling, on behalf of whoever sold— is accepted from any user of
-        the company (Rafael, 8-nov-2026): it is not a person loading figures.
+        the company: it is not a person loading figures.
 
         Args:
             request (Request): The incoming request.
