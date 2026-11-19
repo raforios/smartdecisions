@@ -18,7 +18,8 @@ from schemas.wms import (
     WarehouseIn,
     WarehouseOut,
     WarehousesResponse,
-    WarehouseStatusIn
+    WarehouseStatusIn,
+    VenderMatchIn
 )
 from services import wms, wms_history, wms_status, wms_warehouses
 
@@ -187,3 +188,18 @@ async def set_warehouse_status_controller(
     '''
     warehouse_id, status = target
     return wms_status.set_status(db, owner, warehouse_id, status, current_user)
+
+
+@handle_service_errors(SERVICE)
+@audit_event(SERVICE, 'Warehouse', 'UPDATE', id_field = 'warehouse_id')
+async def match_vender_warehouse_controller(
+    db: Session,
+    owner: str,
+    target: tuple[int, VenderMatchIn],
+    request: Request, # pylint: disable=unused-argument
+    current_user: str
+) -> WarehouseOut:
+    '''
+        Matches a warehouse of the layout to one of VENDER's.
+    '''
+    return wms_warehouses.match_vender_warehouse(db, owner, target, current_user)

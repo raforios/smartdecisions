@@ -9,8 +9,8 @@
 import pytest
 
 from core.exceptions import InvalidInputError, RegisterAlreadyExistsError, RegisterNotFoundError
-from schemas.wms import LayoutAction, WarehouseStatus, WarehouseStatusIn, WmsError
-from services import wms, wms_history, wms_status, wms_warehouses
+from schemas.wms import LayoutAction, WmsError
+from services import wms, wms_history, wms_warehouses
 from tests.layout_fixtures import (  # pylint: disable=unused-import
     A1,
     A2,
@@ -20,6 +20,7 @@ from tests.layout_fixtures import (  # pylint: disable=unused-import
     OTHER_CLIENT,
     _database,
     facility_in,
+    put_in_use,
     warehouse_in
 )
 
@@ -76,8 +77,7 @@ def test_the_plan_has_history_only_in_use(db):
     wms_warehouses.update_warehouse(db, CLIENT, first.warehouse_id,
                                     warehouse_in(A1, code = 'B1'), MANAGER)
     assert not wms_history.list_versions(db, CLIENT, facility_id).items
-    wms_status.set_status(db, CLIENT, second.warehouse_id,
-                          WarehouseStatusIn(status = WarehouseStatus.IN_USE), MANAGER)
+    put_in_use(db, second.warehouse_id)
     renamed = warehouse_in(A1, 'Saldos', 'B1')
     renamed.note = 'Cambio de uso'
     wms_warehouses.update_warehouse(db, CLIENT, first.warehouse_id, renamed, MANAGER)

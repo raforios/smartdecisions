@@ -29,7 +29,8 @@ from schemas.wms import (
     WarehouseOut,
     WarehousesResponse,
     WarehouseStatus,
-    WarehouseStatusIn
+    WarehouseStatusIn,
+    VenderMatchIn
 )
 from schemas.wms_inbound import (
     CatalogAccepted,
@@ -67,6 +68,7 @@ from tests.test_wms_inbound import (
     catalog,
     matched_warehouse,
     receipt,
+    vender_warehouse_id,
     suppliers,
     vender_warehouses
 )
@@ -79,6 +81,7 @@ from tests.layout_fixtures import (  # pylint: disable=unused-import
     MANAGER,
     _database,
     facility_in,
+    put_in_use,
     warehouse_in
 )
 
@@ -175,6 +178,12 @@ def test_the_inside_endpoints_return_their_models(
             name = 'Entrepiso', code_letter = 'Q', color = '#445566')), **common))
     read = asyncio.run(layout_controllers.get_layout_controller(
         warehouse_id = warehouse.warehouse_id, **common))
+    asyncio.run(inbound_controllers.receive_vender_warehouses_controller(
+        warehouses = vender_warehouses(), **common))
+    matched = asyncio.run(controllers.match_vender_warehouse_controller(target = (
+        warehouse.warehouse_id, VenderMatchIn(vender_warehouse_id = vender_warehouse_id(db))),
+        **common))
+    assert isinstance(matched, WarehouseOut) and matched.vender_code == '1'
     asyncio.run(controllers.set_warehouse_status_controller(
         target = (warehouse.warehouse_id, WarehouseStatusIn(status = WarehouseStatus.IN_USE)),
         **common))
@@ -189,8 +198,9 @@ def test_the_inside_endpoints_return_their_models(
     assert [aisle.number for aisle in read.aisles] == [1]
     # Put in use: its layout as it stood is the first version.
     assert isinstance(versions, WarehouseLayoutVersionsResponse) and len(versions.items) == 1
-    assert audited[-5:] == [('ElementType', 'CREATE'), ('WarehouseLayout', 'UPDATE'),
+    assert audited[-7:] == [('ElementType', 'CREATE'), ('WarehouseLayout', 'UPDATE'),
                             ('Coding', 'UPDATE'), ('ElementType', 'UPDATE'),
+                            ('VenderWarehouse', 'UPDATE'), ('Warehouse', 'UPDATE'),
                             ('Warehouse', 'STATUS')]
 
 
@@ -397,6 +407,7 @@ def test_the_building_endpoints_return_their_models(
         facility = facility_in('PLANTA-02'), **common))
     warehouse = asyncio.run(controllers.create_warehouse_controller(
         target = (facility.facility_id, warehouse_in(A1)), **common))
+    put_in_use(db, warehouse.warehouse_id)
     used = asyncio.run(controllers.set_warehouse_status_controller(
         target = (warehouse.warehouse_id, WarehouseStatusIn(status = WarehouseStatus.IN_USE)),
         **common))

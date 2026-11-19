@@ -86,7 +86,8 @@ def set_status(
     user: str
 ) -> WarehouseOut:
     '''
-        Puts a warehouse in use, or back to being built when it is empty.
+        Puts a warehouse in use, once it is matched to one of VENDER's, or
+        back to being built when it is empty.
 
         Args:
             db (Session): The database session.
@@ -99,12 +100,16 @@ def set_status(
             WarehouseOut: The warehouse.
 
         Raises:
-            InvalidInputError: WAREHOUSE_NOT_EMPTY to go back to being built.
+            InvalidInputError: WAREHOUSE_NOT_EMPTY to go back to being built;
+                VENDER_WAREHOUSE_REQUIRED to put in use a warehouse not matched
+                to one of VENDER's, which could receive nothing.
     '''
     warehouse = find_warehouse(db, client, warehouse_id)
     check_design(warehouse.facility_id)
     if data.status is warehouse.status:
         return warehouse_out(warehouse)
+    if data.status is WarehouseStatus.IN_USE and warehouse.vender_warehouse_id is None:
+        raise InvalidInputError(detail = WmsError.VENDER_WAREHOUSE_REQUIRED.value)
     note = wms_history.VersionNote(None, user)
     archived = 0
     if data.status is WarehouseStatus.BUILDING:

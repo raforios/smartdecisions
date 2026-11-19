@@ -13,7 +13,7 @@
 import pytest
 
 from core.exceptions import InvalidInputError, RegisterAlreadyExistsError, RegisterNotFoundError
-from schemas.wms import WmsError
+from schemas.wms import VenderMatchIn, WarehouseStatus, WarehouseStatusIn, WmsError
 from schemas.wms_inbound import (
     CATALOG_COLUMNS,
     CatalogFileIn,
@@ -25,7 +25,7 @@ from schemas.wms_inbound import (
     VenderWarehousesIn
 )
 from services import wms, wms_catalog, wms_inbound, wms_inbound_records, wms_vender
-from services import wms_warehouses
+from services import wms_status, wms_warehouses
 from tests.layout_fixtures import (  # pylint: disable=unused-import
     A1,
     A2,
@@ -97,9 +97,11 @@ def matched_warehouse(
     code: str = '1'
 ) -> int:
     '''A1, matched to VENDER's warehouse of that code.'''
-    data = warehouse_in(A1).model_copy(update = {
-        'vender_warehouse_id': vender_warehouse_id(db, code)})
-    return wms_warehouses.create_warehouse(db, CLIENT, facility_id, data, MANAGER).warehouse_id
+    warehouse_id = wms_warehouses.create_warehouse(db, CLIENT, facility_id, warehouse_in(A1),
+                                                   MANAGER).warehouse_id
+    wms_warehouses.match_vender_warehouse(db, CLIENT, (warehouse_id, VenderMatchIn(
+        vender_warehouse_id = vender_warehouse_id(db, code))), MANAGER)
+    return warehouse_id
 
 
 def receipt(
@@ -206,7 +208,7 @@ def test_suppliers_and_vender_warehouses_keep_their_vender_id(db):
 
 
 def test_a_warehouse_of_the_layout_is_one_of_vender(db):
-    '''Matched once: a second, another client's or an unknown one is refused.'''
+    '''Matched once, and only then in use; a second, another client's, an unknown: refused.'''
     facility_id = wms.create_facility(db, CLIENT, facility_in(), MANAGER).facility_id
     wms_vender.receive_vender_warehouses(db, CLIENT, vender_warehouses(), VENDER)
     warehouse_id = matched_warehouse(db, facility_id)
@@ -214,11 +216,19 @@ def test_a_warehouse_of_the_layout_is_one_of_vender(db):
         wms.find_warehouse(db, CLIENT, warehouse_id)).vender_code == '1'
     listed = wms_vender.list_vender_warehouses(db, CLIENT).items
     assert [(one.code, one.warehouse_code) for one in listed] == [('1', 'A1'), ('2', None)]
-    second = warehouse_in(A2, code = 'A2').model_copy(update = {
-        'vender_warehouse_id': vender_warehouse_id(db)})
+    second = wms_warehouses.create_warehouse(db, CLIENT, facility_id,
+                                             warehouse_in(A2, code = 'A2'), MANAGER).warehouse_id
+    with pytest.raises(InvalidInputError) as unmatched:
+        wms_status.set_status(db, CLIENT, second,
+                              WarehouseStatusIn(status = WarehouseStatus.IN_USE), MANAGER)
+    assert unmatched.value.detail == WmsError.VENDER_WAREHOUSE_REQUIRED.value
     with pytest.raises(RegisterAlreadyExistsError) as taken:
-        wms_warehouses.create_warehouse(db, CLIENT, facility_id, second, MANAGER)
+        wms_warehouses.match_vender_warehouse(db, CLIENT, (second, VenderMatchIn(
+            vender_warehouse_id = vender_warehouse_id(db))), MANAGER)
     assert taken.value.detail == WmsError.VENDER_WAREHOUSE_TAKEN.value
+    undone = wms_warehouses.match_vender_warehouse(db, CLIENT, (warehouse_id, VenderMatchIn()),
+                                                   MANAGER)
+    assert (undone.vender_code, undone.vender_id) == (None, None)
     with pytest.raises(RegisterNotFoundError) as unknown:
         wms_vender.check_vender_warehouse(db, OTHER_CLIENT, vender_warehouse_id(db), None)
     assert unknown.value.detail == WmsError.VENDER_WAREHOUSE_NOT_FOUND.value

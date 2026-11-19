@@ -112,7 +112,8 @@ function warehouseOf(api) {
         area_m2: api.measures.area_m2, perimeter_m: api.measures.perimeter_m,
         sides_m: api.measures.sides_m, width_m: api.measures.width_m, length_m: api.measures.length_m,
         in_use: api.status === 'IN_USE',
-        vender_warehouse_id: api.vender_warehouse_id ?? null, vender_code: api.vender_code ?? null,
+        vender_warehouse_id: api.vender_warehouse_id ?? null, vender_id: api.vender_id ?? null,
+        vender_code: api.vender_code ?? null, vender_description: api.vender_description ?? null,
         sale: api.sale ?? null
     };
 }
@@ -143,8 +144,7 @@ export async function listWarehouses(facilityId) {
  */
 export async function saveWarehouse(facilityId, warehouse, note) {
     const body = { code: warehouse.code, name: warehouse.name, height_m: warehouse.height_m,
-                   boundary: warehouse.boundary, note: note || null,
-                   vender_warehouse_id: warehouse.vender_warehouse_id || null };
+                   boundary: warehouse.boundary, note: note || null };
     const saved = warehouse.id ? await WmsService.updateWarehouse(warehouse.id, body)
         : await WmsService.createWarehouse(facilityId, body);
     return warehouseOf(saved);

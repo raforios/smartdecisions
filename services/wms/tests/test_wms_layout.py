@@ -11,9 +11,8 @@ import pytest
 
 from core.exceptions import InvalidInputError, RegisterAlreadyExistsError
 from schemas.wms_layout import AisleIn, ElementIn, ElementTypeIn, ItemAction, LayoutError
-from schemas.wms import WarehouseStatus, WarehouseStatusIn
 from schemas.wms_layout import LayoutIn, LevelIn
-from services import wms, wms_layout, wms_layout_history, wms_layout_records, wms_status
+from services import wms, wms_layout, wms_layout_history, wms_layout_records
 from services import wms_warehouses
 from tests.layout_fixtures import (  # pylint: disable=unused-import
     A1,
@@ -21,6 +20,7 @@ from tests.layout_fixtures import (  # pylint: disable=unused-import
     MANAGER,
     _database,
     facility_in,
+    put_in_use,
     warehouse_in
 )
 
@@ -40,8 +40,7 @@ def _in_use(
     warehouse_id: int
 ) -> None:
     '''Puts the warehouse in use: from then on its layout has history.'''
-    wms_status.set_status(db, CLIENT, warehouse_id,
-                          WarehouseStatusIn(status = WarehouseStatus.IN_USE), MANAGER)
+    put_in_use(db, warehouse_id)
 
 
 def _types(db) -> dict[str, int]:

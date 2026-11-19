@@ -61,9 +61,16 @@ function detailMarkup(item) {
             <div><dt>Perímetro</dt><dd>${item.perimeter_m ? metres(Math.round(item.perimeter_m * 10) / 10) : '—'}</dd></div>
             <div><dt>Alto</dt><dd>${metres(item.height_m)}</dd></div>
             <div><dt>Vértices</dt><dd>${item.boundary ? item.boundary.length : '—'}</dd></div>
-            <div><dt>En VENDER</dt><dd>${item.vender_code ? `${escapeHtml(item.vender_code)}${item.sale ? '' : ' · sin venta'}`
-                : 'Sin asociar'}</dd></div>
         </dl>
+        <div class="vender-match${item.vender_code ? '' : ' is-missing'}">
+            <p class="panel-label">Almacén en VENDER</p>
+            ${item.vender_code ? `<p>Id <strong>${item.vender_id}</strong> · código <strong>${escapeHtml(item.vender_code)}</strong>
+                · ${escapeHtml(item.vender_description || '')}${item.sale ? '' : ' · <span class="badge badge-warn">sin venta</span>'}</p>`
+                : '<p>Sin asociar: asócialo con su almacén de VENDER para ponerlo en uso y recibir ingresos y salidas.</p>'}
+            <button type="button" class="btn btn-secondary btn-small" data-btn-icon="edit" id="matchWarehouse">${
+                item.vender_code ? 'Cambiar asociación' : 'Asociar con VENDER'}</button>
+            <div id="matchForm"></div>
+        </div>
         <div class="form-actions">
             <button type="button" class="btn btn-primary btn-small" data-btn-icon="play" id="openWarehouse">Abrir almacén</button>
             <button type="button" class="btn btn-secondary btn-small" data-btn-icon="edit" id="editWarehouse">Corregir</button>
@@ -78,12 +85,29 @@ function detailMarkup(item) {
 /** VENDER's warehouses this one can be: those no other warehouse already is. */
 function venderOptions(item, venders) {
     const free = venders.filter((one) => !one.warehouse_id || String(one.warehouse_id) === item?.id);
-    return `<option value="">Ninguno</option>${free.map((one) => `<option value="${one.vender_warehouse_id}"
-        ${one.vender_warehouse_id === item?.vender_warehouse_id ? 'selected' : ''}>${escapeHtml(one.code)} ·
-        ${escapeHtml(one.description)}${one.sale ? '' : ' (sin venta)'}</option>`).join('')}`;
+    return `<option value="">Sin asociar</option>${free.map((one) => `<option value="${one.vender_warehouse_id}"
+        ${one.vender_warehouse_id === item?.vender_warehouse_id ? 'selected' : ''}>Id ${one.vender_id} · código
+        ${escapeHtml(one.code)} · ${escapeHtml(one.description)}${one.sale ? '' : ' (sin venta)'}</option>`).join('')}`;
 }
 
-function formMarkup(item, venders) {
+function matchMarkup(item, venders) {
+    if (!venders.length) {
+        return '<p class="site-problem">VENDER todavía no envió sus almacenes: llegan con sus proveedores y su catálogo.</p>';
+    }
+    return `
+        <form id="venderForm" class="panel-form" novalidate>
+            <label class="field"><span>Almacén de VENDER</span>
+                <select name="vender_warehouse_id">${venderOptions(item, venders)}</select></label>
+            <p class="muted small">Los ingresos y salidas de VENDER llegan con el código de su almacén: así se sabe
+               que van a este. El código de ${escapeHtml(item.code)} no cambia.</p>
+            <div class="form-actions">
+                <button type="button" class="btn btn-cancel btn-small" data-btn-icon="close" id="matchCancel">Cancelar</button>
+                <button type="submit" class="btn btn-save btn-small" data-btn-icon="check">Guardar</button>
+            </div>
+        </form>`;
+}
+
+function formMarkup(item) {
     return `
         <form id="warehouseForm" class="panel-form" novalidate>
             <h3>${item ? `Corregir ${escapeHtml(item.code)}` : 'Nuevo almacén'}</h3>
@@ -97,10 +121,6 @@ function formMarkup(item, venders) {
                 <input name="name" value="${escapeHtml(item?.name || '')}" placeholder="Producto terminado" required></label>
             <label class="field"><span>Alto (m)</span>
                 <input type="number" name="height_m" step="0.1" min="1" value="${item?.height_m ?? ''}" required></label>
-            <label class="field"><span>Almacén en VENDER</span>
-                <select name="vender_warehouse_id">${venderOptions(item, venders)}</select></label>
-            <p class="muted small">Los ingresos y salidas de VENDER llegan con el código de su almacén: así se sabe
-               que van a este.${venders.length ? '' : ' VENDER todavía no envió sus almacenes.'}</p>
             ${verticesMarkup(item?.boundary?.length, 'Marcar el almacén')}
             <div id="warehouseMeasures"></div>
             <label class="field"><span>Motivo del cambio (opcional)</span>
@@ -178,6 +198,7 @@ export async function mountFacilityPlan(host, { go, view }) {
             go('warehouse');
         });
         panel.querySelector('#editWarehouse').addEventListener('click', () => edit(item));
+        panel.querySelector('#matchWarehouse').addEventListener('click', () => match(item));
         if (item.in_use) {
             panel.querySelector('#buildWarehouse').addEventListener('click', () => confirmStep(item, {
                 text: `${escapeHtml(item.code)} vuelve a construcción sólo si está vacío, sin productos ni nada apartado
@@ -246,11 +267,29 @@ export async function mountFacilityPlan(host, { go, view }) {
         paint();
     }
 
+    /** Matches the warehouse to one of the warehouses VENDER sent. */
+    async function match(item) {
+        const box = panel.querySelector('#matchForm');
+        const venders = await WmsService.listVenderWarehouses().then((answer) => answer.items, () => []);
+        box.innerHTML = matchMarkup(item, venders);
+        const form = box.querySelector('#venderForm');
+        if (!form) return;
+        form.querySelector('#matchCancel').addEventListener('click', () => { box.innerHTML = ''; });
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const chosen = Number(form.elements.vender_warehouse_id.value) || null;
+            const saved = await change(() => WmsService.matchVenderWarehouse(item.id, { vender_warehouse_id: chosen }),
+                                       'El servicio no respondió: la asociación no se guardó.');
+            if (saved) notify(chosen ? `${item.code} quedó asociado con el almacén ${saved.vender_code} de VENDER.`
+                : `${item.code} quedó sin asociar.`, 'success');
+            paint();
+        });
+    }
+
     async function edit(item) {
         editing = item || { id: null };
         paint();
-        const venders = await WmsService.listVenderWarehouses().then((answer) => answer.items, () => []);
-        panel.innerHTML = formMarkup(item, venders);
+        panel.innerHTML = formMarkup(item);
         const form = panel.querySelector('#warehouseForm');
         const status = form.querySelector('#outlineStatus');
         const figures = form.querySelector('#warehouseMeasures');
@@ -289,8 +328,7 @@ export async function mountFacilityPlan(host, { go, view }) {
             const saved = await change(() => saveWarehouse(facility.id, {
                 id: item?.id, code: form.elements.code.value.trim().toUpperCase(),
                 name: form.elements.name.value.trim(),
-                height_m: numberOf(form, 'height_m', 1), boundary: outline.points,
-                vender_warehouse_id: Number(form.elements.vender_warehouse_id.value) || null
+                height_m: numberOf(form, 'height_m', 1), boundary: outline.points
             }, form.elements.note.value.trim()), 'El servicio no respondió: el almacén no se guardó.');
             done();
             if (!saved) return;

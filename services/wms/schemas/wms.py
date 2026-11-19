@@ -59,6 +59,7 @@ class WmsError(str, Enum):
     DESIGN_NOT_ALLOWED = 'DESIGN_NOT_ALLOWED'
     VENDER_WAREHOUSE_NOT_FOUND = 'VENDER_WAREHOUSE_NOT_FOUND'
     VENDER_WAREHOUSE_TAKEN = 'VENDER_WAREHOUSE_TAKEN'
+    VENDER_WAREHOUSE_REQUIRED = 'VENDER_WAREHOUSE_REQUIRED'
 
 
 class FacilityRole(str, Enum):
@@ -204,8 +205,6 @@ class WarehouseIn(BaseModel):
     height_m: float = Field(..., gt = 0, le = 100)
     boundary: list[Vertex] = Field(..., min_length = 3, max_length = MAX_VERTICES)
     note: str | None = Field(None, max_length = 200, description = 'Why the plan changed.')
-    vender_warehouse_id: int | None = Field(None, ge = 1,
-                                            description = 'VENDER\'s warehouse this one is.')
 
     @field_validator('code', mode = 'before')
     @classmethod
@@ -235,8 +234,18 @@ class WarehouseOut(BaseModel):
     boundary: list[Vertex]
     measures: OutlineMeasures
     vender_warehouse_id: int | None = None
+    vender_id: int | None = Field(None, description = 'VENDER\'s id of the warehouse it is.')
     vender_code: str | None = Field(None, description = 'The code receipts and orders name.')
+    vender_description: str | None = None
     sale: bool | None = Field(None, description = 'False: no order is served from it.')
+
+
+class VenderMatchIn(BaseModel):
+    '''
+        Which of VENDER's warehouses a warehouse of the layout is, once VENDER
+        sent them; none undoes the match.
+    '''
+    vender_warehouse_id: int | None = Field(None, ge = 1)
 
 
 class WarehousesResponse(BaseModel):

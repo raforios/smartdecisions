@@ -23,6 +23,7 @@ from controllers.wms import (
     list_layout_versions_controller,
     list_warehouses_controller,
     remove_warehouse_controller,
+    match_vender_warehouse_controller,
     set_warehouse_status_controller,
     update_facility_controller,
     update_warehouse_controller
@@ -37,7 +38,8 @@ from schemas.wms import (
     WarehouseIn,
     WarehouseOut,
     WarehousesResponse,
-    WarehouseStatusIn
+    WarehouseStatusIn,
+    VenderMatchIn
 )
 
 router = APIRouter(prefix = '/v1/wms', tags = ['WMS — Layout'],
@@ -269,5 +271,35 @@ async def set_warehouse_status_endpoint(
     message = f'{current_user} sets warehouse {target[0]} of {owner} as {target[1].status.value}.'
     logger.info(message)
     return await set_warehouse_status_controller(
+        db = db, owner = owner, target = target, request = request, current_user = current_user
+    )
+
+
+def vender_match_target(
+    warehouse_id: int = WAREHOUSE_ID,
+    match: VenderMatchIn = Body(...)
+) -> tuple[int, VenderMatchIn]:
+    '''
+        Which warehouse is matched, and to which of VENDER's.
+
+        Returns:
+            tuple[int, VenderMatchIn]: What the controller receives.
+    '''
+    return warehouse_id, match
+
+
+@router.put('/warehouses/{warehouse_id}/vender-warehouse', response_model = WarehouseOut)
+async def match_vender_warehouse_endpoint(
+    request: Request,
+    target: tuple[int, VenderMatchIn] = Depends(vender_match_target),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(get_current_owner),
+    current_user: str = Depends(get_current_user)
+) -> WarehouseOut:
+    ''' Endpoint to match a warehouse of the layout to one of VENDER's. '''
+    message = (f'{current_user} matches warehouse {target[0]} of {owner} to VENDER warehouse '
+               f'{target[1].vender_warehouse_id}.')
+    logger.info(message)
+    return await match_vender_warehouse_controller(
         db = db, owner = owner, target = target, request = request, current_user = current_user
     )

@@ -20,6 +20,7 @@ from schemas.wms import (
     WarehouseOut,
     WarehousesResponse,
     WarehouseStatus,
+    VenderMatchIn,
     WmsError
 )
 from schemas.wms_layout import LayoutError
@@ -52,10 +53,27 @@ def warehouse_out(warehouse: Warehouse) -> WarehouseOut:
         code = warehouse.code, name = warehouse.name, height_m = float(warehouse.height_m),
         status = warehouse.status,
         boundary = as_vertices(outline), measures = measures_of(outline),
-        vender_warehouse_id = warehouse.vender_warehouse_id,
-        vender_code = warehouse.vender_warehouse.code if warehouse.vender_warehouse else None,
-        sale = warehouse.vender_warehouse.sale if warehouse.vender_warehouse else None
+        **_vender_fields(warehouse)
     )
+
+
+def _vender_fields(warehouse: Warehouse) -> dict:
+    '''
+        What a warehouse shows of the VENDER warehouse it is matched to.
+
+        Args:
+            warehouse (Warehouse): The warehouse.
+
+        Returns:
+            dict: Its VENDER id, code, description and whether it is for sale;
+                all empty when it is not matched.
+    '''
+    vender = warehouse.vender_warehouse
+    return {'vender_warehouse_id': warehouse.vender_warehouse_id,
+            'vender_id': vender.vender_id if vender else None,
+            'vender_code': vender.code if vender else None,
+            'vender_description': vender.description if vender else None,
+            'sale': vender.sale if vender else None}
 
 
 
@@ -160,17 +178,14 @@ def create_warehouse(
             WarehouseOut: The warehouse as stored.
 
         Raises:
-            RegisterAlreadyExistsError: WAREHOUSE_CODE_EXISTS or VENDER_WAREHOUSE_TAKEN.
-            RegisterNotFoundError: VENDER_WAREHOUSE_NOT_FOUND.
+            RegisterAlreadyExistsError: WAREHOUSE_CODE_EXISTS.
     '''
     facility = find_facility(db, client, facility_id)
     check_design(facility.id)
     _check_code(facility, data.code)
-    check_vender_warehouse(db, client, data.vender_warehouse_id, None)
     outline = _placed(facility, data)
     warehouse = Warehouse(facility_id = facility.id, code = data.code, name = data.name,
-                          height_m = data.height_m, vertices = _walls(outline), created_by = user,
-                          vender_warehouse_id = data.vender_warehouse_id)
+                          height_m = data.height_m, vertices = _walls(outline), created_by = user)
     db.add(warehouse)
     db.flush()
     db.refresh(facility)
@@ -205,8 +220,7 @@ def update_warehouse(
 
         Raises:
             InvalidInputError: CODE_LOCKED for a new code once in use.
-            RegisterAlreadyExistsError: WAREHOUSE_CODE_EXISTS or VENDER_WAREHOUSE_TAKEN.
-            RegisterNotFoundError: VENDER_WAREHOUSE_NOT_FOUND.
+            RegisterAlreadyExistsError: WAREHOUSE_CODE_EXISTS.
     '''
     warehouse = find_warehouse(db, client, warehouse_id)
     check_design(warehouse.facility_id)
@@ -216,7 +230,6 @@ def update_warehouse(
         if warehouse.status is WarehouseStatus.IN_USE:
             raise InvalidInputError(detail = WmsError.CODE_LOCKED.value)
         _check_code(facility, data.code, warehouse.id)
-    check_vender_warehouse(db, client, data.vender_warehouse_id, warehouse.id)
     outline = _placed(facility, data, warehouse.id)
     reshaped = outline != vertices_of(warehouse.vertices)
     if reshaped and not layout_fits(db, warehouse, outline):
@@ -224,7 +237,6 @@ def update_warehouse(
     warehouse.code = data.code
     warehouse.name = data.name
     warehouse.height_m = data.height_m
-    warehouse.vender_warehouse_id = data.vender_warehouse_id
     if reshaped:
         # The old vertices go first: their positions are unique and the new ones reuse them.
         warehouse.vertices.clear()
@@ -275,5 +287,46 @@ def remove_warehouse(
                                [wms_history.Change(warehouse.id, LayoutAction.DELETE, code, None)])
     message = (f'{user} removed warehouse {code} ({warehouse.id}) '
                f'of facility {warehouse.facility_id}.')
+    logger.info(message)
+    return warehouse_out(warehouse)
+
+
+def match_vender_warehouse(
+    db: Session,
+    client: str,
+    target: tuple[int, VenderMatchIn],
+    user: str
+) -> WarehouseOut:
+    '''
+        Matches a warehouse of the layout to one of the warehouses VENDER
+        sent, so its receipts and orders reach it; it is what lets the
+        warehouse be put in use. VENDER's data is a reference: the warehouse
+        keeps its own code and layout.
+
+        Args:
+            db (Session): The database session.
+            client (str): The company the token names.
+            target (tuple[int, VenderMatchIn]): The warehouse and VENDER's
+                warehouse, or none to undo the match.
+            user (str): Who matches it.
+
+        Returns:
+            WarehouseOut: The warehouse, with VENDER's data.
+
+        Raises:
+            RegisterNotFoundError: VENDER_WAREHOUSE_NOT_FOUND.
+            RegisterAlreadyExistsError: VENDER_WAREHOUSE_TAKEN.
+    '''
+    warehouse_id, data = target
+    warehouse = find_warehouse(db, client, warehouse_id)
+    check_design(warehouse.facility_id)
+    check_vender_warehouse(db, client, data.vender_warehouse_id, warehouse.id)
+    warehouse.vender_warehouse_id = data.vender_warehouse_id
+    warehouse.updated_by = user
+    warehouse.updated_at = get_current_time_gmt()
+    db.flush()
+    db.refresh(warehouse)
+    message = (f'{user} matched warehouse {warehouse.code} ({warehouse.id}) to VENDER '
+               f'warehouse {data.vender_warehouse_id}.')
     logger.info(message)
     return warehouse_out(warehouse)

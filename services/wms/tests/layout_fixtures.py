@@ -8,7 +8,10 @@ import pytest
 
 from core.db_connection import ENGINE, GET_DB_DEPENDENCY, Base
 from models import MODEL_TABLES
-from schemas.wms import FacilityIn, Vertex, WarehouseIn
+from schemas.wms import FacilityIn, VenderMatchIn, Vertex, WarehouseIn, WarehouseStatus
+from schemas.wms import WarehouseStatusIn
+from schemas.wms_inbound import VenderWarehousesIn
+from services import wms, wms_status, wms_vender, wms_warehouses
 
 CLIENT = 'proani'
 OTHER_CLIENT = 'otra-empresa'
@@ -69,3 +72,24 @@ def _database():
     session.rollback()
     source.close()
     Base.metadata.drop_all(ENGINE, tables = MODEL_TABLES)
+
+
+def put_in_use(
+    db,
+    warehouse_id: int
+) -> None:
+    '''
+        Puts a warehouse in use, matching it first, when it is not, to a
+        warehouse VENDER sends for it: unmatched it could not be put in use.
+    '''
+    if wms.find_warehouse(db, CLIENT, warehouse_id).vender_warehouse_id is None:
+        code = f'V{warehouse_id}'
+        wms_vender.receive_vender_warehouses(db, CLIENT, VenderWarehousesIn.model_validate({
+            'kind': 'WAREHOUSE', 'items': [{'Id': 1000 + warehouse_id, 'code': code,
+                                            'description': 'Almacén', 'sale': True}]}), MANAGER)
+        vender_id = next(one.vender_warehouse_id for one in
+                         wms_vender.list_vender_warehouses(db, CLIENT).items if one.code == code)
+        wms_warehouses.match_vender_warehouse(db, CLIENT, (warehouse_id, VenderMatchIn(
+            vender_warehouse_id = vender_id)), MANAGER)
+    wms_status.set_status(db, CLIENT, warehouse_id,
+                          WarehouseStatusIn(status = WarehouseStatus.IN_USE), MANAGER)

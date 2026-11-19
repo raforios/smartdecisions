@@ -315,3 +315,9 @@
 .level-normal { background: #dcf3e3; color: #1d6b3a; }
 .level-above { background: #e3f2fd; color: #1b5e8c; }
 
+/* The match with VENDER's warehouse: amber while it is missing, since the
+   warehouse cannot be put in use without it. */
+.vender-match { margin: var(--gap-block, 1rem) 0; padding: 0.75rem 1rem; border-radius: var(--radius-sm, 8px);
+    background: var(--surface-2, #f3f6fa); }
+.vender-match.is-missing { background: #fbe7c4; color: #7a4b07; }
+

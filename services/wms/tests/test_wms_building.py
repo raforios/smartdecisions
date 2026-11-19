@@ -21,7 +21,12 @@ from schemas.wms_layout import LayoutError, LayoutIn, LevelIn
 from schemas.wms_stock import MovementKind
 from services import wms, wms_inbound, wms_layout, wms_moves, wms_outbound, wms_status, wms_stock
 from services import wms_warehouses
-from tests.layout_fixtures import CLIENT, MANAGER, _database  # pylint: disable=unused-import
+from tests.layout_fixtures import (  # pylint: disable=unused-import
+    CLIENT,
+    MANAGER,
+    _database,
+    put_in_use
+)
 from tests.test_wms_inbound import VENDER, receipt
 from tests.test_wms_outbound import _stock, order
 
@@ -45,8 +50,7 @@ def _in_use(
     db,
     warehouse_id: int
 ) -> None:
-    wms_status.set_status(db, CLIENT, warehouse_id,
-                          WarehouseStatusIn(status = WarehouseStatus.IN_USE), MANAGER)
+    put_in_use(db, warehouse_id)
 
 
 def test_saving_again_keeps_the_locations_with_history(db):
