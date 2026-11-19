@@ -23,7 +23,7 @@ def _pages(pdf: bytes) -> int:
 
 
 def test_the_labels_are_chosen_by_element_or_aisle(db):
-    '''Six levels of two racks; one rack gives three; another aisle, nothing.'''
+    '''Six levels of two racks; one rack gives three; an aisle, with its note; another, nothing.'''
     warehouse_id, elements = _warehouse(db)
     layout = wms_layout.get_layout(db, CLIENT, warehouse_id)
     every = wms_labels.labels_of(layout, LabelsIn(label_format = LabelFormat.SHEET))
@@ -34,8 +34,9 @@ def test_the_labels_are_chosen_by_element_or_aisle(db):
                                                      element_ids = [elements[1].element_id]))
     assert [one.code for one in one_rack] == [spot.code for spot in elements[1].locations]
     aisle = wms_labels.labels_of(layout, LabelsIn(label_format = LabelFormat.SIGN,
-                                                  aisle_id = elements[0].aisle_id))
-    assert len(aisle) == 6
+                                                  aisle_id = elements[0].aisle_id,
+                                                  note = 'Para venta'))
+    assert len(aisle) == 6 and aisle[0].caption.endswith('Para venta')
     with pytest.raises(InvalidInputError) as nothing:
         wms_labels.labels_of(layout, LabelsIn(label_format = LabelFormat.SIGN,
                                               aisle_id = elements[0].aisle_id + 99))
@@ -48,7 +49,7 @@ def test_each_format_fills_its_pages_and_the_pdf_goes_through_files(
 ):
     '''Fifteen labels: fifteen thermal pages, two A4 sheets, fifteen signs; stored with a token.'''
     labels = [wms_labels.Label(code = f'A1P1R{number}N1', label_id = f'id-{number}',
-                               aisle = 'Pasillo de galletas')
+                               caption = 'Pasillo de galletas')
               for number in range(1, 16)]
     assert _pages(wms_labels.labels_pdf(labels, LabelFormat.THERMAL)) == 15
     assert _pages(wms_labels.labels_pdf(labels, LabelFormat.SHEET)) == 2

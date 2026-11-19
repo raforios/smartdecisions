@@ -50,6 +50,8 @@ _GUIDE: dict[str, tuple[str, str, str]] = {
     'width_cm_pack': ('Sí', 'Número, en centímetros', _PACK),
     'height_cm_pack': ('Sí', 'Número, en centímetros', _PACK),
     'weight_kg_pack': ('Sí', 'Número, en kilogramos', 'Peso del paquete'),
+    'stock_min_uni': ('No', 'Número, en unidades', 'El stock mínimo que debe haber'),
+    'stock_max_uni': ('No', 'Número, en unidades', 'El stock máximo que debe haber'),
 }
 
 # Plausible rows, so the format is understood at a glance: a product sold in
@@ -58,10 +60,11 @@ _SAMPLE_ROWS: list[dict[str, object]] = [
     {'vender_id': 1, 'sku': 'NUT-GALL-40', 'supplier': 'UNI01', 'factor': 40,
      'barcode': '7771234500012', 'length_cm_uni': 80, 'width_cm_uni': 50, 'height_cm_uni': 15,
      'weight_kg_uni': 40.2, 'length_cm_pack': 120, 'width_cm_pack': 100, 'height_cm_pack': 165,
-     'weight_kg_pack': 1630},
+     'weight_kg_pack': 1630, 'stock_min_uni': 100, 'stock_max_uni': 10000},
     {'vender_id': 2, 'sku': 'XYZ', 'supplier': 'NES01', 'factor': 1, 'length_cm_uni': 80,
      'width_cm_uni': 50, 'height_cm_uni': 15, 'weight_kg_uni': 40.2, 'length_cm_pack': 80,
-     'width_cm_pack': 50, 'height_cm_pack': 15, 'weight_kg_pack': 40.2},
+     'width_cm_pack': 50, 'height_cm_pack': 15, 'weight_kg_pack': 40.2, 'stock_min_uni': 100,
+     'stock_max_uni': 10000},
 ]
 
 _TEXT = ('sku', 'supplier', 'barcode')

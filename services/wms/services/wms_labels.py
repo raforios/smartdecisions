@@ -7,8 +7,10 @@
     FILES and the caller downloads it from there: a file does not cross the
     gateway.
 
-    Nothing on a label is wording of the WMS: the code, and the aisle's name
-    as the client wrote it. The page and label sizes are those of the paper.
+    Nothing on a label is wording of the WMS: the code, the aisle's name as
+    the client wrote it, and a short note the portal sends (whether the
+    warehouse is for sale, Rafael, 19-nov-2026: «texto simple»). The page
+    and label sizes are those of the paper.
 '''
 import io
 from dataclasses import dataclass
@@ -69,12 +71,12 @@ CODE39_CHARS: Final[frozenset[str]] = frozenset('ABCDEFGHIJKLMNOPQRSTUVWXYZ01234
 @dataclass(frozen = True)
 class Label:
     '''
-        What one label shows: the location's code, its label id and the
-        name of its aisle, if any.
+        What one label shows: the location's code, its label id and the line
+        under the code: the name of its aisle and the note, if any.
     '''
     code: str
     label_id: str
-    aisle: str | None
+    caption: str | None
 
 
 def latin1(text: str) -> str:
@@ -108,7 +110,8 @@ def labels_of(
               if (data.element_ids is None or element.element_id in data.element_ids)
               and (data.aisle_id is None or element.aisle_id == data.aisle_id)]
     labels = sorted((Label(code = spot.code, label_id = spot.label_id,
-                           aisle = names.get(element.aisle_id))
+                           caption = ' · '.join(part for part in (names.get(element.aisle_id),
+                                                                 data.note) if part) or None)
                      for element in wanted for spot in element.locations),
                     key = lambda one: one.code)
     if not labels:
@@ -137,7 +140,7 @@ def _draw(
 ) -> None:
     '''
         One label with its top-left corner there: the code across the top,
-        the aisle's name under it, the QR at the left and the barcode beside
+        the aisle's name and the note under it, the QR at the left and the barcode beside
         it.
 
         Args:
@@ -154,10 +157,10 @@ def _draw(
     pdf.set_xy(left, top)
     pdf.cell(width, code_height, latin1(label.code), align = 'C')
     below = top + code_height
-    if label.aisle:
+    if label.caption:
         pdf.set_font(FONT, '', name_size)
         pdf.set_xy(left, below)
-        pdf.cell(width, name_size * MM_PER_POINT, latin1(label.aisle), align = 'C')
+        pdf.cell(width, name_size * MM_PER_POINT, latin1(label.caption), align = 'C')
     below += name_size * MM_PER_POINT + sheet.margin / 2
     side = corner[1] + sheet.label[1] - sheet.margin - below
     pdf.image(_qr_png(label.label_id), x = left, y = below, w = side, h = side)

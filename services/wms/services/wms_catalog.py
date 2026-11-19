@@ -36,7 +36,8 @@ from services.wms_vender import Ledger
 # The product's data as the catalog gives it, besides its supplier.
 PRODUCT_FIELDS = ('vender_id', 'sku', 'factor', 'barcode',
                   'length_cm_uni', 'width_cm_uni', 'height_cm_uni', 'weight_kg_uni',
-                  'length_cm_pack', 'width_cm_pack', 'height_cm_pack', 'weight_kg_pack')
+                  'length_cm_pack', 'width_cm_pack', 'height_cm_pack', 'weight_kg_pack',
+                  'stock_min_uni', 'stock_max_uni')
 # Rows of the template are reported with their Excel number: row 1 is the header.
 FIRST_FILE_ROW = 2
 
@@ -65,6 +66,17 @@ def _save(
         message = (f'Product of {product.client}: VENDER id {item.vender_id} changed its SKU '
                    f'from {old_sku} to {item.sku}.')
         logger.info(message)
+
+
+def _range_invalid(item: CatalogItemIn) -> bool:
+    '''
+        Whether a product's maximum stock is below its minimum.
+
+        Args:
+            item (CatalogItemIn): The product as the catalog describes it.
+    '''
+    return (item.stock_min_uni is not None and item.stock_max_uni is not None
+            and item.stock_max_uni < item.stock_min_uni)
 
 
 def _withdraw_absent(
@@ -120,6 +132,8 @@ def _take(
         product, reason = ledger.match(item.vender_id, item.sku)
         if reason is None and item.supplier not in suppliers:
             reason = InboundError.SUPPLIER_NOT_FOUND
+        if reason is None and _range_invalid(item):
+            reason = InboundError.STOCK_RANGE_INVALID
         if reason is not None:
             rejected.append(LineRejected(line_number = number, code = item.sku, reason = reason))
             continue

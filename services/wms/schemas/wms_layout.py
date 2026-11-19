@@ -290,6 +290,9 @@ class LabelsIn(BaseModel):
     element_ids: list[int] | None = Field(None, min_length = 1,
                                           description = 'Only these elements; by default all.')
     aisle_id: int | None = Field(None, ge = 1, description = 'Only the elements of this aisle.')
+    note: str | None = Field(None, max_length = 40,
+                             description = 'A short text printed beside the aisle\'s name: the '
+                                           'portal says whether the warehouse is for sale.')
 
 
 class LabelsOut(BaseModel):

@@ -105,6 +105,7 @@ class InboundError(str, Enum):
     CODE_REPEATED = 'CODE_REPEATED'
     CODE_TAKEN = 'CODE_TAKEN'
     PRODUCT_DATA_INVALID = 'PRODUCT_DATA_INVALID'
+    STOCK_RANGE_INVALID = 'STOCK_RANGE_INVALID'
     EMPTY_FILE = 'EMPTY_FILE'
     DUPLICATE_REQUEST = 'DUPLICATE_REQUEST'
     REQUEST_NOT_FOUND = 'REQUEST_NOT_FOUND'
@@ -209,6 +210,10 @@ class CatalogItemIn(BaseModel):
     width_cm_pack: float = _measure('width_cm_pack')
     height_cm_pack: float = _measure('height_cm_pack')
     weight_kg_pack: float = _measure('weight_kg_pack')
+    stock_min_uni: float | None = Field(None, ge = 0, validation_alias = AliasChoices(
+        'stockMinUni', 'stock_min_uni'), description = 'The least stock to keep, in units.')
+    stock_max_uni: float | None = Field(None, ge = 0, validation_alias = AliasChoices(
+        'stockMaxUni', 'stock_max_uni'), description = 'The most stock to keep, in units.')
 
 
 class CatalogIn(BaseModel):
@@ -253,7 +258,9 @@ CATALOG_COLUMNS: tuple[CatalogColumn, ...] = (
     CatalogColumn('length_cm_pack', 'Largo paquete (cm)'),
     CatalogColumn('width_cm_pack', 'Ancho paquete (cm)'),
     CatalogColumn('height_cm_pack', 'Alto paquete (cm)'),
-    CatalogColumn('weight_kg_pack', 'Peso paquete (kg)')
+    CatalogColumn('weight_kg_pack', 'Peso paquete (kg)'),
+    CatalogColumn('stock_min_uni', 'Stock mínimo (u.)'),
+    CatalogColumn('stock_max_uni', 'Stock máximo (u.)')
 )
 CATALOG_HEADER_TO_FIELD: dict[str, str] = {column.header: column.field
                                            for column in CATALOG_COLUMNS}
@@ -364,6 +371,8 @@ class ProductOut(BaseModel):
     width_cm_pack: float
     height_cm_pack: float
     weight_kg_pack: float
+    stock_min_uni: float | None
+    stock_max_uni: float | None
     active: bool
 
 

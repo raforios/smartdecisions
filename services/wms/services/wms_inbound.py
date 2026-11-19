@@ -434,5 +434,7 @@ def list_products(
         product_id = row.id, vender_id = row.vender_id, sku = row.sku,
         supplier_code = row.supplier.code, supplier_name = row.supplier.name,
         factor = row.factor, barcode = row.barcode, active = row.active,
+        stock_min_uni = None if row.stock_min_uni is None else float(row.stock_min_uni),
+        stock_max_uni = None if row.stock_max_uni is None else float(row.stock_max_uni),
         **{field: float(getattr(row, field)) for field in MEASURE_FIELDS}
     ) for row in rows])

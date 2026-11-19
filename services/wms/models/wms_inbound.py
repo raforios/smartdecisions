@@ -77,6 +77,9 @@ class Product(Base):  # pylint: disable=too-few-public-methods
     width_cm_pack = metres()
     height_cm_pack = metres()
     weight_kg_pack = _kilograms()
+    # The stock to keep between, in units, when VENDER gives it (18-nov-2026).
+    stock_min_uni = Column(Numeric(14, 3), nullable = True)
+    stock_max_uni = Column(Numeric(14, 3), nullable = True)
     active = Column(Boolean, nullable = False, server_default = true())
     created_at = created_stamp()
     updated_at = Column(DateTime(timezone = True), nullable = True)

@@ -166,17 +166,21 @@ def test_the_catalog_is_whole_and_found_by_vender_id(db):
     wms_vender.receive_suppliers(db, CLIENT, suppliers(), VENDER)
     first = wms_catalog.receive_catalog(db, CLIENT, catalog(), VENDER)
     assert (first.created, first.updated, first.withdrawn, first.rejected) == (3, 0, 0, [])
-    renamed = {**GALL, 'sku': 'NUT-GALL-40B', 'weight_kg_uni': 41}
+    renamed = {**GALL, 'sku': 'NUT-GALL-40B', 'weight_kg_uni': 41, 'stockMinUni': 100,
+               'stockMaxUni': 10000}
     changes = wms_catalog.receive_catalog(db, CLIENT, catalog(
         renamed, {**renamed, 'Id': 9}, {**SALT, 'Id': 1}, {**OMO, 'sku': 'SAL-MIN-25'},
-        {**OMO, 'Id': 7, 'sku': 'NUEVO', 'supplier': 'XX'}), VENDER)
+        {**OMO, 'Id': 7, 'sku': 'NUEVO', 'supplier': 'XX'},
+        {**OMO, 'Id': 8, 'sku': 'AL-REVES', 'stockMinUni': 50, 'stockMaxUni': 10}), VENDER)
 
     assert (changes.created, changes.updated, changes.withdrawn) == (0, 1, 1)
     assert [(one.line_number, one.reason) for one in changes.rejected] == [
         (2, InboundError.CODE_REPEATED), (3, InboundError.ID_REPEATED),
-        (4, InboundError.CODE_TAKEN), (5, InboundError.SUPPLIER_NOT_FOUND)]
+        (4, InboundError.CODE_TAKEN), (5, InboundError.SUPPLIER_NOT_FOUND),
+        (6, InboundError.STOCK_RANGE_INVALID)]
     products = {one.vender_id: one for one in wms_inbound.list_products(db, CLIENT).items}
     assert (products[1].sku, products[1].weight_kg_uni) == ('NUT-GALL-40B', 41)
+    assert (products[1].stock_min_uni, products[1].stock_max_uni) == (100, 10000)
     assert (products[2].active, products[3].active) == (False, True)
     back = wms_catalog.receive_catalog(db, CLIENT, catalog(GALL, SALT, OMO), VENDER)
     assert (back.updated, back.withdrawn) == (3, 0)
