@@ -1,11 +1,10 @@
 '''
     Demand forecast engine.
 
-    Projects future monthly sales from a normalized sales DataFrame: linear
-    trend or moving average. The projection itself is asked of ML_FUNCTIONS,
-    the base service of calculations, which keeps the one
-    copy of both models; this module builds the monthly series and shapes
-    the answer. The series can be the whole
+    Projects future monthly sales from a normalized sales DataFrame: linear trend
+    or moving average. The projection itself is asked of ML_FUNCTIONS, the base
+    service of calculations, which keeps the one copy of both models; this module
+    builds the monthly series and shapes the answer. The series can be the whole
     business or split by category, so a mass-consumption distributor can forecast
     each product line separately.
 

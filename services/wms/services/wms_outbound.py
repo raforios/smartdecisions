@@ -2,16 +2,15 @@
     Dispatch orders from VENDER and how the warehouse picks them.
 
     An order is of one supplier out of one warehouse, never one whose VENDER
-    warehouse is not for sale. It is
-    accepted with the lines that can enter: a line whose product is not in
-    the catalog or is another supplier's, that brings no quantity, or whose
-    expiry is not its lot's is set aside with its reason. A product withdrawn
-    from the catalog is still dispatched from what it left in stock. As soon
-    as the order arrives, each line is set aside in the warehouse's
-    locations: the lot VENDER names first and, when it is short, the others,
-    with no inventory break while there is stock to serve and VENDER told
-    which other lot; oldest expiry first and, at the same expiry, the
-    location holding least, so it empties first; what is set
+    warehouse is not for sale. It is accepted with the lines that can enter:
+    a line whose product is not in the catalog or is another supplier's, that
+    brings no quantity, or whose expiry is not its lot's is set aside with
+    its reason. A product withdrawn from the catalog is still dispatched from
+    what it left in stock. As soon as the order arrives, each line is set
+    aside in the warehouse's locations: the lot VENDER names first and, when
+    it is short, the others, with no inventory break while there is stock to
+    serve and VENDER told which other lot; oldest expiry first and, at the
+    same expiry, the location holding least, so it empties first; what is set
     aside no other order can count on. What cannot be set aside is an
     inventory break: the order carries it and VENDER reads it in the status.
     The warehouse picks product by product, like a shopping list; each pick

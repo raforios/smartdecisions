@@ -517,10 +517,9 @@ def _caller_email(request: Request | None) -> str | None:
 # ---------------------------------------------------------------------------
 #
 # The boilerplate block for file loads, the one part of INGEST that depended
-# on nobody. It
-# talks to FILES and to nothing else: no other service's tables, buckets or
-# code. The client uploads the file to S3 through FILES first, and the
-# business endpoint receives only its NAME.
+# on nobody. It talks to FILES and to nothing else: no other service's
+# tables, buckets or code. The client uploads the file to S3 through FILES
+# first, and the business endpoint receives only its NAME.
 #
 # The rule it exists to keep (`CLAUDE.md` §9): **FILES is who touches the
 # bucket.** A service never holds its own `boto3.client('s3')`.

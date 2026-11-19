@@ -5,9 +5,8 @@
     The realistic scenario is a damped trend (Holt) over the net sales and
     over the outflow, each on its own, asked to ML_FUNCTIONS: the base service
     of calculations every service asks instead of keeping its own copy of the
-    formulas. The worst and the best
-    move the realistic one by the percentages the manager types, starting from
-    the defaults in `finance_parameters`.
+    formulas. The worst and the best move the realistic one by the percentages
+    the manager types, starting from the defaults in `finance_parameters`.
 
     The cash is an approximation, as realistic as the loaded figures allow
     (not an accounting system):

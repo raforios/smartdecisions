@@ -2,10 +2,10 @@
     Projection of the official exchange rate.
 
     The models and the measuring live in ML_FUNCTIONS, the base service of
-    calculations: QUOTES asks it to run them
-    over the stored series, each projecting the horizon from every point that
-    leaves enough history behind and averaging its misses. What stays here is
-    what belongs to the exchange rate:
+    calculations: QUOTES asks it to run them over the stored series, each
+    projecting the horizon from every point that leaves enough history behind
+    and averaging its misses. What stays here is what belongs to the exchange
+    rate:
 
       - Confidence derived from how much history backs the projection.
       - A projection that collapses towards zero is refused, never clamped.

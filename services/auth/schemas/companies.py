@@ -29,8 +29,7 @@ class CompanyError(str, Enum):
 class Sector(str, Enum):
     '''
         What a company does, from the sectors SmartDecisions serves: a closed
-        catalogue, so one
-        business is not three spellings.
+        catalogue, so one business is not three spellings.
     '''
     FOOD_AND_DRINKS = 'FOOD_AND_DRINKS'
     RETAIL = 'RETAIL'

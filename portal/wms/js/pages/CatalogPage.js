@@ -1,11 +1,11 @@
 /**
- * Catálogo: what VENDER describes: its
- * products, each of a supplier with its unit and its package, against
- * which every receipt and order is checked; its suppliers; and its
- * warehouses, each with the warehouse of the layout matched to it. VENDER
- * sends them by API; the catalog is also loaded from the template (Spanish
- * headers, one row per product, always whole), uploaded through FILES. What
- * cannot be taken is listed with its row and its reason.
+ * Catálogo: what VENDER describes: its products, each of a supplier with
+ * its unit and its package, against which every receipt and order is
+ * checked; its suppliers; and its warehouses, each with the warehouse of
+ * the layout matched to it. VENDER sends them by API; the catalog is also
+ * loaded from the template (Spanish headers, one row per product, always
+ * whole), uploaded through FILES. What cannot be taken is listed with its
+ * row and its reason.
  */
 import { WmsService, errorText, reasonText } from '../services/WmsService.js';
 import { escapeHtml, notify } from '../ui.js';

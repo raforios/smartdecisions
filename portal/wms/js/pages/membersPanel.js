@@ -1,8 +1,8 @@
 /**
- * Who works in a facility: its
- * person in charge, who also designs its layout, and its operators. A user
- * works in one facility at a time; only the company's managers give and
- * take roles. The user must exist in AUTH with the company's client.
+ * Who works in a facility: its person in charge, who also designs its
+ * layout, and its operators. A user works in one facility at a time; only
+ * the company's managers give and take roles. The user must exist in AUTH
+ * with the company's client.
  */
 import { WmsService, errorText } from '../services/WmsService.js';
 import { escapeHtml, icon, notify } from '../ui.js';
