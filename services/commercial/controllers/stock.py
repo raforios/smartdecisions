@@ -11,22 +11,13 @@ from core.logger_config import custom_logger as logger
 from core.utils import audit_event, handle_service_errors
 from controllers.common import (
     CompanionSpec,
-    LoadContext,
-    load_sales_frame,
-    merge_if_appending,
-    store_companion,
+    load_companion_file,
     stored_companion_frame
 )
-from schemas.channels import LoadMode
 from schemas.commercial import IngestError, StockDayItem, StockDayResponse, StockResponse
 from services.commercial_utils import get_owned_dataset
 from services.stock_load import parse_and_validate, stock_of_day, validate_rows
 
-# The controller signature is fixed by the route —resource, dataset, file,
-# name, caller, request— and the three companion controllers are the same
-# seven-line adapter over their own pipeline on purpose: what varies is the
-# spec, and folding them into one would hide which process each route runs.
-# pylint: disable=too-many-arguments, too-many-positional-arguments, duplicate-code
 
 # The snapshot is per product and day, so loading today replaces today and
 # leaves every other day where it was: by file or by API, every photo is kept
@@ -41,11 +32,10 @@ SPEC = CompanionSpec(
 
 @handle_service_errors('COMMERCIAL')
 @audit_event('COMMERCIAL', 'Stock', 'UPLOAD')
-async def ingest_stock_controller(
+async def ingest_stock_controller(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     dynamodb_resource: ServiceResource,
     dataset_id: str,
-    file_bytes: bytes,
-    filename: str,
+    upload: tuple[bytes, str],
     current_user: str,
     auth_token: str,
     request: Request # pylint: disable=unused-argument
@@ -65,30 +55,21 @@ async def ingest_stock_controller(
         Args:
             dynamodb_resource (ServiceResource): The DynamoDB resource.
             dataset_id (str): Sales dataset the stock snapshot belongs to.
-            file_bytes (bytes): Raw content of the uploaded file.
-            filename (str): Original filename.
+            upload (tuple[bytes, str]): Raw content of the uploaded file and
+                its original name.
             current_user (str): Authenticated caller and owner of the dataset.
             auth_token (str): The caller's Authorization header, forwarded to FILES.
 
         Returns:
             StockResponse: Summary of the load and its issues.
     '''
-    dataset = get_owned_dataset(
-        dynamodb_resource = dynamodb_resource,
-        dataset_id = dataset_id,
-        owner_email = current_user
-    )
-    sales = load_sales_frame(dataset, auth_token)
-    result = merge_if_appending(
-        LoadContext(dataset, SPEC, LoadMode.REPLACE, sales, validate_rows, filename, auth_token),
-        parse_and_validate(file_bytes, filename, sales)
-    )
-    return await store_companion(dynamodb_resource, dataset, result, SPEC,
-                                 (filename, auth_token))
+    return await load_companion_file(dynamodb_resource, (dataset_id, current_user),
+                                     (*upload, auth_token),
+                                     (SPEC, parse_and_validate, validate_rows))
 
 
 @handle_service_errors('COMMERCIAL')
-async def get_stock_day_controller(
+async def get_stock_day_controller(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     dynamodb_resource: ServiceResource,
     dataset_id: str,
     day: str,

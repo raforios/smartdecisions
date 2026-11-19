@@ -1,6 +1,6 @@
 '''
     The product master — what is sold, stated once, keyed by the SKU of the
-    producer, distributor or supplier (Rafael, 5-nov-2026).
+    producer, distributor or supplier.
 
     Two doors feed it under the rule every master follows
     (`services/master_records.py`): the owner's system through the API, and

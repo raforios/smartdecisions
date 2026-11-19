@@ -34,7 +34,7 @@ class ProductBase(BaseModel):
     brand: str | None = Field(None, max_length = 100,
                               description = 'The commercial name it is sold under.')
     # Who makes it —a pharmacy's laboratory—, inherent to the product; not the
-    # supplier, who is whom it is bought from on each purchase (Rafael, 8-nov-2026).
+    # supplier, who is whom it is bought from on each purchase.
     manufacturer: str | None = Field(None, max_length = 150)
     supplier: str | None = Field(None, max_length = 150)
     unit: ProductUnit | None = None

@@ -148,11 +148,8 @@ async def push_sales(
         Returns:
             IngestResponse: The dataset as it now stands.
     '''
-    dataset = get_owned_dataset(
-        dynamodb_resource = dynamodb_resource,
-        dataset_id = dataset_id,
-        owner_email = current_user
-    )
+    dataset = get_owned_dataset(dynamodb_resource = dynamodb_resource, dataset_id = dataset_id,
+                                owner_email = current_user)
     result = validate_rows_partial(prepare_sales_rows(rows_frame(push.rows)), API_ORIGIN)
     result = with_known_masters(dynamodb_resource, current_user, result, ClientSource.API)
 

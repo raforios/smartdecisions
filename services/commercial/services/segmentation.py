@@ -5,7 +5,7 @@
     normalized sales DataFrame, so the sales team knows who to prioritize. The
     tiers are cut by the client's place in the value ranking (top 20% -> Alto,
     next 30% -> Medio, rest -> Bajo), a simple and explainable value split. The
-    cut itself is asked of ML_FUNCTIONS (24-oct-2026), the one the route map
+    cut itself is asked of ML_FUNCTIONS, the one the route map
     asks too, so a client is the same tier on both screens.
 
     Returns per-tier totals plus the list of clients (capped) so the frontend can

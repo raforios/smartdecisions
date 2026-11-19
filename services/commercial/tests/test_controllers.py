@@ -665,7 +665,7 @@ def test_the_summary_of_several_months_reads_at_todays_rate(
     monkeypatch: pytest.MonkeyPatch
 ) -> None:
     '''
-        Rafael's rule 9 (SMARTDECISIONS.md): the general report is the sum of
+        Rule 9 of SMARTDECISIONS.md: the general report is the sum of
         everything at today's rate. The bolivianos of every month are added
         and the total is read at today's rate, not month by month; every
         ranking keeps the order the bolivianos give.

@@ -16,8 +16,7 @@
     the rest of the platform already knows about it — how much it buys and how
     valuable it is.
 
-    Two algorithms, asked of ML_FUNCTIONS since 24-oct-2026 (Rafael, 21-oct:
-    the route algorithm belongs there), with the caller's token:
+    Two algorithms, asked of ML_FUNCTIONS with the caller's token:
 
       * **balanced k-means** (`/v1/routing/clusters`) to split the clients into
         daily clusters, so a day's stops are geographically close instead of

@@ -1,5 +1,5 @@
 '''
-    Tests for a month chosen on its own (Rafael, rules 6 and 9): the month at
+    Tests for a month chosen on its own (rules 6 and 9): the month at
     its close, the same at today's rate with the difference, and each day at
     its own day's rate without adjusting the sum.
 '''

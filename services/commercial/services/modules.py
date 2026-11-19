@@ -1,5 +1,5 @@
 '''
-    Which modules a company's data turns on (Rafael, 8-nov-2026): the
+    Which modules a company's data turns on: the
     portal hides the ones a business does not use instead of showing them
     empty.
 

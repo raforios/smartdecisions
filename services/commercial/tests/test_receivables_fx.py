@@ -1,5 +1,5 @@
 '''
-    Tests for what the exchange rate took from the credit (Rafael, rule 8):
+    Tests for what the exchange rate took from the credit (rule 8):
     the balance in bolivianos never moves; the dollars measure the
     devaluation from the day of the credit to the day of the payment, and to
     today for what is still open.

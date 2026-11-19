@@ -129,8 +129,8 @@ def test_purchasing_power_compares_each_day_with_today():
 
 def test_each_category_says_how_much_margin_the_rate_takes():
     '''
-        Rafael, 12-oct, could not read the category table: two percentages say
-        nothing of money. Each category now carries the amounts: Bs 70 sold at
+        Two percentages say nothing of money: each category carries the
+        amounts: Bs 70 sold at
         cost 50 is Bs 20 of margin; replacing at 8.00 costs 57.47, so the rate
         takes Bs 7.47 of it.
     '''

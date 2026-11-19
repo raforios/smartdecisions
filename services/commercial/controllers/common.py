@@ -43,6 +43,7 @@ from services.commercial_utils import (
     attach_to_dataset,
     content_fingerprint,
     find_dataset_by_fingerprint,
+    get_owned_dataset,
     persist_dataset,
     read_stored_frame
 )
@@ -602,3 +603,42 @@ def store_new_dataset(
             ]
         }
     )
+
+
+async def load_companion_file(
+    dynamodb_resource: ServiceResource,
+    owner: tuple[str, str],
+    upload: tuple[bytes, str, str],
+    companion: tuple[CompanionSpec, Callable[..., Any], Callable[..., Any] | None]
+) -> BaseModel:
+    '''
+        Loads a companion file against the caller's sales dataset: read the
+        dataset, validate the rows against its sales and store them; a
+        companion that keeps its history adds them to the stored ones. The
+        same steps for every companion; what varies is its spec and its
+        parser.
+
+        Args:
+            dynamodb_resource (ServiceResource): The DynamoDB resource.
+            owner (tuple[str, str]): The dataset and its owner, the caller.
+            upload (tuple[bytes, str, str]): The file, its name and the
+                caller's Authorization header, forwarded to FILES.
+            companion (tuple): Its spec, its `parse_and_validate` and, when it
+                keeps its history, its `validate_rows`.
+
+        Returns:
+            BaseModel: The companion's response.
+    '''
+    dataset_id, current_user = owner
+    file_bytes, filename, auth_token = upload
+    spec, parse, validate = companion
+    dataset = get_owned_dataset(dynamodb_resource = dynamodb_resource, dataset_id = dataset_id,
+                                owner_email = current_user)
+    sales = load_sales_frame(dataset, auth_token)
+    result = parse(file_bytes, filename, sales)
+    if validate is not None:
+        result = merge_if_appending(
+            LoadContext(dataset, spec, LoadMode.REPLACE, sales, validate, filename, auth_token),
+            result)
+    return await store_companion(dynamodb_resource, dataset, result, spec,
+                                 (filename, auth_token))

@@ -41,7 +41,7 @@ class PurchaseCurrency(str, Enum):
 class ProductUnit(str, Enum):
     '''
         The units a product is sold in: a closed catalogue, so 'caja', 'Caja'
-        and 'CJ' cannot become three units (Rafael, 5-nov-2026).
+        and 'CJ' cannot become three units.
     '''
     UNIT = 'UNIT'
     PACK = 'PACK'

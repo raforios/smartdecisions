@@ -250,7 +250,7 @@ class ReceivablesBlock(BaseModel):
 
 class CreditDevaluation(BaseModel):
     '''
-        What the rate took from the credit (Rafael, rule 8). The balance in
+        What the rate took from the credit. The balance in
         bolivianos never changes; the dollars show the devaluation between the
         day the credit was given and the day it was collected, and for what is
         still open, between that day and today.

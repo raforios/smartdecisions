@@ -355,7 +355,7 @@ def _endpoint(
 
         The stops do not stand in for it: start and end are open per route,
         and the first client of the day is not where the seller has to be to
-        start working (Rafael, 05-oct).
+        start working.
 
         Args:
             plan (PlannedRouteItem): The plan.

@@ -125,11 +125,8 @@ class FxScenario(DateWindow): # pylint: disable=too-few-public-methods
         rate: float | None = Query(None, gt = 0,
                                       description = 'Hypothetical rate to simulate.'),
         authorization: str = Header(None)
-    ): # pylint: disable=super-init-not-called
-        self.date_from = date_from
-        self.date_to = date_to
-        self.currency = None
-        self.authorization = authorization
+    ):
+        super().__init__(date_from, date_to, None, authorization)
         self.source = source
         self.rate = rate
 

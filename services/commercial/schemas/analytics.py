@@ -500,7 +500,7 @@ class MarginRow(BaseModel):
     margin: Amount
     margin_percentage: float
     # By product only: the margin selling at the supplier's suggested price
-    # would give, and how far the real one is from it (Rafael, 3-nov-2026).
+    # would give, and how far the real one is from it.
     suggested_price: float | None = Field(None, description = 'Bolivianos, from the master.')
     margin_at_suggested: float | None = Field(None, description = 'Percent.')
     margin_gap: float | None = Field(None, description = 'Real minus suggested, points.')

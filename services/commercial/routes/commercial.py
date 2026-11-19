@@ -237,8 +237,7 @@ async def ingest_objectives_endpoint(
     return await ingest_objectives_controller(
         dynamodb_resource = dynamodb_resource,
         dataset_id = dataset_id,
-        file_bytes = file_bytes,
-        filename = filename,
+        upload = (file_bytes, filename),
         current_user = current_user,
         auth_token = authorization,
         request = request
@@ -284,8 +283,7 @@ async def ingest_collections_endpoint(
     return await ingest_collections_controller(
         dynamodb_resource = dynamodb_resource,
         dataset_id = dataset_id,
-        file_bytes = file_bytes,
-        filename = filename,
+        upload = (file_bytes, filename),
         current_user = current_user,
         auth_token = authorization,
         request = request
@@ -333,8 +331,7 @@ async def ingest_stock_endpoint(
     return await ingest_stock_controller(
         dynamodb_resource = dynamodb_resource,
         dataset_id = dataset_id,
-        file_bytes = file_bytes,
-        filename = filename,
+        upload = (file_bytes, filename),
         current_user = current_user,
         auth_token = authorization,
         request = request
@@ -417,8 +414,7 @@ async def ingest_visits_endpoint(
     return await ingest_visits_controller(
         dynamodb_resource = dynamodb_resource,
         dataset_id = dataset_id,
-        file_bytes = file_bytes,
-        filename = filename,
+        upload = (file_bytes, filename),
         current_user = current_user,
         auth_token = authorization,
         request = request
@@ -547,8 +543,7 @@ async def ingest_purchases_endpoint(
     return await ingest_purchases_controller(
         dynamodb_resource = dynamodb_resource,
         dataset_id = dataset_id,
-        file_bytes = file_bytes,
-        filename = filename,
+        upload = (file_bytes, filename),
         current_user = current_user,
         auth_token = authorization,
         request = request

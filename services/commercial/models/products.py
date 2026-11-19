@@ -11,7 +11,7 @@ class ProductItem(TypedDict, total = False):
         Table: commercial_products
         Partition Key: owner_email (String) — the account that owns the data.
         Sort Key: sku (String) — the SKU the producer, distributor or supplier
-                  gives the product (Rafael, 5-nov-2026), so a reload and a
+                  gives the product, so a reload and a
                   sale recognise the same product.
 
         Source: 'FILE' (a sales file named it) or 'API' (pushed by the owner's

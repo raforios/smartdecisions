@@ -1,5 +1,5 @@
 '''
-    The modules a company's data turns on (Rafael, 8-nov-2026).
+    The modules a company's data turns on.
 
     The reduced version is the official one: a module the business does not
     use —objectives, credit, routes— is not shown as missing, it is simply

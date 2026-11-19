@@ -216,7 +216,7 @@ def _build_schema(
     )
 
 
-# A sale carries its income with a unit price or a total (Rafael, 3-nov-2026);
+# A sale carries its income with a unit price or a total;
 # the total is derived from the price when it is missing.
 SCHEMA: Final[pa.DataFrameSchema] = _build_schema(
     SALES_COLUMNS,

@@ -91,7 +91,7 @@ SALES_COLUMNS: tuple[SalesColumn, ...] = (
                 rules = ValueRules(max_length = 64), template_required = True),
     SalesColumn('pos_id', 'Cliente ID', True, 'object',
                 rules = ValueRules(max_length = 64), filled_by_service = True),
-    # Optional since 3-nov-2026 (Rafael): a counter sale has no client, and
+    # Optional: a counter sale has no client, and
     # it is counted under the counter client instead of being rejected.
     SalesColumn('pos_name', 'Cliente', False, 'object'),
     SalesColumn('zone', 'Zona', False, 'object'),
@@ -103,7 +103,7 @@ SALES_COLUMNS: tuple[SalesColumn, ...] = (
                 rules = ValueRules(value_range = (-90.0, 90.0))),
     SalesColumn('longitude', 'Longitud', False, 'float64',
                 rules = ValueRules(value_range = (-180.0, 180.0))),
-    # The SKU of the producer, distributor or supplier (Rafael, 5-nov-2026):
+    # The SKU of the producer, distributor or supplier:
     # it is how the product master knows the product. Optional in the file;
     # without it the product is known by its name, as before.
     SalesColumn('product_id', 'SKU', True, 'object', rules = ValueRules(max_length = 64)),
@@ -122,7 +122,7 @@ SALES_COLUMNS: tuple[SalesColumn, ...] = (
     # it turns on without the client loading anything separately.
     SalesColumn('payment_terms', 'Condicion Venta', False, 'object',
                 rules = ValueRules(max_length = 16, options = PaymentTerms)),
-    # How the buyer paid (Rafael, 3-nov-2026): the means the shop's till
+    # How the buyer paid: the means the shop's till
     # already knows, to see which one is used most. Closed options, so a typo
     # does not split one means in two.
     SalesColumn('payment_method', 'Medio de Pago', False, 'object',
@@ -189,7 +189,7 @@ OBJECTIVE_HEADERS: tuple[str, ...] = tuple(
 STOCK_COLUMNS: tuple[SalesColumn, ...] = (
     SalesColumn('snapshot_date', 'Fecha', True, 'datetime64[ns]',
                 template_required = True),
-    # The supplier's SKU, as in sales (Rafael, 5-nov-2026): stock and
+    # The supplier's SKU, as in sales: stock and
     # purchases marry the sales by it; without it, by the product name.
     SalesColumn('product_id', 'SKU', True, 'object', rules = ValueRules(max_length = 64)),
     SalesColumn('product_name', 'Producto', False, 'object', template_required = True),
@@ -203,12 +203,12 @@ STOCK_COLUMNS: tuple[SalesColumn, ...] = (
                 rules = ValueRules(max_length = 64)),
     SalesColumn('unit_cost', 'Costo Unitario', False, 'float64',
                 rules = ValueRules(minimum = 0.0)),
-    # Optional (Rafael, 8-nov-2026): the cost without the VAT of invoiced
+    # Optional: the cost without the VAT of invoiced
     # purchases, which is a tax credit; SmartBilling sends it so the shelf
     # also reads as the financial analysis values it.
     SalesColumn('unit_cost_net', 'Costo sin IVA', False, 'float64',
                 rules = ValueRules(minimum = 0.0)),
-    # Required (Rafael, 07-oct): the stock is valued at what it sells for, and
+    # Required: the stock is valued at what it sells for, and
     # the price of each photo is what says when the list has to be adjusted.
     SalesColumn('unit_price', 'Precio de Venta', True, 'float64',
                 rules = ValueRules(minimum = 0.0), template_required = True),
@@ -227,7 +227,7 @@ PURCHASE_COLUMNS: tuple[SalesColumn, ...] = (
                 template_required = True),
     SalesColumn('supplier', 'Proveedor', True, 'object',
                 rules = ValueRules(max_length = 128), template_required = True),
-    # The supplier's SKU, as in sales (Rafael, 5-nov-2026): stock and
+    # The supplier's SKU, as in sales: stock and
     # purchases marry the sales by it; without it, by the product name.
     SalesColumn('product_id', 'SKU', True, 'object', rules = ValueRules(max_length = 64)),
     SalesColumn('product_name', 'Producto', False, 'object', template_required = True),
@@ -259,7 +259,7 @@ VISIT_COLUMNS: tuple[SalesColumn, ...] = (
                 rules = ValueRules(max_length = 128), template_required = True),
     SalesColumn('pos_id', 'Cliente ID', True, 'object',
                 rules = ValueRules(max_length = 64), filled_by_service = True),
-    # Optional since 3-nov-2026 (Rafael): a counter sale has no client, and
+    # Optional: a counter sale has no client, and
     # it is counted under the counter client instead of being rejected.
     SalesColumn('pos_name', 'Cliente', False, 'object'),
     SalesColumn('latitude', 'Latitud', False, 'float64',
@@ -341,8 +341,8 @@ CLIENT_SALES_ATTRIBUTES: tuple[str, ...] = (
 # of the templates the client downloads — not sheets inside one workbook. The
 # four-sheet book was our own invention: it made the service read S3 by itself,
 # because a reader that returns one flat table could not serve it.
-# The reduced sales template is the official one (Rafael, 29-oct and
-# 2-nov-2026); the full one is kept for the client that has the data.
+# The reduced sales template is the official one; the full one is kept for
+# the client that has the data.
 SALES_TEMPLATE: str = 'ventas'
 SALES_FULL_TEMPLATE: str = 'ventas_completa'
 COLLECTIONS_TEMPLATE: str = 'cobros'
@@ -381,13 +381,13 @@ TEMPLATE_COLUMNS: tuple[SalesColumn, ...] = tuple(
 TEMPLATE_HEADERS: tuple[str, ...] = tuple(column.header for column in TEMPLATE_COLUMNS)
 
 # A sale carries income with one of these two; the total is derived from the
-# price when it is missing (Rafael, 3-nov-2026).
+# price when it is missing.
 PRICE_COLUMNS: tuple[str, str] = ('unit_price', 'total_amount')
 
 # The reduced model: what a shop records without asking for more —the moment,
 # who sold, what, how many, at what price and cost, and how it was paid— with
 # the client optional (`idea/plan_chat.md`, 6.9). The cost stays because the
-# margin depends on it (Rafael, 3-nov-2026); the supplier's suggested price is
+# margin depends on it; the supplier's suggested price is
 # the product's, not the sale's, and belongs to the product master.
 REDUCED_COLUMNS: tuple[str, ...] = (
     'date', 'order_id', 'pos_name', 'seller', 'product_id', 'product_name', 'quantity',

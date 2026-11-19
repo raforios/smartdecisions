@@ -191,11 +191,8 @@ async def download_rejected_controller(
         Raises:
             ResourceNotFoundError: If the dataset has no rejected-rows file.
     '''
-    item = get_owned_dataset(
-        dynamodb_resource = dynamodb_resource,
-        dataset_id = dataset_id,
-        owner_email = current_user
-    )
+    item = get_owned_dataset(dynamodb_resource = dynamodb_resource, dataset_id = dataset_id,
+                             owner_email = current_user)
     rejected_key = item.get('rejected_s3_key')
     if not rejected_key:
         raise ResourceNotFoundError(detail = IngestError.NO_REJECTED_ROWS.value)
@@ -259,11 +256,8 @@ async def get_dataset_status_controller(
     '''
         Controller to retrieve the status of a previously ingested dataset.
     '''
-    item = get_owned_dataset(
-        dynamodb_resource = dynamodb_resource,
-        dataset_id = dataset_id,
-        owner_email = current_user
-    )
+    item = get_owned_dataset(dynamodb_resource = dynamodb_resource, dataset_id = dataset_id,
+                             owner_email = current_user)
     profile = item.get('sales_profile')
     if profile is None and item.get('file_s3_key'):
         # Stored before the profile existed: worked out once, then kept.

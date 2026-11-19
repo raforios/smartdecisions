@@ -6,7 +6,7 @@
            transactions (lists of products bought together).
         2. Ask ML_FUNCTIONS for the association rules of those
            transactions (Apriori, with support, confidence and lift): the
-           one copy of the algorithm lives there since 24-oct-2026.
+           one copy of the algorithm lives there.
         3. Per PdV: identify which products the PdV already buys and which
            association rules apply.
         4. For each candidate consequent (product the PdV doesn't yet buy),

@@ -346,9 +346,9 @@ def _fill_counter_client(dataframe: pd.DataFrame) -> pd.DataFrame:
     '''
         Names the counter client on every row that came without one.
 
-        A shop sells over the counter to people it never asks for a name
-        (Rafael, 3-nov-2026): those sales still count, all under one client,
-        instead of being rejected for a column the shop cannot fill in.
+        A shop sells over the counter to people it never asks for a name: those
+        sales still count, all under one client, instead of being rejected for
+        a column the shop cannot fill in.
 
         Args:
             dataframe (pd.DataFrame): Frame with canonical column names.

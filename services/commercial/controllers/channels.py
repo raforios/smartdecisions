@@ -86,11 +86,6 @@ _VALIDATORS: dict = {
 }
 
 
-# The controller signature is fixed by the route, and the three push
-# controllers are the same adapter over their own pipeline — as the three file
-# controllers already are. What varies is the spec and the pipeline.
-# pylint: disable=too-many-arguments, too-many-positional-arguments, duplicate-code
-
 
 async def _push(
     dynamodb_resource: ServiceResource,
@@ -126,7 +121,7 @@ async def _push(
 
 @handle_service_errors('COMMERCIAL')
 @audit_event('COMMERCIAL', 'Objectives', 'UPLOAD')
-async def push_objectives_controller(
+async def push_objectives_controller(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     dynamodb_resource: ServiceResource,
     dataset_id: str,
     push: ObjectivesPushSchema,
@@ -147,11 +142,8 @@ async def push_objectives_controller(
         Returns:
             ObjectivesResponse: Summary of what is stored and this push's issues.
     '''
-    dataset = get_owned_dataset(
-        dynamodb_resource = dynamodb_resource,
-        dataset_id = dataset_id,
-        owner_email = current_user
-    )
+    dataset = get_owned_dataset(dynamodb_resource = dynamodb_resource, dataset_id = dataset_id,
+                                owner_email = current_user)
     return await _push(
         dynamodb_resource = dynamodb_resource,
         dataset = dataset,
@@ -167,7 +159,7 @@ async def push_objectives_controller(
 
 @handle_service_errors('COMMERCIAL')
 @audit_event('COMMERCIAL', 'Collections', 'UPLOAD')
-async def push_collections_controller(
+async def push_collections_controller(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     dynamodb_resource: ServiceResource,
     dataset_id: str,
     push: CollectionsPushSchema,
@@ -189,11 +181,8 @@ async def push_collections_controller(
         Returns:
             CollectionsResponse: Summary of what is stored and this push's issues.
     '''
-    dataset = get_owned_dataset(
-        dynamodb_resource = dynamodb_resource,
-        dataset_id = dataset_id,
-        owner_email = current_user
-    )
+    dataset = get_owned_dataset(dynamodb_resource = dynamodb_resource, dataset_id = dataset_id,
+                                owner_email = current_user)
     return await _push(
         dynamodb_resource = dynamodb_resource,
         dataset = dataset,
@@ -205,7 +194,7 @@ async def push_collections_controller(
 
 @handle_service_errors('COMMERCIAL')
 @audit_event('COMMERCIAL', 'Stock', 'UPLOAD')
-async def push_stock_controller(
+async def push_stock_controller(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     dynamodb_resource: ServiceResource,
     dataset_id: str,
     push: StockPushSchema,
@@ -227,11 +216,8 @@ async def push_stock_controller(
         Returns:
             StockResponse: Summary of what is stored and this push's issues.
     '''
-    dataset = get_owned_dataset(
-        dynamodb_resource = dynamodb_resource,
-        dataset_id = dataset_id,
-        owner_email = current_user
-    )
+    dataset = get_owned_dataset(dynamodb_resource = dynamodb_resource, dataset_id = dataset_id,
+                                owner_email = current_user)
     return await _push(
         dynamodb_resource = dynamodb_resource,
         dataset = dataset,
@@ -243,7 +229,7 @@ async def push_stock_controller(
 
 @handle_service_errors('COMMERCIAL')
 @audit_event('COMMERCIAL', 'Visits', 'UPLOAD')
-async def push_visits_controller(
+async def push_visits_controller(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     dynamodb_resource: ServiceResource,
     dataset_id: str,
     push: VisitsPushSchema,
@@ -269,11 +255,8 @@ async def push_visits_controller(
         Returns:
             VisitsResponse: Summary of what is stored and this push's issues.
     '''
-    dataset = get_owned_dataset(
-        dynamodb_resource = dynamodb_resource,
-        dataset_id = dataset_id,
-        owner_email = current_user
-    )
+    dataset = get_owned_dataset(dynamodb_resource = dynamodb_resource, dataset_id = dataset_id,
+                                owner_email = current_user)
 
     return await _push(
         dynamodb_resource = dynamodb_resource,
@@ -330,7 +313,7 @@ async def _from_s3(
 
 @handle_service_errors('COMMERCIAL')
 @audit_event('COMMERCIAL', 'Collections', 'UPLOAD')
-async def ingest_collections_from_s3_controller(
+async def ingest_collections_from_s3_controller(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     dynamodb_resource: ServiceResource,
     dataset_id: str,
     payload: IngestFromS3CompanionRequest,
@@ -352,18 +335,15 @@ async def ingest_collections_from_s3_controller(
         Returns:
             CollectionsResponse: Summary of the load and its issues.
     '''
-    dataset = get_owned_dataset(
-        dynamodb_resource = dynamodb_resource,
-        dataset_id = dataset_id,
-        owner_email = current_user
-    )
+    dataset = get_owned_dataset(dynamodb_resource = dynamodb_resource, dataset_id = dataset_id,
+                                owner_email = current_user)
     return await _from_s3(dynamodb_resource, dataset, payload, COLLECTIONS,
                           (parse_collections_frame, auth_token))
 
 
 @handle_service_errors('COMMERCIAL')
 @audit_event('COMMERCIAL', 'Stock', 'UPLOAD')
-async def ingest_objectives_from_s3_controller(
+async def ingest_objectives_from_s3_controller(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     dynamodb_resource: ServiceResource,
     dataset_id: str,
     payload: IngestFromS3CompanionRequest,
@@ -385,18 +365,15 @@ async def ingest_objectives_from_s3_controller(
         Returns:
             ObjectivesResponse: Summary of the load and its issues.
     '''
-    dataset = get_owned_dataset(
-        dynamodb_resource = dynamodb_resource,
-        dataset_id = dataset_id,
-        owner_email = current_user
-    )
+    dataset = get_owned_dataset(dynamodb_resource = dynamodb_resource, dataset_id = dataset_id,
+                                owner_email = current_user)
     return await _from_s3(dynamodb_resource, dataset, payload, OBJECTIVES,
                           (parse_objectives_frame, auth_token))
 
 
 @handle_service_errors('COMMERCIAL')
 @audit_event('COMMERCIAL', 'Stock', 'UPLOAD')
-async def ingest_stock_from_s3_controller(
+async def ingest_stock_from_s3_controller(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     dynamodb_resource: ServiceResource,
     dataset_id: str,
     payload: IngestFromS3CompanionRequest,
@@ -418,18 +395,15 @@ async def ingest_stock_from_s3_controller(
         Returns:
             StockResponse: Summary of the load and its issues.
     '''
-    dataset = get_owned_dataset(
-        dynamodb_resource = dynamodb_resource,
-        dataset_id = dataset_id,
-        owner_email = current_user
-    )
+    dataset = get_owned_dataset(dynamodb_resource = dynamodb_resource, dataset_id = dataset_id,
+                                owner_email = current_user)
     return await _from_s3(dynamodb_resource, dataset, payload, STOCK,
                           (parse_stock_frame, auth_token))
 
 
 @handle_service_errors('COMMERCIAL')
 @audit_event('COMMERCIAL', 'Visits', 'UPLOAD')
-async def ingest_visits_from_s3_controller(
+async def ingest_visits_from_s3_controller(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     dynamodb_resource: ServiceResource,
     dataset_id: str,
     payload: IngestFromS3CompanionRequest,
@@ -452,11 +426,8 @@ async def ingest_visits_from_s3_controller(
         Returns:
             VisitsResponse: Summary of the load and its issues.
     '''
-    dataset = get_owned_dataset(
-        dynamodb_resource = dynamodb_resource,
-        dataset_id = dataset_id,
-        owner_email = current_user
-    )
+    dataset = get_owned_dataset(dynamodb_resource = dynamodb_resource, dataset_id = dataset_id,
+                                owner_email = current_user)
     stored = await _from_s3(dynamodb_resource, dataset, payload, VISITS,
                             (parse_visits_frame, auth_token))
     return stored
@@ -464,7 +435,7 @@ async def ingest_visits_from_s3_controller(
 
 @handle_service_errors('COMMERCIAL')
 @audit_event('COMMERCIAL', 'Dataset', 'UPDATE')
-async def push_sales_controller(
+async def push_sales_controller(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     dynamodb_resource: ServiceResource,
     dataset_id: str,
     push: SalesPushSchema,
@@ -527,7 +498,7 @@ async def create_sales_dataset_controller(
 
 @handle_service_errors('COMMERCIAL')
 @audit_event('COMMERCIAL', 'Purchases', 'UPLOAD')
-async def push_purchases_controller(
+async def push_purchases_controller(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     dynamodb_resource: ServiceResource,
     dataset_id: str,
     push: PurchasesPushSchema,
@@ -549,11 +520,8 @@ async def push_purchases_controller(
         Returns:
             PurchasesResponse: Summary of what is stored and this push's issues.
     '''
-    dataset = get_owned_dataset(
-        dynamodb_resource = dynamodb_resource,
-        dataset_id = dataset_id,
-        owner_email = current_user
-    )
+    dataset = get_owned_dataset(dynamodb_resource = dynamodb_resource, dataset_id = dataset_id,
+                                owner_email = current_user)
     return await _push(
         dynamodb_resource = dynamodb_resource,
         dataset = dataset,
@@ -565,7 +533,7 @@ async def push_purchases_controller(
 
 @handle_service_errors('COMMERCIAL')
 @audit_event('COMMERCIAL', 'Purchases', 'UPLOAD')
-async def ingest_purchases_from_s3_controller(
+async def ingest_purchases_from_s3_controller(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     dynamodb_resource: ServiceResource,
     dataset_id: str,
     payload: IngestFromS3CompanionRequest,
@@ -587,11 +555,8 @@ async def ingest_purchases_from_s3_controller(
         Returns:
             PurchasesResponse: Summary of the load and its issues.
     '''
-    dataset = get_owned_dataset(
-        dynamodb_resource = dynamodb_resource,
-        dataset_id = dataset_id,
-        owner_email = current_user
-    )
+    dataset = get_owned_dataset(dynamodb_resource = dynamodb_resource, dataset_id = dataset_id,
+                                owner_email = current_user)
     return await _from_s3(dynamodb_resource, dataset, payload, PURCHASES,
                           (parse_purchases_frame, auth_token))
 
@@ -608,7 +573,7 @@ async def live_sales_controller(
     '''
         Sales that arrive as they happen —SmartBilling's till, later the
         chat— go to the company's most recent dataset, appended; a company
-        with none gets one created (Rafael, 6-nov-2026). Both paths validate
+        with none gets one created. Both paths validate
         and feed the masters exactly as the push and create doors do.
 
         Args:
@@ -661,11 +626,11 @@ async def live_stock_controller(
     request: Request # pylint: disable=unused-argument
 ) -> StockResponse:
     '''
-        The shelf as SmartBilling holds it, sent at every movement (Rafael,
-        8-nov-2026): today's photo of each product in the latest dataset, so
-        Inventory reads the real stock and not only an uploaded one. A
-        company with no sales yet has no dataset to attach it to; the next
-        movement sends the whole shelf again.
+        The shelf as SmartBilling holds it, sent at every movement: today's
+        photo of each product in the latest dataset, so Inventory reads the
+        real stock and not only an uploaded one. A company with no sales yet
+        has no dataset to attach it to; the next movement sends the whole shelf
+        again.
 
         Args:
             dynamodb_resource (ServiceResource): The DynamoDB resource.
@@ -694,7 +659,7 @@ async def live_purchases_controller(
     request: Request # pylint: disable=unused-argument
 ) -> PurchasesResponse:
     '''
-        A purchase as SmartBilling receives it (Rafael, 8-nov-2026), into the
+        A purchase as SmartBilling receives it, into the
         latest dataset, so Purchases reads what the shop really bought.
 
         Args:

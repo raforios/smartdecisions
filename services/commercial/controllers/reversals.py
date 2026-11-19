@@ -1,7 +1,6 @@
 '''
     Cancellations and returns: recorded apart, and the sale they undid set
-    right in the company's latest dataset, so the analysis counts net sales
-    (Rafael, 6-nov-2026).
+    right in the company's latest dataset, so the analysis counts net sales.
 '''
 from typing import Any
 

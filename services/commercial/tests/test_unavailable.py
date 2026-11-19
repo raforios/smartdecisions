@@ -1,7 +1,7 @@
 '''
     Parts of an analysis the business does use, with too little data yet:
     each comes back empty with its reason instead of silently empty. The data
-    is a shop's first month, like the pharmacy's on 8-nov-2026.
+    is a shop's first month, like the pharmacy's.
 '''
 import pandas as pd
 

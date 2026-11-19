@@ -1,6 +1,7 @@
 '''
     Analytics controllers.
 '''
+from collections import defaultdict
 from typing import Any
 
 from boto3.resources.base import ServiceResource
@@ -92,7 +93,6 @@ def _top_opportunities_per_product(opportunities: list[Opportunity]) -> list[Opp
         product summary lists every recommendation instead of only the single
         highest-scoring product. Bounded by _MAX_PER_PRODUCT and _MAX_OPPORTUNITIES.
     '''
-    from collections import defaultdict # pylint: disable=import-outside-toplevel
     ranked = sorted(opportunities, key = lambda opp: opp.opportunity_score, reverse = True)
     per_product: dict[Any, list[Opportunity]] = defaultdict(list)
     kept: list[Opportunity] = []

@@ -1,5 +1,5 @@
 '''
-    What the exchange rate took from the credit (Rafael, rule 8).
+    What the exchange rate took from the credit.
 
     A receivable does not change with the rate: it is owed in bolivianos and
     collected in bolivianos. The rate only measures the devaluation between

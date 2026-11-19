@@ -170,7 +170,7 @@ def test_create_executed_route_against_plan_checks_status_and_geofence(
 
 def test_a_plan_without_start_point_starts_anywhere_and_closes_anywhere(dynamodb):
     '''
-        Start and end are open per route (Rafael, 05-oct): with no start or
+        Start and end are open per route: with no start or
         end point declared, the stops do not stand in for them.
     '''
     plan = localization.create_planned_route(dynamodb, OWNER, PlannedRouteCreateSchema(

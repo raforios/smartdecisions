@@ -1,6 +1,5 @@
 '''
-    Cancellations and returns, known and analyzed on their own (Rafael,
-    6-nov-2026), while the sales stay net.
+    Cancellations and returns, known and analyzed on their own, while the sales stay net.
 
     Each one is one record keyed by its kind and its id: the cancelled sale or
     the credit note. Reverting it writes the same record with the state

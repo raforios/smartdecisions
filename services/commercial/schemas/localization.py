@@ -46,7 +46,7 @@ class TrackingRole(str, Enum):
         Roles AUTH issues. MANAGER runs the account; REQUESTER is what every
         account signed up with before roles existed, so it keeps full rights
         over its own data; SELLER works the street. ADMIN runs the platform and
-        has no client, so it has no routes here (Rafael, 20-oct-2026).
+        has no client, so it has no routes here.
     '''
     ADMIN = 'ADMIN'
     MANAGER = 'MANAGER'

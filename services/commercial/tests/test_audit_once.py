@@ -2,10 +2,10 @@
     The audit is the controller's: it is the one that holds the request, and
     with it the caller's token EVENTS asks for.
 
-    On 24-oct-2026 `persist_run` and `persist_dataset` carried `@audit_event`
-    too. In `services/` there is no request, so every one of those records
-    went out with no token and EVENTS refused it (401), while the controller
-    had already audited the same change.
+    `persist_run` and `persist_dataset` do not carry `@audit_event`: in
+    `services/` there is no request, so such a record would go out with no
+    token and EVENTS would refuse it (401), while the controller already
+    audits the same change.
 '''
 from services.analytics_utils import persist_run
 from services.commercial_utils import persist_dataset

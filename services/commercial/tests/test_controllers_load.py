@@ -464,10 +464,10 @@ def test_the_objectives_upload_returns_a_full_response():
         {'Cliente': 'Prospecto Nuevo', 'Periodo': '2026-01', 'Objetivo': 5000.0}
     ])
 
-    with patch.object(objectives_controller, 'get_owned_dataset',
+    with patch.object(common, 'get_owned_dataset',
                       lambda **kwargs: {'dataset_id': 'test-dataset-id',
                                         'owner_email': 'tester@bearsoft.com.bo'}), \
-         patch.object(objectives_controller, 'load_sales_frame',
+         patch.object(common, 'load_sales_frame',
                       lambda *args, **kwargs: _template_rows().rename(
                           columns = {'Cliente': 'pos_id'})), \
          patch.object(common, 'sync_master', _sync), \
@@ -476,8 +476,7 @@ def test_the_objectives_upload_returns_a_full_response():
         response = asyncio.run(objectives_controller.ingest_objectives_controller(
             dynamodb_resource = None,
             dataset_id = 'test-dataset-id',
-            file_bytes = rows.to_csv(index = False).encode('utf-8'),
-            filename = 'objetivos.csv',
+            upload = (rows.to_csv(index = False).encode('utf-8'), 'objetivos.csv'),
             current_user = 'tester@bearsoft.com.bo',
             auth_token = 'Bearer t',
             request = None
@@ -586,16 +585,16 @@ def test_every_companion_upload_controller_returns_its_model(
         exactly why nobody wrote one — and exactly how an adapter that names
         a field its schema no longer has reaches production.
     '''
-    # The purchases door lives in purchases_load since ANALYTICS joined (23-oct).
+    # The purchases door lives in purchases_load.
     name = controller_name.split('_')[1]
     module = import_module(f'controllers.{name}_load' if name == 'purchases'
                            else f'controllers.{name}')
     controller = getattr(module, controller_name)
 
-    with patch.object(module, 'get_owned_dataset',
+    with patch.object(common, 'get_owned_dataset',
                       lambda **kwargs: {'dataset_id': 'test-dataset-id',
                                         'owner_email': 'tester@bearsoft.com.bo'}), \
-         patch.object(module, 'load_sales_frame',
+         patch.object(common, 'load_sales_frame',
                       lambda *args, **kwargs: _normalized_sales()), \
          patch.object(common, 'sync_master', lambda **kwargs: kwargs['frame']), \
          patch.object(common, 'store_file', lambda **kwargs: kwargs['file_key']), \
@@ -603,8 +602,7 @@ def test_every_companion_upload_controller_returns_its_model(
         response = asyncio.run(controller(
             dynamodb_resource = None,
             dataset_id = 'test-dataset-id',
-            file_bytes = rows.encode('utf-8'),
-            filename = filename,
+            upload = (rows.encode('utf-8'), filename),
             current_user = 'tester@bearsoft.com.bo',
             auth_token = 'Bearer t',
             request = None

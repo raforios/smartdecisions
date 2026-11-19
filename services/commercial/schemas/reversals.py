@@ -1,5 +1,5 @@
 '''
-    DTOs of cancellations and returns (Rafael, 6-nov-2026).
+    DTOs of cancellations and returns.
 
     A cancelled or returned sale is known and analyzed on its own —when, how
     much, which products, why— while the sales stay net: what the buyer kept.

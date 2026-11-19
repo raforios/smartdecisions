@@ -3,7 +3,7 @@
     who it is, what and how much it buys, what it owes — and the timeline of
     its invoices and payments, which is the follow-up of its collection.
 
-    Decision 5 (Rafael, 07-oct): what concerns a single client lives in
+    Decision 5: what concerns a single client lives in
     Clientes, not scattered across the areas.
 '''
 import pandas as pd

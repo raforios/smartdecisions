@@ -1,8 +1,8 @@
 '''
-    Calculations asked of ML_FUNCTIONS, the base service of calculations
-    (Rafael, 17-oct-2026): the projection, the tiers by rank, the association
-    rules and the route algorithm live there once, and this service asks for
-    them by HTTP with the caller's token, like it asks FILES for a file.
+    Calculations asked of ML_FUNCTIONS, the base service of calculations: the
+    projection, the tiers by rank, the association rules and the route
+    algorithm live there once, and this service asks for them by HTTP with the
+    caller's token, like it asks FILES for a file.
 
     What stays here is what only makes sense for COMMERCIAL: which series,
     which clients, which baskets and which stops, and how the answer is shown.
