@@ -24,19 +24,16 @@
 '''
 import argparse
 import hashlib
-import sys
 from pathlib import Path
 
 import pandas as pd
 
+from tools.service_modules import service_module
+
 
 # The microservice declares the contract; this script imports it instead of
 # repeating it.
-COMMERCIAL_PATH = Path(__file__).resolve().parents[2] / 'services' / 'commercial'
-sys.path.insert(0, str(COMMERCIAL_PATH))
-
-# pylint: disable=wrong-import-position
-from schemas.commercial import TEMPLATE_HEADERS  # noqa: E402
+TEMPLATE_HEADERS = service_module('commercial', 'schemas.commercial').TEMPLATE_HEADERS
 
 # Where the report's own header row sits. The first rows carry the title and
 # the period, which is what every ERP print-out puts above the data.

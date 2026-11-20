@@ -29,7 +29,6 @@ import importlib.util
 import io
 import os
 import random
-import sys
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -42,12 +41,13 @@ from boto3.dynamodb.conditions import Key
 from boto3.resources.base import ServiceResource
 from dotenv import load_dotenv
 
+from tools.service_modules import service_module, service_path
+
 PROFILE = 'deploy_ml'
 REGION = 'us-east-1'
 
 ROOT = Path(__file__).resolve().parents[2]
-COMMERCIAL_PATH = ROOT / 'services' / 'commercial'
-sys.path.insert(0, str(COMMERCIAL_PATH))
+COMMERCIAL_PATH = service_path('commercial')
 # The service validates its environment on import, so it is loaded first; it
 # also reads its business values from `commercial_parameters` on import, with
 # the same account the rest of this tool writes to.
@@ -55,37 +55,15 @@ load_dotenv(COMMERCIAL_PATH / '.env')
 os.environ.setdefault('AWS_PROFILE', PROFILE)
 os.environ.setdefault('AWS_DEFAULT_REGION', REGION)
 
-# pylint: disable=wrong-import-position
-from core.exceptions import InvalidInputError  # noqa: E402
-from core.utils import load_parameters  # noqa: E402
-from schemas.daily_stock import (  # noqa: E402
-    DailyStockLoadSchema,
-    SaleItemSchema,
-    StockItemLoadSchema
-)
-from schemas.localization import (  # noqa: E402
-    RouteEndpointSchema,
-    ExecutedPointCreateSchema,
-    ExecutedRouteCreateSchema,
-    ExecutedRouteUpdateSchema,
-    PlannedPointSchema,
-    PlannedRouteCreateSchema,
-    PlannedRouteStatusEnum,
-    VisitOutcome
-)
-from schemas.optimization_settings import RouteSettingsSchema  # noqa: E402
-from services.daily_stock import load_daily_stock  # noqa: E402
-from services.localization import (  # noqa: E402
-    create_planned_route,
-    list_planned_routes,
-    update_planned_route_status
-)
-from services.localization_executed import (  # noqa: E402
-    close_executed_route,
-    create_executed_route,
-    register_executed_point
-)
-from services.optimization_settings import save_route_settings  # noqa: E402
+EXCEPTIONS = service_module('commercial', 'core.exceptions')
+UTILS = service_module('commercial', 'core.utils')
+STOCK_SCHEMAS = service_module('commercial', 'schemas.daily_stock')
+ROUTE_SCHEMAS = service_module('commercial', 'schemas.localization')
+SETTINGS_SCHEMAS = service_module('commercial', 'schemas.optimization_settings')
+STOCK = service_module('commercial', 'services.daily_stock')
+ROUTES = service_module('commercial', 'services.localization')
+EXECUTED = service_module('commercial', 'services.localization_executed')
+SETTINGS = service_module('commercial', 'services.optimization_settings')
 
 BUCKET = 'ml-data-file-handler'
 ZONE = ZoneInfo('America/La_Paz')
@@ -98,7 +76,7 @@ _ROUTING_SPEC = importlib.util.spec_from_file_location(
     'ml_functions_routing', ROOT / 'services' / 'ml_functions' / 'services' / 'routing.py')
 ML_ROUTING = importlib.util.module_from_spec(_ROUTING_SPEC)
 _ROUTING_SPEC.loader.exec_module(ML_ROUTING)
-TWO_OPT_PASSES = load_parameters({'ROUTES_TWO_OPT_PASSES': int})['ROUTES_TWO_OPT_PASSES']
+TWO_OPT_PASSES = UTILS.load_parameters({'ROUTES_TWO_OPT_PASSES': int})['ROUTES_TWO_OPT_PASSES']
 
 # The tables, by the names COMMERCIAL's own .env gives them.
 DATASETS_TABLE = os.environ['DYNAMODB_TABLE_NAME_INGEST_DATASETS']
@@ -243,10 +221,11 @@ def _ordered(
     return [clients[index - 1] for index in order if index != 0]
 
 
-BASE_POINT = RouteEndpointSchema(name = DEPOT_NAME, latitude = DEPOT[0], longitude = DEPOT[1])
+BASE_POINT = ROUTE_SCHEMAS.RouteEndpointSchema(name = DEPOT_NAME, latitude = DEPOT[0],
+                                               longitude = DEPOT[1])
 
 
-def _plan_points(clients: list[dict[str, Any]]) -> list[PlannedPointSchema]:
+def _plan_points(clients: list[dict[str, Any]]) -> list[ROUTE_SCHEMAS.PlannedPointSchema]:
     '''
         The clients as stops. The base point is the plan's start and end, not
         a stop.
@@ -257,9 +236,10 @@ def _plan_points(clients: list[dict[str, Any]]) -> list[PlannedPointSchema]:
         Returns:
             list[PlannedPointSchema]: The stops.
     '''
-    return [PlannedPointSchema(secuencial = position, point_name = c['name'][:100],
-                               client_id = c['id'], latitude = float(c['latitude']),
-                               longitude = float(c['longitude']))
+    return [ROUTE_SCHEMAS.PlannedPointSchema(secuencial = position, point_name = c['name'][:100],
+                                             client_id = c['id'],
+                                             latitude = float(c['latitude']),
+                                             longitude = float(c['longitude']))
             for position, c in enumerate(clients, start = 1)]
 
 
@@ -281,21 +261,21 @@ def _create_plan(
         Returns:
             dict[str, Any] | None: The plan, or None when it already existed.
     '''
-    existing = {plan['route_code'] for plan in list_planned_routes(resource, owner)}
+    existing = {plan['route_code'] for plan in ROUTES.list_planned_routes(resource, owner)}
     if header['route_code'] in existing:
         return None
-    plan = create_planned_route(resource, owner, PlannedRouteCreateSchema(
+    plan = ROUTES.create_planned_route(resource, owner, ROUTE_SCHEMAS.PlannedRouteCreateSchema(
         **header, points = _plan_points(clients),
         start_point = BASE_POINT, end_point = BASE_POINT
     ))
-    return update_planned_route_status(resource, owner, plan['id'],
-                                       PlannedRouteStatusEnum.ACTIVE)
+    return ROUTES.update_planned_route_status(resource, owner, plan['id'],
+                                              ROUTE_SCHEMAS.PlannedRouteStatusEnum.ACTIVE)
 
 
 def _draw_visit(
     stock: pd.DataFrame,
     rng: random.Random
-) -> tuple[VisitOutcome, list[SaleItemSchema]]:
+) -> tuple[ROUTE_SCHEMAS.VisitOutcome, list[STOCK_SCHEMAS.SaleItemSchema]]:
     '''
         What happened at one stop, and what was sold there.
 
@@ -307,23 +287,25 @@ def _draw_visit(
             tuple[VisitOutcome, list[SaleItemSchema]]: The outcome and the
                 lines sold; no lines unless it was a sale.
     '''
-    outcome = rng.choices([VisitOutcome.SALE, VisitOutcome.NO_SALE, VisitOutcome.CLOSED],
+    outcomes = ROUTE_SCHEMAS.VisitOutcome
+    outcome = rng.choices([outcomes.SALE, outcomes.NO_SALE, outcomes.CLOSED],
                           weights = [0.65, 0.25, 0.10])[0]
-    if outcome is not VisitOutcome.SALE:
+    if outcome is not outcomes.SALE:
         return outcome, []
     # Only SKUs with room to spare: a demo sale should not be the one that
     # empties a shelf.
     plenty = stock[stock['available'] >= 50]
     picked = plenty.sample(min(rng.randint(1, 3), len(plenty)),
                            random_state = rng.randint(0, 9999))
-    return outcome, [SaleItemSchema(sku = str(row['product_id']), quantity = rng.randint(1, 4))
+    return outcome, [STOCK_SCHEMAS.SaleItemSchema(sku = str(row['product_id']),
+                                                  quantity = rng.randint(1, 4))
                      for _, row in picked.iterrows()]
 
 
 def _register_visit(
     account: tuple,
     point: dict[str, Any],
-    visit: tuple[VisitOutcome, list[SaleItemSchema]],
+    visit: tuple[ROUTE_SCHEMAS.VisitOutcome, list[STOCK_SCHEMAS.SaleItemSchema]],
     order_id: str | None
 ) -> None:
     '''
@@ -342,14 +324,14 @@ def _register_visit(
     resource, owner = account
     outcome, items = visit
     try:
-        register_executed_point(resource, owner, ExecutedPointCreateSchema(
+        EXECUTED.register_executed_point(resource, owner, ROUTE_SCHEMAS.ExecutedPointCreateSchema(
             **point, outcome = outcome, items = items, order_id = order_id
         ))
-    except InvalidInputError:
+    except EXCEPTIONS.InvalidInputError:
         # The shelf ran out, as it would on the street: the visit stays,
         # without the sale.
-        register_executed_point(resource, owner, ExecutedPointCreateSchema(
-            **point, outcome = VisitOutcome.NO_SALE
+        EXECUTED.register_executed_point(resource, owner, ROUTE_SCHEMAS.ExecutedPointCreateSchema(
+            **point, outcome = ROUTE_SCHEMAS.VisitOutcome.NO_SALE
         ))
 
 
@@ -377,7 +359,7 @@ def _run_plan(
     seller, stock, rng = run
     clock = datetime.combine(date.fromisoformat(plan['plan_date']), datetime.min.time(),
                              ZONE).replace(hour = 8)
-    route = create_executed_route(resource, owner, ExecutedRouteCreateSchema(
+    route = EXECUTED.create_executed_route(resource, owner, ROUTE_SCHEMAS.ExecutedRouteCreateSchema(
         seller = seller, start_time = clock.isoformat(), planned_route_id = plan['id'],
         start_latitude = DEPOT[0], start_longitude = DEPOT[1],
         max_distance_start_point = GEOFENCE_METRES
@@ -395,7 +377,8 @@ def _run_plan(
         _register_visit((resource, owner), point, visit, order_id)
         visits += 1
     clock += timedelta(minutes = 40)
-    close_executed_route(resource, owner, route['id'], ExecutedRouteUpdateSchema(
+    EXECUTED.close_executed_route(resource, owner, route['id'],
+                                  ROUTE_SCHEMAS.ExecutedRouteUpdateSchema(
         end_time = clock.isoformat(), end_latitude = DEPOT[0], end_longitude = DEPOT[1],
         max_distance_end_point = GEOFENCE_METRES
     ))
@@ -420,15 +403,17 @@ def _load_stock(
     # A product with no price cannot be sold on the street: it stays out of
     # the day, as it would from a stock file loaded by hand.
     priced = stock[stock['unit_price'].notna()]
-    load_daily_stock(resource, owner, DailyStockLoadSchema(date = day.isoformat(), items = [
-        StockItemLoadSchema(sku = str(row['product_id']),
-                            product_name = str(row.get('product_name') or '')[:150] or None,
-                            quantity = float(row['available']),
-                            unit_price = float(row['unit_price']),
-                            unit_cost = (None if pd.isna(row.get('unit_cost'))
-                                         else float(row['unit_cost'])))
+    items = [
+        STOCK_SCHEMAS.StockItemLoadSchema(
+            sku = str(row['product_id']),
+            product_name = str(row.get('product_name') or '')[:150] or None,
+            quantity = float(row['available']),
+            unit_price = float(row['unit_price']),
+            unit_cost = None if pd.isna(row.get('unit_cost')) else float(row['unit_cost']))
         for _, row in priced.iterrows()
-    ]))
+    ]
+    load = STOCK_SCHEMAS.DailyStockLoadSchema(date = day.isoformat(), items = items)
+    STOCK.load_daily_stock(resource, owner, load)
 
 
 def _write_stock_sample(
@@ -542,7 +527,8 @@ def seed_company(
     if not write:
         return
 
-    save_route_settings(resource, company.owner, RouteSettingsSchema(base_point = BASE_POINT))
+    SETTINGS.save_route_settings(resource, company.owner,
+                                 SETTINGS_SCHEMAS.RouteSettingsSchema(base_point = BASE_POINT))
     sample = _write_stock_sample(company, stock, demo_day)
     print(f'  archivo de stock -> {sample}')
     _link_seller(resource, company, next(iter(portfolios)))

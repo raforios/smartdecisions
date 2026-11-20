@@ -40,7 +40,6 @@ import sys
 from pathlib import Path
 
 from verify_checks import (
-    check_comment_language,
     check_cross_service_duplicates,
     check_direct_s3,
     check_duplicates,
@@ -50,12 +49,10 @@ from verify_checks import (
     check_except_pass,
     check_foreign_tables,
     check_getenv,
-    check_history_comments,
     check_imports,
     check_log_vars,
     check_modern_typing,
     check_pylint,
-    check_pylint_disables,
     check_signatures,
     check_size,
     check_tests,
@@ -64,6 +61,11 @@ from verify_checks import (
     ROOT,
     PRODUCT_SERVICES,
     run_command
+)
+from verify_comments import (
+    check_comment_language,
+    check_history_comments,
+    check_pylint_disables
 )
 
 
@@ -267,15 +269,12 @@ ADVISORY = ('endpoint-coverage',)
 
 TOOLS = ROOT / 'tools'
 
-# How a tool says which service it imports: `ROOT / 'services' / 'ingest'` or
-# `Path('services/ingest')`.
-TOOL_SERVICE = re.compile(r"'services'\s*/\s*'(\w+)'|Path\('services/(\w+)'\)")
-
-
 def _tool_pythonpath(path: Path) -> str:
     '''
-        The path a tool runs with: the repository root (`python -m tools.x`),
-        its own folder (`python tools/x.py`), and the service it imports.
+        The path a tool runs with: the repository root (`python -m tools.x`)
+        and its own folder (`python tools/x.py`). A service's modules are
+        loaded at run time through `tools/service_modules.py`, so its folder
+        is not on it.
 
         Args:
             path (Path): The tool.
@@ -283,12 +282,7 @@ def _tool_pythonpath(path: Path) -> str:
         Returns:
             str: Value for PYTHONPATH.
     '''
-    source = path.read_text()
-    match = TOOL_SERVICE.search(source)
-    service = next((group for group in match.groups() if group), None) if match else None
-    parts = [str(ROOT), str(path.parent)]
-    parts += [str(ROOT / 'services' / service)] if service else []
-    return os.pathsep.join(parts)
+    return os.pathsep.join([str(ROOT), str(path.parent)])
 
 
 def check_tools_pylint(tools: Path) -> tuple[bool, str]:

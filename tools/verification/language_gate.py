@@ -20,13 +20,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-# pylint: disable=wrong-import-position
 from verify_checks import PRODUCT_SERVICES
 from verify_service import SPANISH_CODE_WORDS, codes_in
-# pylint: enable=wrong-import-position
+
+ROOT = Path(__file__).resolve().parents[2]
 
 # Unmistakable Spanish markers. 'no', 'es', 'la', 'el', 'un', 'sin', 'con' and
 # 'a' are left out on purpose: they exist in English or match English words.

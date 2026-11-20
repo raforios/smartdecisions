@@ -28,20 +28,19 @@ from pathlib import Path
 import boto3
 from dotenv import load_dotenv
 
+from tools.service_modules import service_module, service_path
+
 ROOT = Path(__file__).resolve().parents[2]
-FINANCE_PATH = ROOT / 'services' / 'finance'
+FINANCE_PATH = service_path('finance')
 CONTRACT = ROOT / 'docs' / 'cambios' / 'smartdecisions' / 'contrato.md'
-sys.path.insert(0, str(FINANCE_PATH))
 # The service validates its environment on import, so it is loaded first.
 load_dotenv(FINANCE_PATH / '.env')
 
-# pylint: disable=wrong-import-position
-from core.exceptions import RegisterAlreadyExistsError  # noqa: E402
-from schemas.finance import AccountSchema, AccountType, LawParameterSchema  # noqa: E402
-from schemas.report import SuggestedParameterSchema  # noqa: E402
-from services.finance import create_account, set_law_parameter  # noqa: E402
-from services.parameters import set_suggested_parameter  # noqa: E402
-# pylint: enable=wrong-import-position
+EXCEPTIONS = service_module('finance', 'core.exceptions')
+FINANCE_SCHEMAS = service_module('finance', 'schemas.finance')
+REPORT_SCHEMAS = service_module('finance', 'schemas.report')
+FINANCE = service_module('finance', 'services.finance')
+PARAMETERS = service_module('finance', 'services.parameters')
 
 PROFILE = 'deploy_ml'
 REGION = 'us-east-1'
@@ -63,7 +62,7 @@ _SUBTRACTS_PREFIX = '(Menos)'
 _SUGGESTION_ROW = re.compile(r'^\s*\|\s*([A-Z][A-Z_]+)\s*\|\s*(.+?)\s*\|\s*([\d.]+)\s*\|\s*$')
 
 
-def read_accounts(text: str) -> list[AccountSchema]:
+def read_accounts(text: str) -> list[FINANCE_SCHEMAS.AccountSchema]:
     '''
         The groups and accounts of the contract, groups before their accounts.
 
@@ -73,7 +72,7 @@ def read_accounts(text: str) -> list[AccountSchema]:
         Returns:
             list[AccountSchema]: The catalog, in the order it is written.
     '''
-    accounts: list[AccountSchema] = []
+    accounts: list[FINANCE_SCHEMAS.AccountSchema] = []
     group: str | None = None
     for line in text.splitlines():
         match = _ACCOUNT_ROW.match(line)
@@ -85,10 +84,10 @@ def read_accounts(text: str) -> list[AccountSchema]:
         name = bold.group(1) if bold else name
         if is_group:
             group = code
-        accounts.append(AccountSchema(
+        accounts.append(FINANCE_SCHEMAS.AccountSchema(
             account_code = code,
             name = name,
-            account_type = AccountType(code[0]),
+            account_type = FINANCE_SCHEMAS.AccountType(code[0]),
             group_code = None if is_group else group,
             subtracts = name.startswith(_SUBTRACTS_PREFIX),
             invoiced = _INVOICED.get(match.group(5))
@@ -96,7 +95,7 @@ def read_accounts(text: str) -> list[AccountSchema]:
     return accounts
 
 
-def read_law_parameters(text: str) -> list[LawParameterSchema]:
+def read_law_parameters(text: str) -> list[FINANCE_SCHEMAS.LawParameterSchema]:
     '''
         The law parameters of the contract with the day each one applies from.
 
@@ -107,14 +106,15 @@ def read_law_parameters(text: str) -> list[LawParameterSchema]:
             list[LawParameterSchema]: The values.
     '''
     return [
-        LawParameterSchema(parameter_code = match.group(1), name = match.group(2),
-                           rate = float(match.group(3)),
-                           valid_from = date.fromisoformat(match.group(4)))
+        FINANCE_SCHEMAS.LawParameterSchema(parameter_code = match.group(1),
+                                           name = match.group(2),
+                                           rate = float(match.group(3)),
+                                           valid_from = date.fromisoformat(match.group(4)))
         for match in map(_LAW_ROW.match, text.splitlines()) if match
     ]
 
 
-def read_suggestions(text: str) -> list[SuggestedParameterSchema]:
+def read_suggestions(text: str) -> list[REPORT_SCHEMAS.SuggestedParameterSchema]:
     '''
         The values BearSoft suggests to every client, from the contract.
 
@@ -125,8 +125,9 @@ def read_suggestions(text: str) -> list[SuggestedParameterSchema]:
             list[SuggestedParameterSchema]: The suggestions.
     '''
     return [
-        SuggestedParameterSchema(parameter_code = match.group(1), name = match.group(2),
-                                 value = float(match.group(3)))
+        REPORT_SCHEMAS.SuggestedParameterSchema(parameter_code = match.group(1),
+                                                name = match.group(2),
+                                                value = float(match.group(3)))
         for match in map(_SUGGESTION_ROW.match, text.splitlines()) if match
     ]
 
@@ -162,14 +163,14 @@ def main() -> int:
     created = 0
     for account in accounts:
         try:
-            create_account(resource, account)
+            FINANCE.create_account(resource, account)
             created += 1
-        except RegisterAlreadyExistsError:
+        except EXCEPTIONS.RegisterAlreadyExistsError:
             continue
     for parameter in parameters:
-        set_law_parameter(resource, parameter)
+        FINANCE.set_law_parameter(resource, parameter)
     for suggestion in suggestions:
-        set_suggested_parameter(resource, suggestion)
+        PARAMETERS.set_suggested_parameter(resource, suggestion)
     print(f'{created} cuentas nuevas ({len(accounts) - created} ya estaban); '
           f'{len(parameters)} valores de ley; {len(suggestions)} sugerencia(s).')
     return 0

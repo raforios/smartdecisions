@@ -15,20 +15,16 @@
         python -m tools.templates.build_finance_template
         python -m tools.templates.build_finance_template --out /ruta/plantilla.xlsx
 '''
-import argparse
 import sys
 from pathlib import Path
 
 from openpyxl import Workbook
 from openpyxl.worksheet.datavalidation import DataValidation
 
-ROOT = Path(__file__).resolve().parents[2]
-FINANCE_PATH = ROOT / 'services' / 'finance'
-sys.path.insert(0, str(FINANCE_PATH))
+from tools.service_modules import service_module
+from tools.templates.template_entry import template_main
 
-# pylint: disable=wrong-import-position
-from schemas.entries import ENTRY_COLUMNS  # noqa: E402
-# pylint: enable=wrong-import-position
+ENTRY_COLUMNS = service_module('finance', 'schemas.entries').ENTRY_COLUMNS
 
 DEFAULT_OUT = Path('/tmp/plantilla_analisis_financiero.xlsx')
 # Rows that carry the drop-downs and the text format, below the header.
@@ -117,15 +113,7 @@ def main() -> int:
         Returns:
             int: 0 on success.
     '''
-    parser = argparse.ArgumentParser(
-        description = 'Construye la plantilla del análisis financiero.'
-    )
-    parser.add_argument('--out', type = Path, default = DEFAULT_OUT, help = 'Dónde escribirla.')
-    args = parser.parse_args()
-    headers = build(args.out)
-    print(f'{len(headers)} columnas ({", ".join(headers)}) · '
-          f'{args.out.stat().st_size:,} bytes → {args.out}')
-    return 0
+    return template_main('Construye la plantilla del análisis financiero.', DEFAULT_OUT, build)
 
 
 if __name__ == '__main__':

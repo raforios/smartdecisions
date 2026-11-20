@@ -21,32 +21,17 @@
         python -m tools.testing.dry_run_invoice --lines 3 --save /tmp/factura.xml
 '''
 import argparse
-import sys
 from datetime import datetime
 from pathlib import Path
 
-BILLING_PATH = Path(__file__).resolve().parents[2] / 'services' / 'billing'
+from tools.service_modules import service_module
+
 XSD_PATH = Path(__file__).resolve().parents[2] / 'docs' / 'siat' / \
     'facturaComputarizadaCompraVenta.xsd'
-sys.path.insert(0, str(BILLING_PATH))
 
-# pylint: disable=wrong-import-position
-from schemas.billing import (  # noqa: E402
-    Buyer,
-    CufInput,
-    InvoiceContext,
-    InvoiceLine,
-    SIN_PAYMENT_CODES,
-    PaymentMethod,
-    SaleLineOut,
-    SaleNoteOut,
-    SaleStatus
-)
-from services.billing_invoice_xml import (  # noqa: E402
-    build_invoice_xml,
-    validate_against_schema
-)
-from services.billing_siat import build_cuf, pack  # noqa: E402
+CONTRACT = service_module('billing', 'schemas.billing')
+INVOICE_XML = service_module('billing', 'services.billing_invoice_xml')
+SIAT = service_module('billing', 'services.billing_siat')
 
 # The pharmacy of the demo. Fictitious, and the NIT is deliberately not a real
 # one: a document built with somebody's actual NIT is a document that could be
@@ -82,7 +67,7 @@ SAMPLE_PRODUCTS = [
 ]
 
 
-def _lines(count: int) -> list[InvoiceLine]:
+def _lines(count: int) -> list[CONTRACT.InvoiceLine]:
     '''
         The invoice lines of the example.
 
@@ -93,7 +78,7 @@ def _lines(count: int) -> list[InvoiceLine]:
             list[InvoiceLine]: The lines, homologated.
     '''
     return [
-        InvoiceLine(
+        CONTRACT.InvoiceLine(
             sku = sku, description = description, quantity = quantity,
             unit_price = price, discount = 0.0,
             subtotal = round(quantity * price, 2),
@@ -105,7 +90,7 @@ def _lines(count: int) -> list[InvoiceLine]:
     ]
 
 
-def _sale(lines: list[InvoiceLine]) -> SaleNoteOut:
+def _sale(lines: list[CONTRACT.InvoiceLine]) -> CONTRACT.SaleNoteOut:
     '''
         The sale as it would have been stored at the counter.
 
@@ -116,17 +101,17 @@ def _sale(lines: list[InvoiceLine]) -> SaleNoteOut:
             SaleNoteOut: The issued note.
     '''
     total = round(sum(line.subtotal for line in lines), 2)
-    return SaleNoteOut(
+    return CONTRACT.SaleNoteOut(
         sale_id = 'demo-0001',
         number = 'A-000001',
-        status = SaleStatus.ISSUED,
-        buyer = Buyer(name = 'Ana Quispe Mamani', document = '4567890',
-                      document_type = 1),
-        payment_method = PaymentMethod.CASH,
+        status = CONTRACT.SaleStatus.ISSUED,
+        buyer = CONTRACT.Buyer(name = 'Ana Quispe Mamani', document = '4567890',
+                               document_type = 1),
+        payment_method = CONTRACT.PaymentMethod.CASH,
         created_by = 'cajera@farmacia.demo',
         created_at = datetime.now().isoformat(),
         lines = [
-            SaleLineOut(
+            CONTRACT.SaleLineOut(
                 sku = line.sku, description = line.description,
                 quantity = line.quantity, discount = line.discount,
                 allocations = [], subtotal = line.subtotal,
@@ -183,14 +168,14 @@ def main(argument_list: list | None = None) -> int:
     _report(1, 'Venta emitida en el mostrador',
             f'{sale.number} · {len(lines)} línea(s) · Bs {sale.total}')
 
-    cuf = build_cuf(CufInput(
+    cuf = SIAT.build_cuf(CONTRACT.CufInput(
         nit = PHARMACY['nit'], issued_at = issued_at, invoice_number = 1,
         branch = PHARMACY['branch'], point_of_sale = PHARMACY['point_of_sale']
     ), control_code = FAKE_CONTROL_CODE)
     _report(2, 'CUF generado por nuestro sistema',
             f'{cuf}\n   ({len(cuf)} caracteres · código de control SIMULADO)')
 
-    context = InvoiceContext(
+    context = CONTRACT.InvoiceContext(
         issuer_document = PHARMACY['nit'], trade_name = PHARMACY['trade_name'],
         municipality = PHARMACY['municipality'], address = PHARMACY['address'],
         phone = PHARMACY['phone'], branch = PHARMACY['branch'],
@@ -198,18 +183,18 @@ def main(argument_list: list | None = None) -> int:
         cuf = cuf, cufd = FAKE_CUFD,
         issued_at = issued_at.replace(microsecond = 0).isoformat(),
         legend = LEGEND, currency_code = CURRENCY_BOB, exchange_rate = RATE_BOB,
-        payment_method_code = SIN_PAYMENT_CODES[sale.payment_method]
+        payment_method_code = CONTRACT.SIN_PAYMENT_CODES[sale.payment_method]
     )
-    xml = build_invoice_xml(sale, context, lines)
+    xml = INVOICE_XML.build_invoice_xml(sale, context, lines)
     _report(3, 'XML armado contra el XSD del SIN', f'{len(xml)} bytes')
 
-    problems = validate_against_schema(xml, str(XSD_PATH))
+    problems = INVOICE_XML.validate_against_schema(xml, str(XSD_PATH))
     if problems:
         _report(4, 'VALIDACIÓN CONTRA EL XSD: falló', '\n   '.join(problems))
         return 1
     _report(4, 'Validación contra el XSD del SIN', 'válido — 0 observaciones')
 
-    packed = pack(xml)
+    packed = SIAT.pack(xml)
     _report(5, 'Comprimido y codificado como viaja al SIAT',
             f'{len(xml)} bytes → {len(packed)} caracteres base64 '
             f'({100 - round(len(packed) / len(xml) * 100)}% menos)')

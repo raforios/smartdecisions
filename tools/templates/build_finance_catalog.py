@@ -19,26 +19,26 @@ from dotenv import load_dotenv
 from openpyxl import Workbook
 from openpyxl.styles import Font
 
+from tools.service_modules import service_module, service_path
+
 ROOT = Path(__file__).resolve().parents[2]
-FINANCE_PATH = ROOT / 'services' / 'finance'
-sys.path.insert(0, str(FINANCE_PATH))
+FINANCE_PATH = service_path('finance')
 # The service validates its environment on import, so it is loaded first.
 load_dotenv(FINANCE_PATH / '.env')
 
-# pylint: disable=wrong-import-position
-from schemas.finance import AccountType  # noqa: E402
-from services.finance import list_accounts  # noqa: E402
-# pylint: enable=wrong-import-position
+FINANCE_SCHEMAS = service_module('finance', 'schemas.finance')
+FINANCE = service_module('finance', 'services.finance')
 
 PROFILE = 'deploy_ml'
 REGION = 'us-east-1'
 DEFAULT_OUT = ROOT / 'portal' / 'demo' / 'plantillas' / 'catalogo_cuentas.xlsx'
 
 # The client reads the type by its name, never by its digit.
+ACCOUNT_TYPE = FINANCE_SCHEMAS.AccountType
 TYPE_NAMES = {
-    AccountType.ASSET: 'Activo', AccountType.LIABILITY: 'Pasivo',
-    AccountType.EQUITY: 'Patrimonio', AccountType.INCOME: 'Ingresos',
-    AccountType.COST: 'Costos', AccountType.EXPENSE: 'Gastos',
+    ACCOUNT_TYPE.ASSET: 'Activo', ACCOUNT_TYPE.LIABILITY: 'Pasivo',
+    ACCOUNT_TYPE.EQUITY: 'Patrimonio', ACCOUNT_TYPE.INCOME: 'Ingresos',
+    ACCOUNT_TYPE.COST: 'Costos', ACCOUNT_TYPE.EXPENSE: 'Gastos',
 }
 YES_NO = {True: 'Sí', False: 'No', None: ''}
 HEADERS = ['Código', 'Cuenta', 'Tipo', 'Grupo', 'Factura', 'Resta']
@@ -56,7 +56,7 @@ def build(path: Path) -> int:
             int: How many rows it wrote.
     '''
     resource = boto3.Session(profile_name = PROFILE, region_name = REGION).resource('dynamodb')
-    accounts = list_accounts(resource).accounts
+    accounts = FINANCE.list_accounts(resource).accounts
     workbook = Workbook()
     sheet = workbook.active
     sheet.title = 'Catálogo'

@@ -17,7 +17,6 @@
         python -m tools.templates.build_sales_template --yes --rows 5
 '''
 import argparse
-import sys
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
@@ -25,11 +24,11 @@ from typing import Any
 import boto3
 import pandas as pd
 
+from tools.service_modules import service_module
 
 # The microservice declares the contract; this script imports it instead of
 # repeating it.
-COMMERCIAL_PATH = Path(__file__).resolve().parents[2] / 'services' / 'commercial'
-sys.path.insert(0, str(COMMERCIAL_PATH))
+CONTRACT = service_module('commercial', 'schemas.commercial')
 
 BUCKET = 'ml-data-file-handler'
 # How the rules sheet marks the price and the total: one of the two is required.
@@ -294,23 +293,21 @@ def _contracts() -> list[tuple[str, Any, Any, Any]]:
             list[tuple[str, Any, Any, Any]]: Name, columns, headers and the
                 function that builds sample rows from the sales sample.
     """
-    # The module, not its eighteen names: each imported name counted as a local.
-    import schemas.commercial as contract # pylint: disable=import-outside-toplevel
     return [
-        (contract.SALES_TEMPLATE, contract.REDUCED_TEMPLATE_COLUMNS,
-         contract.REDUCED_TEMPLATE_HEADERS, lambda sample: sample),
-        (contract.SALES_FULL_TEMPLATE, contract.TEMPLATE_COLUMNS, contract.TEMPLATE_HEADERS,
+        (CONTRACT.SALES_TEMPLATE, CONTRACT.REDUCED_TEMPLATE_COLUMNS,
+         CONTRACT.REDUCED_TEMPLATE_HEADERS, lambda sample: sample),
+        (CONTRACT.SALES_FULL_TEMPLATE, CONTRACT.TEMPLATE_COLUMNS, CONTRACT.TEMPLATE_HEADERS,
          lambda sample: sample),
-        (contract.COLLECTIONS_TEMPLATE, contract.COLLECTION_COLUMNS,
-         contract.COLLECTION_HEADERS, _sample_collections),
-        (contract.STOCK_TEMPLATE, contract.STOCK_COLUMNS, contract.STOCK_HEADERS,
+        (CONTRACT.COLLECTIONS_TEMPLATE, CONTRACT.COLLECTION_COLUMNS,
+         CONTRACT.COLLECTION_HEADERS, _sample_collections),
+        (CONTRACT.STOCK_TEMPLATE, CONTRACT.STOCK_COLUMNS, CONTRACT.STOCK_HEADERS,
          _sample_stock),
-        (contract.VISITS_TEMPLATE, contract.VISIT_COLUMNS, contract.VISIT_HEADERS,
+        (CONTRACT.VISITS_TEMPLATE, CONTRACT.VISIT_COLUMNS, CONTRACT.VISIT_HEADERS,
          _sample_visits),
-        (contract.OBJECTIVES_TEMPLATE, contract.OBJECTIVE_COLUMNS,
-         contract.OBJECTIVE_HEADERS, _sample_objectives),
-        (contract.PURCHASES_TEMPLATE, contract.PURCHASE_COLUMNS,
-         contract.PURCHASE_HEADERS, _sample_purchases),
+        (CONTRACT.OBJECTIVES_TEMPLATE, CONTRACT.OBJECTIVE_COLUMNS,
+         CONTRACT.OBJECTIVE_HEADERS, _sample_objectives),
+        (CONTRACT.PURCHASES_TEMPLATE, CONTRACT.PURCHASE_COLUMNS,
+         CONTRACT.PURCHASE_HEADERS, _sample_purchases),
     ]
 
 
@@ -325,8 +322,7 @@ def _guide(columns: Any) -> pd.DataFrame:
         Returns:
             pd.DataFrame: One row per column the client fills in.
     """
-    import schemas.commercial as contract # pylint: disable=import-outside-toplevel
-    price_columns = contract.PRICE_COLUMNS
+    price_columns = CONTRACT.PRICE_COLUMNS
     return pd.DataFrame([
         {
             'Columna': column.header,
@@ -376,7 +372,7 @@ def _human_type(dtype: str) -> str:
         Translates the internal dtype into something a person understands.
 
         Args:
-            dtype (str): Type declared in the contract.
+            dtype (str): Type declared in the CONTRACT.
 
         Returns:
             str: A readable description.
