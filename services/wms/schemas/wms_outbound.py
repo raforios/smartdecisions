@@ -1,14 +1,14 @@
 '''
-    WMS Schemas: the dispatch orders VENDER sends and how the warehouse
-    picks them (`docs/wms/contrato_api.md`, version 4).
+    WMS Schemas: the dispatch orders VENDER sends and the guide the
+    warehouse takes them out with (`docs/wms/contrato_api.md`, version 4).
 
-    An order is accepted with the lines that can enter: what it asks for is
-    set aside in its warehouse as soon as it arrives, the lot VENDER names
-    first and then, if that lot is short, the oldest expiry of the others.
-    What cannot be set aside is an inventory break:
-    one of the two systems or someone failed. The warehouse sees it on the order; VENDER reads it in
-    the order's status. The pick is recorded product by product, like a
-    shopping list.
+    An order is accepted with the lines that can enter. VENDER already moved
+    the stock, so what it asks for is taken out of its warehouse as soon as
+    it arrives, the lot VENDER names first and then, if that lot is short,
+    the oldest expiry of the others; the warehouse only follows the guide.
+    What is not in stock yet waits while a receipt still brings it; an order
+    that closes short is an inventory break, which the warehouse sees on the
+    order and VENDER reads in its status.
 '''
 from datetime import date, datetime
 from enum import Enum
@@ -33,22 +33,18 @@ INVENTORY_BREAK = 'INVENTORY_BREAK'
 
 class OutboundError(str, Enum):
     '''
-        Why a pick was refused.
+        Why an order was not found.
     '''
     ORDER_NOT_FOUND = 'ORDER_NOT_FOUND'
-    ORDER_LINE_NOT_FOUND = 'ORDER_LINE_NOT_FOUND'
-    ORDER_CLOSED = 'ORDER_CLOSED'
-    PICK_EXCEEDS_RESERVED = 'PICK_EXCEEDS_RESERVED'
-    LOCATION_NOT_FOUND = 'LOCATION_NOT_FOUND'
-    LOCATION_LACKS_PRODUCT = 'LOCATION_LACKS_PRODUCT'
 
 
 class OutboundStatus(str, Enum):
     '''
-        Where an order stands: received, being picked, picked whole, or
-        picked with a shortfall (an inventory break). REJECTED only answers
-        an order refused whole or none of whose lines entered: nothing is
-        recorded.
+        Where an order stands: waiting for its warehouse to be in use,
+        taken out in part and waiting for a receipt that still brings the
+        rest, taken out whole, or closed with a shortfall (an inventory
+        break). REJECTED only answers an order refused whole or none of
+        whose lines entered: nothing is recorded.
     '''
     RECEIVED = 'RECEIVED'
     IN_PROGRESS = 'IN_PROGRESS'
@@ -105,9 +101,9 @@ class OutboundLineStatus(LineProgress):
     '''
         One line of an order as VENDER reads it, in units.
     '''
-    shortage: float = Field(..., description = 'What is not set aside yet: it waits for stock '
+    shortage: float = Field(..., description = 'What is not taken out yet: it waits for stock '
                             'while the order is open, an inventory break once it closes short.')
-    other_lots: list[LotPart] = Field(..., description = 'Set aside of another lot.')
+    other_lots: list[LotPart] = Field(..., description = 'Taken out of another lot.')
 
 
 class OutboundStatusOut(BaseModel):
@@ -125,29 +121,28 @@ class OutboundStatusOut(BaseModel):
 
 class PickLocation(BaseModel):
     '''
-        A location a line is picked from, in units.
+        A location the guide takes part of a line from, in units.
     '''
     label_id: str
     code: str
     lot: str | None
     expiry_date: date | None
-    quantity: float = Field(..., description = 'Set aside here.')
-    picked: float
+    quantity: float = Field(..., description = 'Taken from here.')
 
 
 class OutboundLineView(LineAsked):
     '''
-        One line of an order as the warehouse picks it: where each part is.
+        One line of an order as the guide shows it: where each part comes from.
     '''
     line_number: int
-    picked: float
+    picked: float = Field(..., description = 'Taken out, in units.')
     shortage: float
     locations: list[PickLocation]
 
 
 class OutboundSummary(DocumentSummary):
     '''
-        An order as the warehouse lists it, to pick it.
+        An order as the warehouse lists it: its guide.
     '''
     order_id: str
     status: OutboundStatus
@@ -160,16 +155,3 @@ class OutboundListResponse(BaseModel):
         The orders, the latest first.
     '''
     items: list[OutboundSummary]
-
-
-class PickIn(BaseModel):
-    '''
-        A product of the order taken out, like a line of a shopping list:
-        everything set aside for it unless a smaller quantity is given. The
-        warehouse may take it from a location other than those set aside,
-        named by its label or its code, when that location holds it free.
-    '''
-    line_number: int = Field(..., ge = 1)
-    quantity: float | None = Field(None, gt = 0, description = 'In units.')
-    from_location: str | None = Field(None, min_length = 1, max_length = 36,
-                                      description = 'The label or code it was taken from.')

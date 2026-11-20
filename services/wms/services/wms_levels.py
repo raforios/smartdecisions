@@ -1,8 +1,7 @@
 '''
     The stock alarm of a warehouse for sale: each product that has moved
-    through it, with what is available there (what it holds minus what
-    orders set aside, which is already committed) against the range the
-    catalog gives it. At or below the minimum is the alarm; within the
+    through it, with what it holds there against the range the catalog
+    gives it. At or below the minimum is the alarm; within the
     warning margin above it, the warning; above the maximum, more than is
     needed.
 '''
@@ -17,7 +16,6 @@ from models.wms_inbound import Product
 from models.wms_stock import Movement
 from schemas.wms_stock import ProductLevel, StockLevel, StockLevelsOut
 from services.wms import find_warehouse
-from services.wms_outbound import open_reservations
 from services.wms_stock import holdings, products_by_id, spots_of
 
 PARAMETERS = load_parameters({'WMS_STOCK_WARNING_PCT': float})
@@ -65,8 +63,8 @@ def _available(
     level_ids: list[int]
 ) -> dict[int, float]:
     '''
-        What is available of each product in some locations: what they hold
-        minus what orders set aside, in units.
+        What is available of each product in some locations: what they
+        hold, in units.
 
         Args:
             db (Session): The database session.
@@ -76,8 +74,6 @@ def _available(
     for items in holdings(db, level_ids).values():
         for one in items:
             available[one.product_id] += one.quantity
-    for (_, product_id, _), quantity in open_reservations(db, level_ids).items():
-        available[product_id] -= quantity
     return available
 
 

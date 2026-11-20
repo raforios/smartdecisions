@@ -234,8 +234,8 @@ def _drop_levels(
 ) -> None:
     '''
         Clears the way to remove some locations. In a warehouse being built
-        their test stock and movements go with them; in
-        one in use, a location that holds stock or has history stays.
+        whatever points to them goes with them; in one in use, a location
+        that holds stock or has history stays.
 
         Args:
             db (Session): The database session.

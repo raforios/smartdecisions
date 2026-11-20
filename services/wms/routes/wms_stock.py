@@ -1,11 +1,12 @@
 '''
-    Placing what was received and what each location holds: HTTP layer.
+    What each location holds, what runs once a warehouse can, and moving
+    between locations: HTTP layer.
 
-    Anybody of the client places a receipt and reads the stock: the
-    warehouse operators do it. The client is the company the token names.
+    Anybody of the client runs what waits and reads the stock: the warehouse
+    operators do it. The client is the company the token names.
 '''
 from sqlalchemy.orm import Session
-from fastapi import APIRouter, Body, Depends, Path, Query, Request
+from fastapi import APIRouter, Body, Depends, Path, Request
 
 from core.db_connection import GET_DB_TRANSACTION
 from core.logger_config import custom_logger as logger
@@ -15,9 +16,8 @@ from controllers.wms_stock import (
     list_movements_controller,
     list_vehicles_controller,
     move_controller,
-    place_controller,
-    propose_placement_controller,
     remove_vehicle_controller,
+    run_waiting_controller,
     stock_levels_controller,
     suggestions_controller,
     swap_controller,
@@ -26,86 +26,40 @@ from controllers.wms_stock import (
 )
 from routes.wms import WAREHOUSE_ID
 from routes.wms_members import load_caller
-from schemas.wms_inbound import InboundStatusOut
 from schemas.wms_stock import (
     MoveIn,
     MovementsResponse,
     MovesDone,
-    PlacementIn,
-    PlacementProposal,
     StockLevelsOut,
     SuggestionsResponse,
     SwapIn,
     VehicleIn,
     VehicleOut,
     VehiclesResponse,
+    WaitingRun,
     WarehouseStockOut
 )
 
 router = APIRouter(prefix = '/v1/wms', tags = ['WMS — Stock'],
                    dependencies = [Depends(load_caller)])
 
-REQUEST_ID = Path(..., ge = 1, description = 'The receipt.')
 FACILITY_ID = Path(..., ge = 1, description = 'The facility.')
 VEHICLE_ID = Path(..., ge = 1, description = 'The vehicle.')
 
 
-def proposal_target(
-    request_id: int = REQUEST_ID,
-    line_number: int = Path(..., ge = 1),
-    label_id: str | None = Query(None, max_length = 36, description = 'Where it was dropped.')
-) -> tuple[int, int, str | None]:
-    '''
-        The receipt, the line and the location it was dropped on.
-
-        Returns:
-            tuple[int, int, str | None]: What the controller receives.
-    '''
-    return request_id, line_number, label_id
-
-
-def placement_target(
-    request_id: int = REQUEST_ID,
-    placement: PlacementIn = Body(...)
-) -> tuple[int, PlacementIn]:
-    '''
-        The receipt and where its line goes.
-
-        Returns:
-            tuple[int, PlacementIn]: What the controller receives.
-    '''
-    return request_id, placement
-
-
-@router.get('/inbound/{request_id}/lines/{line_number}/proposal',
-            response_model = PlacementProposal)
-async def propose_placement_endpoint(
+@router.post('/warehouses/{warehouse_id}/run-waiting', response_model = WaitingRun)
+async def run_waiting_endpoint(
     request: Request,
-    target: tuple[int, int, str | None] = Depends(proposal_target),
+    warehouse_id: int = WAREHOUSE_ID,
     db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
-) -> PlacementProposal:
-    ''' Endpoint for how much of a line fits where it was dropped, and where the rest would go. '''
-    return await propose_placement_controller(
-        db = db, owner = owner, target = target, request = request, current_user = current_user
-    )
-
-
-@router.post('/inbound/{request_id}/placements', response_model = InboundStatusOut)
-async def place_endpoint(
-    request: Request,
-    target: tuple[int, PlacementIn] = Depends(placement_target),
-    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
-    owner: str = Depends(get_current_owner),
-    current_user: str = Depends(get_current_user)
-) -> InboundStatusOut:
-    ''' Endpoint to place part or all of a line of a receipt. '''
-    message = f'{current_user} places line {target[1].line_number} of receipt {target[0]}.'
+) -> WaitingRun:
+    ''' Endpoint to run the receipts and orders waiting for a warehouse in use. '''
+    message = f'{current_user} runs what waits for warehouse {warehouse_id}.'
     logger.info(message)
-    return await place_controller(
-        db = db, owner = owner, target = target, request = request, current_user = current_user
-    )
+    return await run_waiting_controller(db = db, owner = owner, warehouse_id = warehouse_id,
+                                        request = request, current_user = current_user)
 
 
 @router.get('/warehouses/{warehouse_id}/stock', response_model = WarehouseStockOut)

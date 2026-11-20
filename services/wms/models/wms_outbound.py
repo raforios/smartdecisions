@@ -1,13 +1,13 @@
 '''
     WMS Models: the dispatch orders VENDER sends, their lines and what was
-    set aside for each line in which location.
+    taken out for each line from which location: the guide.
 
-    An order is of one supplier and from one warehouse. A line keeps the lot
-    as VENDER asked for it: the lot may not be in stock, and what was set
-    aside from another lot is said apart. The customer, route, truck and
+    An order is of one supplier and from one of VENDER's warehouses. A line
+    keeps the lot as VENDER asked for it: the lot may not be in stock, and
+    what was taken out of another lot is said apart. The customer, route, truck and
     delivery date are kept when they come, though nothing uses them for now.
 '''
-from sqlalchemy import CheckConstraint, Column, Date, DateTime, Integer, Numeric, String, Text
+from sqlalchemy import CheckConstraint, Column, Date, DateTime, Integer, Numeric, String
 from sqlalchemy import UniqueConstraint
 from sqlalchemy.orm import relationship
 
@@ -35,6 +35,7 @@ class OutboundOrder(DocumentColumns, Base):  # pylint: disable=too-few-public-me
     received_at = created_stamp()
     completed_at = Column(DateTime(timezone = True), nullable = True)
 
+    vender_warehouse = relationship('VenderWarehouse')
     warehouse = relationship('Warehouse')
     supplier = relationship('Supplier')
     lines = relationship('OutboundLine', order_by = 'OutboundLine.line_number',
@@ -67,9 +68,9 @@ class OutboundLine(Base):  # pylint: disable=too-few-public-methods
 
 class Reservation(Base):  # pylint: disable=too-few-public-methods
     '''
-        What was set aside for a line in a location, in base units, so no
-        other order counts on it. What is still set aside is this quantity
-        minus the picks that point to it.
+        What was taken out for a line from a location, in base units: one
+        step of the guide the warehouse follows. The movement that took it
+        out points to it.
     '''
     __tablename__ = 'wms_outbound_reservations'
     __table_args__ = (CheckConstraint('quantity > 0', name = 'ck_wms_reservation_quantity'),)
@@ -81,4 +82,3 @@ class Reservation(Base):  # pylint: disable=too-few-public-methods
     quantity = Column(Numeric(14, 3), nullable = False)
 
     lot = relationship('Lot')
-    picks = relationship('Movement', viewonly = True)

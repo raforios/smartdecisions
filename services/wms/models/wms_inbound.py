@@ -17,7 +17,6 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
-    Text,
     UniqueConstraint,
     true
 )
@@ -104,7 +103,7 @@ class Lot(Base):  # pylint: disable=too-few-public-methods
 class InboundRequest(DocumentColumns, Base):  # pylint: disable=too-few-public-methods
     '''
         A receipt from VENDER, of one supplier into one warehouse (the one
-        bearing the VENDER code it names). When VENDER sends an idempotency
+        of the layout matched to VENDER's warehouse it names). When VENDER sends an idempotency
         key, a resend under it is harmless; the hash of what arrived tells a
         resend from another message under the same key. That hash is kept,
         not derivable: the message itself is not stored whole.
@@ -118,6 +117,7 @@ class InboundRequest(DocumentColumns, Base):  # pylint: disable=too-few-public-m
     completed_at = Column(DateTime(timezone = True), nullable = True)
     notified_at = Column(DateTime(timezone = True), nullable = True)
 
+    vender_warehouse = relationship('VenderWarehouse')
     warehouse = relationship('Warehouse')
     supplier = relationship('Supplier')
     lines = relationship('InboundLine', order_by = 'InboundLine.line_number',

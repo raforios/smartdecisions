@@ -127,7 +127,7 @@ def _ready(db) -> int:
 
 
 def test_a_receipt_waits_in_its_warehouse_in_units(db):
-    '''Two pallets and five sacks are 85 sacks, in A1; the product with its supplier.'''
+    '''85 sacks (two pallets and five) wait for A1, matched but not in use; listed under it.'''
     warehouse_id = _ready(db)
     accepted = wms_inbound.receive_inbound(
         db, CLIENT, receipt(units = 5, packages = 2), 'NI-000123', VENDER)
@@ -135,8 +135,8 @@ def test_a_receipt_waits_in_its_warehouse_in_units(db):
     assert (accepted.status, accepted.lines_received, accepted.lines_rejected) == (
         InboundStatus.RECEIVED, 1, [])
     listed = wms_inbound_records.list_inbound(db, CLIENT, warehouse_id).items
-    assert [(one.warehouse_code, one.supplier_name, one.description) for one in listed] == [
-        ('A1', 'Unilever', 'NI-000123')]
+    assert [(one.warehouse_code, one.vender_warehouse_code, one.supplier_name,
+             one.description) for one in listed] == [(None, '1', 'Unilever', 'NI-000123')]
     product = wms_inbound.list_products(db, CLIENT).items[0]
     assert (product.sku, product.supplier_name, product.factor, product.active) == (
         'NUT-GALL-40', 'Unilever', 40, True)
@@ -246,14 +246,13 @@ def test_a_warehouse_of_the_layout_is_one_of_vender(db):
     assert unknown.value.detail == WmsError.VENDER_WAREHOUSE_NOT_FOUND.value
 
 
-def test_a_receipt_that_cannot_be_placed_is_refused(db):
-    '''Refused whole, with its reason: a code no warehouse is matched to, an unknown supplier.'''
-    facility_id = wms.create_facility(db, CLIENT, facility_in(), MANAGER).facility_id
+def test_a_receipt_that_cannot_enter_is_refused(db):
+    '''Refused whole, with its reason: a warehouse VENDER never sent, an unknown supplier.'''
     load_catalog(db)
-    unmatched = wms_inbound.receive_inbound(db, CLIENT, receipt(), 'K-1', VENDER)
-    assert (unmatched.request_id, unmatched.status, unmatched.reason) == (
-        None, InboundStatus.REJECTED, InboundError.WAREHOUSE_NOT_MATCHED)
-    matched_warehouse(db, facility_id)
+    unknown = InboundIn.model_validate({**receipt().model_dump(), 'warhouseCode': '9'})
+    nowhere = wms_inbound.receive_inbound(db, CLIENT, unknown, 'K-1', VENDER)
+    assert (nowhere.request_id, nowhere.status, nowhere.reason) == (
+        None, InboundStatus.REJECTED, InboundError.WAREHOUSE_NOT_FOUND)
     stranger = InboundIn.model_validate({**receipt().model_dump(), 'supplier': 'XX'})
     no_supplier = wms_inbound.receive_inbound(db, CLIENT, stranger, 'K-2', VENDER)
     assert no_supplier.reason == InboundError.SUPPLIER_NOT_FOUND

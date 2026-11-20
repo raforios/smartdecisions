@@ -5,8 +5,7 @@
     fits there. Two locations exchange what they hold straight from one to
     the other (a pivot area in between would be too bureaucratic);
     each way is a movement. Made with a facility's vehicle, a move or a swap
-    also says how many trips it takes. What is set aside for an order does
-    not move: the order counts on finding it there.
+    also says how many trips it takes.
 '''
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
@@ -24,11 +23,9 @@ from schemas.wms_stock import (
     MovementOut,
     MovementsResponse,
     MovesDone,
-    StockError,
     SwapIn
 )
 from services.wms import find_warehouse
-from services.wms_outbound import open_reservations
 from services.wms_stock import Holding, Spot, fits, holdings, products_by_id, spots_of, unit_of
 from services.wms_vehicles import trips, vehicle_for
 
@@ -63,7 +60,7 @@ def find_spot(
         spot = next((one for one in spots_of(db, client, [warehouse])
                      if one.level.label_id == label_id), None)
     if spot is None:
-        raise RegisterNotFoundError(detail = StockError.LOCATION_NOT_FOUND.value)
+        raise RegisterNotFoundError(detail = MoveError.LOCATION_NOT_FOUND.value)
     return warehouse, spot
 
 
@@ -95,7 +92,7 @@ def _relocate(
     products = products_by_id(db, {item.product_id} | {one.product_id for one in there})
     room = fits(destination, unit_of(products[item.product_id]), there, products)
     if item.quantity > room + _EPSILON:
-        raise InvalidInputError(detail = StockError.EXCEEDS_CAPACITY.value)
+        raise InvalidInputError(detail = MoveError.EXCEEDS_CAPACITY.value)
     movement = Movement(client = author[0], kind = MovementKind.RELOCATE,
                         product_id = item.product_id, lot_id = item.lot_id,
                         from_level_id = origin.level.id, to_level_id = destination.level.id,
@@ -105,22 +102,17 @@ def _relocate(
     return movement
 
 
-def _free_items(
+def _items(
     db: Session,
     spot: Spot
 ) -> list[Holding]:
     '''
-        Everything a location holds, refused when part of it is set aside.
+        Everything a location holds.
 
         Args:
             db (Session): The database session.
             spot (Spot): The location.
-
-        Raises:
-            InvalidInputError: STOCK_RESERVED.
     '''
-    if any(quantity > _EPSILON for quantity in open_reservations(db, [spot.level.id]).values()):
-        raise InvalidInputError(detail = MoveError.STOCK_RESERVED.value)
     return holdings(db, [spot.level.id]).get(spot.level.id, [])
 
 
@@ -143,8 +135,7 @@ def move(
             MovesDone: The movement made, and the trips with a vehicle.
 
         Raises:
-            InvalidInputError: SAME_LOCATION, STOCK_NOT_HERE, STOCK_RESERVED or
-                EXCEEDS_CAPACITY.
+            InvalidInputError: SAME_LOCATION, STOCK_NOT_HERE or EXCEEDS_CAPACITY.
             RegisterNotFoundError: PRODUCT_NOT_FOUND, LOCATION_NOT_FOUND or
                 VEHICLE_NOT_FOUND.
     '''
@@ -162,10 +153,6 @@ def move(
                  if one.product_id == product.id and one.lot_id == lot_id), None)
     if held is None or held.quantity + _EPSILON < data.quantity:
         raise InvalidInputError(detail = MoveError.STOCK_NOT_HERE.value)
-    reserved = open_reservations(db, [origin.level.id]).get(
-        (origin.level.id, product.id, lot_id), 0)
-    if held.quantity - reserved + _EPSILON < data.quantity:
-        raise InvalidInputError(detail = MoveError.STOCK_RESERVED.value)
     item = Holding(product.id, lot_id, data.quantity)
     movement = _relocate(db, (origin, destination), item, (client, user))
     message = (f'{user} moved {data.quantity} of {data.sku} '
@@ -225,7 +212,7 @@ def swap(
             MovesDone: Every movement made, and the trips with a vehicle.
 
         Raises:
-            InvalidInputError: SAME_LOCATION, STOCK_RESERVED or EXCEEDS_CAPACITY.
+            InvalidInputError: SAME_LOCATION or EXCEEDS_CAPACITY.
             RegisterNotFoundError: LOCATION_NOT_FOUND or VEHICLE_NOT_FOUND.
     '''
     if data.first_label == data.second_label:
@@ -233,8 +220,8 @@ def swap(
     warehouse, first = find_spot(db, client, data.first_label)
     _, second = find_spot(db, client, data.second_label)
     vehicle = vehicle_for(db, client, data.vehicle_id, warehouse)
-    down = _free_items(db, first)
-    up = _free_items(db, second)
+    down = _items(db, first)
+    up = _items(db, second)
     made = _exchange(db, (first, second), (down, up), (client, user))
     message = f'{user} swapped {first.code} and {second.code}: {len(made)} movement(s).'
     logger.info(message)

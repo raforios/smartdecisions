@@ -24,7 +24,8 @@ from schemas.wms_inbound import (
     VenderWarehousesResponse
 )
 from schemas.wms_integration import MessageChannel, MessageFrom, MessageKind, MessagesResponse
-from services import wms_catalog, wms_inbound, wms_inbound_records, wms_integration, wms_vender
+from services import wms_catalog, wms_inbound, wms_inbound_records, wms_integration
+from services import wms_placement, wms_vender
 
 SERVICE = 'WMS'
 
@@ -44,7 +45,7 @@ async def receive_inbound_controller(
     inbound, idempotency_key = target
     return wms_integration.take_message(
         db, MessageFrom(client = owner, user = current_user, kind = MessageKind.RECEIPT),
-        lambda: wms_inbound.receive_inbound(db, owner, inbound, idempotency_key, current_user))
+        lambda: wms_placement.receive_receipt(db, owner, inbound, idempotency_key, current_user))
 
 
 @handle_service_errors(SERVICE)

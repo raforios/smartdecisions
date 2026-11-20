@@ -201,8 +201,8 @@ export async function mountFacilityPlan(host, { go, view }) {
         panel.querySelector('#matchWarehouse').addEventListener('click', () => match(item));
         if (item.in_use) {
             panel.querySelector('#buildWarehouse').addEventListener('click', () => confirmStep(item, {
-                text: `${escapeHtml(item.code)} vuelve a construcción sólo si está vacío, sin productos ni nada apartado
-                       para un pedido. Sus movimientos pasan al histórico y siguen en su kárdex.`,
+                text: `${escapeHtml(item.code)} vuelve a construcción sólo si está vacío, sin productos.
+                       Sus movimientos pasan al histórico y siguen en su kárdex.`,
                 button: '<button type="button" class="btn btn-cancel btn-small" data-btn-icon="refresh" id="confirmYes">Volver a construcción</button>',
                 run: () => build(item)
             }));

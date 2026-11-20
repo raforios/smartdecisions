@@ -96,13 +96,17 @@ class VenderColumns:  # pylint: disable=too-few-public-methods
 
 class DocumentColumns:  # pylint: disable=too-few-public-methods
     '''
-        What a receipt and an order share: the client, the warehouse and the
-        supplier, the date and description VENDER sent, and the idempotency
-        key and hash that make a resend harmless.
+        What a receipt and an order share: the client, VENDER's warehouse
+        it names and the warehouse of the layout it ran in, the supplier,
+        the date and description VENDER sent, and the idempotency key and
+        hash that make a resend harmless. The warehouse it ran in is kept,
+        not derived from VENDER's: it is empty while the document waits for
+        a warehouse in use, and the match may change after it ran.
     '''
     id = Column(Integer, primary_key = True, index = True)
     client = Column(String(120), nullable = False, index = True)
-    warehouse_id = parent('wms_warehouses')
+    vender_warehouse_id = parent('wms_vender_warehouses')
+    warehouse_id = parent('wms_warehouses', nullable = True)
     supplier_id = parent('wms_suppliers')
     document_date = Column(Date, nullable = False)
     description = Column(Text, nullable = True)

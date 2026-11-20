@@ -1,136 +1,173 @@
 '''
-    Placing what was received.
+    Placing what was received, by itself.
 
-    What they protect: a level takes what its floor, height, free volume and
-    weight limit allow; dropping a line proposes the rest on the same rack
-    first, then the nearest; placing beyond what is
-    pending or what fits is refused; each placement counts in the receipt,
-    which completes when every line is placed; the warehouse's stock comes
-    from the movements.
+    What they protect: a receipt into a warehouse in use is placed at once,
+    as much as fits in each location, the same product beside itself and a
+    new one in an empty location first; what finds no room waits with the
+    receipt in progress; a receipt whose warehouse is not in use yet waits
+    for it, and one call runs everything waiting once the warehouse is in
+    use or has more room; the receipt's detail says where each part went.
 '''
 import pytest
 
-from core.exceptions import InvalidInputError, RegisterNotFoundError
-from schemas.wms_inbound import InboundStatus
+from core.exceptions import InvalidInputError
+from schemas.wms import WmsError
+from schemas.wms_inbound import InboundAccepted, InboundStatus
 from schemas.wms_layout import AisleIn, ElementIn, LayoutIn, LevelIn
-from schemas.wms_stock import Allocation, PlacementIn, StockError
+from schemas.wms_outbound import OutboundIn, OutboundStatus
 from services import wms, wms_inbound, wms_inbound_records, wms_layout, wms_layout_records
-from services import wms_placement, wms_stock
+from services import wms_outbound, wms_placement, wms_stock
 from tests.layout_fixtures import (  # pylint: disable=unused-import
     CLIENT,
     MANAGER,
     _database,
-    facility_in
+    facility_in,
+    put_in_use
 )
 from tests.test_wms_inbound import VENDER, load_catalog, matched_warehouse, receipt
 
 LEVEL = LevelIn(height_m = 1.5, capacity_weight_kg = 2000)
 
 
-def _warehouse(db) -> tuple[int, list]:
+def _rack(
+    types: dict[str, int],
+    number: int,
+    x: float
+) -> ElementIn:
+    return ElementIn(element_type_id = types['RACK'], aisle_key = 'a', number = number,
+                     pos_x_m = x, pos_y_m = 8.8, width_m = 6, length_m = 1.2,
+                     levels = [LEVEL, LEVEL, LEVEL])
+
+
+def _layout(
+    db,
+    numbers: list[tuple[int, float]]
+) -> LayoutIn:
+    '''The aisle with racks of three levels, each by its number and where it starts.'''
+    types = {one.code: one.element_type_id
+             for one in wms_layout_records.list_element_types(db, CLIENT).items}
+    return LayoutIn(aisles = [AisleIn(key = 'a', number = 1, pos_x_m = 2, pos_y_m = 10,
+                                      width_m = 40, length_m = 3.5, bay_m = 6)],
+                    elements = [_rack(types, number, x) for number, x in numbers])
+
+
+def _current(
+    db,
+    warehouse_id: int
+) -> LayoutIn:
+    '''The warehouse's layout as the portal sends it back unchanged.'''
+    layout = wms_layout.get_layout(db, CLIENT, warehouse_id)
+    return LayoutIn.model_validate({
+        'aisles': [{**one.model_dump(), 'key': str(one.aisle_id)} for one in layout.aisles],
+        'elements': [{**one.model_dump(), 'aisle_key': str(one.aisle_id) if one.aisle_id else None,
+                      'levels': [{'height_m': spot.height_m,
+                                  'capacity_pallets': spot.capacity_pallets,
+                                  'capacity_weight_kg': spot.capacity_weight_kg}
+                                 for spot in one.locations]} for one in layout.elements]})
+
+
+def _warehouse(
+    db,
+    in_use: bool = True
+) -> tuple[int, list]:
     '''A1 with an aisle, two racks of three levels beside it, and the catalog.'''
     facility_id = wms.create_facility(db, CLIENT, facility_in(), MANAGER).facility_id
     load_catalog(db)
     warehouse_id = matched_warehouse(db, facility_id)
-    types = {one.code: one.element_type_id
-             for one in wms_layout_records.list_element_types(db, CLIENT).items}
-
-    def rack(
-        number: int,
-        x: float
-    ) -> ElementIn:
-        return ElementIn(element_type_id = types['RACK'], aisle_key = 'a', number = number,
-                         pos_x_m = x, pos_y_m = 8.8, width_m = 6, length_m = 1.2,
-                         levels = [LEVEL, LEVEL, LEVEL])
-
-    layout = wms_layout.save_layout(db, CLIENT, warehouse_id, LayoutIn(
-        aisles = [AisleIn(key = 'a', number = 1, pos_x_m = 2, pos_y_m = 10, width_m = 40,
-                          length_m = 3.5, bay_m = 6)],
-        elements = [rack(1, 2), rack(3, 20)]), MANAGER)
+    layout = wms_layout.save_layout(db, CLIENT, warehouse_id, _layout(db, [(1, 2), (3, 20)]),
+                                    MANAGER)
+    if in_use:
+        put_in_use(db, warehouse_id)
     return warehouse_id, layout.elements
 
 
 def _receipt(
     db,
     quantity: float = 320,
-    key: str = 'NI-000123'
-) -> int:
-    return int(wms_inbound.receive_inbound(db, CLIENT, receipt(key, quantity), key,
-                                           VENDER).request_id)
+    key: str = 'NI-000123',
+    **line
+) -> InboundAccepted:
+    return wms_placement.receive_receipt(db, CLIENT, receipt(key, quantity, **line), key, VENDER)
 
 
-def test_a_drop_proposes_the_same_rack_first(db):
-    '''49 sacks per level (the weight limit): 294 on the two racks, 26 without room.'''
-    _, elements = _warehouse(db)
-    request_id = _receipt(db)
-    first, second = elements[0].locations, elements[1].locations
-    proposal = wms_placement.propose(db, CLIENT, (request_id, 1), first[0].label_id)
-
-    chosen = proposal.chosen
-    assert (chosen.code, chosen.fits, proposal.fits_all) == ('A1P1R1N1', 49, False)
-    assert [one.label_id for one in proposal.proposal] == [
-        *(one.label_id for one in first), *(one.label_id for one in second)]
-    assert [one.quantity for one in proposal.proposal] == [49] * 6
-    assert (proposal.pending, proposal.unplaced) == (320, 26)
+def _held(
+    db,
+    warehouse_id: int
+) -> dict[str, list[tuple[str, float]]]:
+    return {one.code: [(item.sku, item.quantity) for item in one.items]
+            for one in wms_stock.warehouse_stock(db, CLIENT, warehouse_id).locations}
 
 
-def test_placing_counts_in_the_receipt_and_in_the_stock(db):
-    '''49 on R1 N1: the receipt is in progress, the location holds 49 sacks.'''
-    warehouse_id, elements = _warehouse(db)
-    request_id = _receipt(db)
-    level = elements[0].locations[0].label_id
-    placed = wms_placement.place(db, CLIENT, request_id, PlacementIn(
-        line_number = 1, allocations = [Allocation(label_id = level, quantity = 49)]), MANAGER)
+def test_a_receipt_into_a_warehouse_in_use_is_placed_at_once(db):
+    '''320 sacks, 49 per level (the weight limit): 294 on the two racks, 26 wait for room.'''
+    warehouse_id, _ = _warehouse(db)
+    accepted = _receipt(db)
 
-    assert placed.status is InboundStatus.IN_PROGRESS and placed.lines[0].quantity_done == 49
-    stock = wms_stock.warehouse_stock(db, CLIENT, warehouse_id).locations
-    assert [(one.code, one.items[0].quantity, one.items[0].lot) for one in stock] == [
-        ('A1P1R1N1', 49, 'L-2611-07')]
-    again = wms_placement.propose(db, CLIENT, (request_id, 1), None)
-    assert again.pending == 271 and again.proposal[0].label_id != level
+    assert accepted.status is InboundStatus.IN_PROGRESS
+    assert {code: items[0][1] for code, items in _held(db, warehouse_id).items()} == {
+        f'A1P1R{rack}N{level}': 49 for rack in (1, 3) for level in (1, 2, 3)}
+    line = wms_inbound_records.list_inbound(db, CLIENT, None).items[0].lines[0]
+    assert (line.quantity_done, line.placements[0].code) == (294, 'A1P1R1N1')
 
 
-def test_placing_beyond_what_fits_or_is_pending_is_refused(db):
-    '''One more sack on a full level, more than is pending, a location of nowhere.'''
-    _, elements = _warehouse(db)
-    request_id = _receipt(db)
-    level = elements[0].locations[0].label_id
-    wms_placement.place(db, CLIENT, request_id, PlacementIn(
-        line_number = 1, allocations = [Allocation(label_id = level, quantity = 49)]), MANAGER)
-    cases = [(level, 1, InvalidInputError, StockError.EXCEEDS_CAPACITY),
-             (elements[1].locations[0].label_id, 300, InvalidInputError,
-              StockError.EXCEEDS_PENDING),
-             ('no-such-label', 1, RegisterNotFoundError, StockError.LOCATION_NOT_FOUND)]
-    for label, quantity, error, code in cases:
-        with pytest.raises(error) as refused:
-            wms_placement.place(db, CLIENT, request_id, PlacementIn(
-                line_number = 1, allocations = [Allocation(label_id = label, quantity = quantity)]),
-                MANAGER)
-        assert refused.value.detail == code.value
+def test_a_receipt_placed_whole_is_completed(db):
+    '''Ten sacks: on R1 N1, COMPLETED, with its date.'''
+    warehouse_id, _ = _warehouse(db)
+    request_id = int(_receipt(db, 10).request_id)
+    done = wms_inbound.inbound_status(db, CLIENT, request_id)
+    assert (done.status, done.completed_at is not None) == (InboundStatus.COMPLETED, True)
+    assert _held(db, warehouse_id) == {'A1P1R1N1': [('NUT-GALL-40', 10)]}
 
 
-def test_a_receipt_placed_whole_is_completed_and_closed(db):
-    '''Ten sacks placed: COMPLETED, and nothing more is placed on it.'''
-    _, elements = _warehouse(db)
-    request_id = _receipt(db, 10, 'NI-000200')
-    level = elements[1].locations[2].label_id
-    done = wms_placement.place(db, CLIENT, request_id, PlacementIn(
-        line_number = 1, allocations = [Allocation(label_id = level, quantity = 10)]), MANAGER)
-    assert done.status is InboundStatus.COMPLETED and done.completed_at is not None
-    with pytest.raises(InvalidInputError) as closed:
-        wms_placement.place(db, CLIENT, request_id, PlacementIn(
-            line_number = 1, allocations = [Allocation(label_id = level, quantity = 1)]), MANAGER)
-    assert closed.value.detail == StockError.REQUEST_CLOSED.value
+def test_the_same_product_goes_beside_itself_and_a_new_one_to_an_empty_location(db):
+    '''Sacks fill R1 N1; salt goes to the empty R1 N2; more sacks, to R1 N3 beside them.'''
+    warehouse_id, _ = _warehouse(db)
+    _receipt(db, 49, 'NI-1', lot = 'L-1')
+    salt = receipt('NI-2', 10)
+    salt.items[0].sku = 'SAL-MIN-25'
+    wms_placement.receive_receipt(db, CLIENT, salt, 'NI-2', VENDER)
+    _receipt(db, 10, 'NI-3', lot = 'L-2', expiry_date = '20270110')
+    assert _held(db, warehouse_id) == {'A1P1R1N1': [('NUT-GALL-40', 49)],
+                                       'A1P1R1N2': [('SAL-MIN-25', 10)],
+                                       'A1P1R1N3': [('NUT-GALL-40', 10)]}
 
 
-def test_a_product_already_stored_is_proposed_beside_itself(db):
-    '''49 on R3 N1 (full): the next proposal is R3 N2, not R1 N1 that comes first by code.'''
-    _, elements = _warehouse(db)
-    request_id = _receipt(db)
-    wms_placement.place(db, CLIENT, request_id, PlacementIn(line_number = 1, allocations = [
-        Allocation(label_id = elements[1].locations[0].label_id, quantity = 49)]), MANAGER)
-    proposal = wms_placement.propose(db, CLIENT, (request_id, 1), None)
-    assert proposal.proposal[0].label_id == elements[1].locations[1].label_id
+def test_what_waits_for_its_warehouse_runs_in_one_call(db):
+    '''Not in use: the receipt and the order wait; in use, one call places 98 and takes 30.'''
+    warehouse_id, _ = _warehouse(db, in_use = False)
+    request_id = int(_receipt(db, 98).request_id)
+    order = wms_outbound.receive_outbound(db, CLIENT, OutboundIn.model_validate({
+        'kind': 'SALIDA', 'document_date': '20261113', 'supplier': 'UNI01', 'warhouseCode': '1',
+        'items': [{'sku': 'NUT-GALL-40', 'units': 30}]}), 'PD-1', VENDER)
+    listed = wms_inbound_records.list_inbound(db, CLIENT, warehouse_id).items[0]
+    assert (order.status, listed.status, listed.warehouse_code, listed.vender_warehouse_code) == (
+        OutboundStatus.RECEIVED, InboundStatus.RECEIVED, None, '1')
+    with pytest.raises(InvalidInputError) as refused:
+        wms_placement.run_waiting(db, CLIENT, warehouse_id, MANAGER)
+    assert refused.value.detail == WmsError.WAREHOUSE_NOT_IN_USE.value
+
+    put_in_use(db, warehouse_id)
+    ran = wms_placement.run_waiting(db, CLIENT, warehouse_id, MANAGER)
+    assert (ran.receipts, ran.orders, ran.waiting_room) == (1, 1, 0)
+    assert wms_inbound.inbound_status(db, CLIENT, request_id).status is InboundStatus.COMPLETED
+    assert wms_outbound.order_status(db, CLIENT, int(order.order_id)).status is \
+        OutboundStatus.COMPLETED
+    assert sum(items[0][1] for items in _held(db, warehouse_id).values()) == 68
+
+
+def test_what_found_no_room_is_placed_once_the_warehouse_grows(db):
+    '''26 sacks wait; a third rack is added and one call places them.'''
+    warehouse_id, _ = _warehouse(db)
+    request_id = int(_receipt(db).request_id)
+    grown = _current(db, warehouse_id)
+    rack = _layout(db, [(5, 30)]).elements[0]
+    rack.aisle_key = grown.aisles[0].key
+    grown.elements.append(rack)
+    wms_layout.save_layout(db, CLIENT, warehouse_id, grown, MANAGER)
+    ran = wms_placement.run_waiting(db, CLIENT, warehouse_id, MANAGER)
+    assert (ran.receipts, ran.waiting_room) == (1, 0)
+    assert wms_inbound.inbound_status(db, CLIENT, request_id).status is InboundStatus.COMPLETED
+    assert _held(db, warehouse_id)['A1P1R5N1'] == [('NUT-GALL-40', 26)]
 
 
 def test_codes_are_ordered_as_people_read_them():
@@ -138,30 +175,3 @@ def test_codes_are_ordered_as_people_read_them():
     codes = ['A1P1R10N1', 'A1P1R2N10', 'A1P1R2N2', 'A1X1']
     assert sorted(codes, key = wms.code_order) == [
         'A1P1R2N2', 'A1P1R2N10', 'A1P1R10N1', 'A1X1']
-
-
-def test_the_receipt_detail_says_where_each_part_went(db):
-    '''49 on R1 N1 and 20 on R3 N1: the warehouse's list shows both, by code.'''
-    _, elements = _warehouse(db)
-    request_id = _receipt(db)
-    wms_placement.place(db, CLIENT, request_id, PlacementIn(line_number = 1, allocations = [
-        Allocation(label_id = elements[0].locations[0].label_id, quantity = 49),
-        Allocation(label_id = elements[1].locations[0].label_id, quantity = 20)]), MANAGER)
-    line = wms_inbound_records.list_inbound(db, CLIENT, None).items[0].lines[0]
-    assert (line.sku, line.quantity_done) == ('NUT-GALL-40', 69)
-    assert [(one.code, one.quantity) for one in line.placements] == [('A1P1R1N1', 49),
-                                                                    ('A1P1R3N1', 20)]
-
-
-def test_a_new_product_is_proposed_in_empty_locations_first(db):
-    '''R1 holds sacks: a product never stored goes first to an empty level, not beside the sacks.'''
-    _, elements = _warehouse(db)
-    sacks = _receipt(db)
-    rack1 = elements[0].locations
-    wms_placement.place(db, CLIENT, sacks, PlacementIn(line_number = 1, allocations = [
-        Allocation(label_id = rack1[0].label_id, quantity = 40)]), MANAGER)
-    other = receipt('NI-777', 10)
-    other.items[0].sku = 'SAL-MIN-25'
-    request_id = int(wms_inbound.receive_inbound(db, CLIENT, other, 'NI-777', VENDER).request_id)
-    proposal = wms_placement.propose(db, CLIENT, (request_id, 1), None)
-    assert proposal.proposal[0].label_id == rack1[1].label_id

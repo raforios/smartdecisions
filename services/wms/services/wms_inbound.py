@@ -1,9 +1,10 @@
 '''
     Receipts from VENDER (the contract with VENDER).
 
-    A receipt is of one supplier into one warehouse: the warehouse of the
-    layout matched to VENDER's warehouse of the code it names. It is
-    accepted at once (202) and waits there until the warehouse places it.
+    A receipt is of one supplier into one of VENDER's warehouses, by its
+    code. It is accepted at once (202) and placed by itself in the warehouse
+    of the layout matched to that one when it is in use; until then it
+    waits for it.
     Each line names a product of the catalog by its SKU, with how many units
     and packages; a line that cannot enter (a product out of the catalog or
     of another supplier, no quantity, an expiry that is not its lot's) is set
@@ -22,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import RegisterNotFoundError
 from core.logger_config import custom_logger as logger
-from models.wms import Warehouse
+from models.wms import VenderWarehouse
 from models.wms_inbound import InboundLine, InboundRequest, Lot, Product, Supplier
 from models.wms_outbound import OutboundLine, OutboundOrder
 from schemas.wms_inbound import (
@@ -38,7 +39,7 @@ from schemas.wms_inbound import (
     ProductOut,
     ProductsResponse
 )
-from services.wms_vender import document_warehouse, find_supplier
+from services.wms_vender import find_supplier, find_vender_warehouse
 
 
 # The outer measures of a product's unit and package.
@@ -54,17 +55,6 @@ def units_of(line: InboundLine | OutboundLine) -> float:
             line (InboundLine | OutboundLine): The line, with its product.
     '''
     return round(float(line.packages) * line.product.factor + float(line.units), 3)
-
-
-def warehouse_code_of(warehouse: Warehouse) -> str:
-    '''
-        VENDER's code of a warehouse of the layout; empty if it was unmatched
-        after the document came.
-
-        Args:
-            warehouse (Warehouse): The warehouse.
-    '''
-    return warehouse.vender_warehouse.code if warehouse.vender_warehouse else ''
 
 
 def lot_of(
@@ -241,12 +231,12 @@ def still_rejected(
 class DocumentCheck:
     '''
         What a receipt or an order from VENDER finds before it enters: the
-        hash of what arrived, what was recorded under its key, its warehouse
-        and its supplier, and why it is refused whole, if it is.
+        hash of what arrived, what was recorded under its key, VENDER's
+        warehouse and its supplier, and why it is refused whole, if it is.
     '''
     digest: str
     sent: InboundRequest | OutboundOrder | None
-    warehouse: Warehouse | None
+    vender_warehouse: VenderWarehouse | None
     supplier: Supplier | None
     refused: InboundError | None
 
@@ -259,9 +249,9 @@ def check_document(
 ) -> DocumentCheck:
     '''
         Checks a receipt or an order as a whole: another message under a key
-        already used (DUPLICATE_REQUEST), a warehouse code no warehouse of the
-        layout is matched to (WAREHOUSE_NOT_MATCHED) or a supplier not
-        received (SUPPLIER_NOT_FOUND) refuse it whole, the first that applies.
+        already used (DUPLICATE_REQUEST), a warehouse code VENDER never sent
+        (WAREHOUSE_NOT_FOUND) or a supplier not received (SUPPLIER_NOT_FOUND)
+        refuse it whole, the first that applies.
 
         Args:
             db (Session): The database session.
@@ -278,17 +268,17 @@ def check_document(
     key = clean_key(idempotency_key)
     sent = db.scalar(select(model).where(model.client == client,
                                          model.idempotency_key == key)) if key else None
-    warehouse = document_warehouse(db, client, data.warehouse_code)
+    vender_warehouse = find_vender_warehouse(db, client, data.warehouse_code)
     supplier = find_supplier(db, client, data.supplier)
     refused = next((reason for reason, failed in (
         (InboundError.DUPLICATE_REQUEST, sent is not None and sent.request_hash != digest),
-        (InboundError.WAREHOUSE_NOT_MATCHED, warehouse is None),
+        (InboundError.WAREHOUSE_NOT_FOUND, vender_warehouse is None),
         (InboundError.SUPPLIER_NOT_FOUND, supplier is None)) if failed), None)
     if refused is not None:
         error_msg = (f'{model.__tablename__} message of {client} for warehouse '
                      f'{data.warehouse_code} refused whole: {refused.value}.')
         logger.warning(error_msg)
-    return DocumentCheck(digest, sent, warehouse, supplier, refused)
+    return DocumentCheck(digest, sent, vender_warehouse, supplier, refused)
 
 
 def clean_key(idempotency_key: str | None) -> str | None:
@@ -309,7 +299,7 @@ def receive_inbound(
     user: str
 ) -> InboundAccepted:
     '''
-        Accepts a receipt from VENDER.
+        Records a receipt from VENDER, waiting to be placed.
 
         Args:
             db (Session): The database session.
@@ -327,7 +317,7 @@ def receive_inbound(
     if check.refused is not None:
         return InboundAccepted(request_id = None, status = InboundStatus.REJECTED,
                                lines_received = 0, lines_rejected = [], reason = check.refused)
-    warehouse, supplier = check.warehouse, check.supplier
+    vender_warehouse, supplier = check.vender_warehouse, check.supplier
     entering, rejected = _sort_lines(db, client, data, supplier)
     if check.sent is not None:
         return _accepted(check.sent, still_rejected(check.sent, rejected))
@@ -335,15 +325,15 @@ def receive_inbound(
         return InboundAccepted(request_id = None, status = InboundStatus.REJECTED,
                                lines_received = 0, lines_rejected = rejected)
     request = InboundRequest(
-        client = client, warehouse_id = warehouse.id, supplier_id = supplier.id,
+        client = client, vender_warehouse_id = vender_warehouse.id, supplier_id = supplier.id,
         document_date = data.document_date, description = data.description,
         idempotency_key = clean_key(idempotency_key), request_hash = check.digest,
         received_by = user)
     request.lines.extend(_lines(db, entering))
     db.add(request)
     db.flush()
-    message = (f'{user} sent receipt {request.id} of {supplier.code} into warehouse '
-               f'{warehouse.code} for {client}; {len(rejected)} line(s) set aside.')
+    message = (f'{user} sent receipt {request.id} of {supplier.code} into VENDER warehouse '
+               f'{vender_warehouse.code} for {client}; {len(rejected)} line(s) set aside.')
     logger.info(message)
     return _accepted(request, rejected)
 
@@ -412,7 +402,7 @@ def inbound_status(
     '''
     request = find_request(db, client, request_id)
     return InboundStatusOut(request_id = str(request.id), supplier = request.supplier.code,
-                            warehouse_code = warehouse_code_of(request.warehouse),
+                            warehouse_code = request.vender_warehouse.code,
                             status = request.status, completed_at = request.completed_at,
                             lines = [line_progress(line) for line in request.lines])
 

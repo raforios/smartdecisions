@@ -1,5 +1,5 @@
 '''
-    Dispatch orders from VENDER and their picking: orchestration between the
+    Dispatch orders from VENDER and their guide: orchestration between the
     HTTP layer and the services.
 '''
 from sqlalchemy.orm import Session
@@ -10,8 +10,7 @@ from schemas.wms_outbound import (
     OutboundAccepted,
     OutboundIn,
     OutboundListResponse,
-    OutboundStatusOut,
-    PickIn
+    OutboundStatusOut
 )
 from schemas.wms_integration import MessageFrom, MessageKind
 from services import wms_integration, wms_outbound, wms_outbound_records
@@ -60,22 +59,6 @@ async def list_outbound_controller(
     current_user: str # pylint: disable=unused-argument
 ) -> OutboundListResponse:
     '''
-        The orders to pick, of a warehouse, with where to pick each line.
+        The orders of a warehouse, with where each line is taken from.
     '''
     return wms_outbound_records.list_outbound(db, owner, warehouse_id)
-
-
-@handle_service_errors(SERVICE)
-@audit_event(SERVICE, 'Pick', 'CREATE', id_field = 'order_id')
-async def pick_controller(
-    db: Session,
-    owner: str,
-    target: tuple[int, PickIn],
-    request: Request, # pylint: disable=unused-argument
-    current_user: str
-) -> OutboundStatusOut:
-    '''
-        Records a product of the order as taken out.
-    '''
-    order_id, picked = target
-    return wms_outbound.pick(db, owner, order_id, picked, current_user)

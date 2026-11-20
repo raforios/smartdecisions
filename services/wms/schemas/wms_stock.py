@@ -1,5 +1,5 @@
 '''
-    WMS Schemas: what each location holds and how a receipt is placed.
+    WMS Schemas: what each location holds and what ran by itself.
 
     Stock is never stored as a number: it is what the movements brought into
     a location minus what they took out. A location holds as many products
@@ -13,17 +13,6 @@ from enum import Enum
 from pydantic import BaseModel, Field
 
 
-class StockError(str, Enum):
-    '''
-        Why a placement was refused.
-    '''
-    LINE_NOT_FOUND = 'LINE_NOT_FOUND'
-    LOCATION_NOT_FOUND = 'LOCATION_NOT_FOUND'
-    REQUEST_CLOSED = 'REQUEST_CLOSED'
-    EXCEEDS_PENDING = 'EXCEEDS_PENDING'
-    EXCEEDS_CAPACITY = 'EXCEEDS_CAPACITY'
-
-
 class MovementKind(str, Enum):
     '''
         What a movement did: placed what arrived, moved it, took it out, or
@@ -35,45 +24,15 @@ class MovementKind(str, Enum):
     ADJUST = 'ADJUST'
 
 
-class LocationFit(BaseModel):
+class WaitingRun(BaseModel):
     '''
-        A location and how much more of a line fits in it.
+        What ran in a warehouse once it could: the receipts placed, whole or
+        in part, and the orders taken out, the oldest first.
     '''
-    label_id: str
-    code: str
     warehouse_id: int
-    fits: int = Field(..., description = 'In units.')
-    holds_product: bool = Field(..., description = 'Whether it already holds this product.')
-
-
-class Allocation(BaseModel):
-    '''
-        How much of a line goes to a location, in units.
-    '''
-    label_id: str = Field(..., min_length = 1, max_length = 36)
-    quantity: float = Field(..., gt = 0)
-
-
-class PlacementProposal(BaseModel):
-    '''
-        What the system proposes for a line: how much of it fits where it
-        was dropped, and where the rest would go, nearest first. The
-        warehouse decides.
-    '''
-    line_number: int
-    pending: float = Field(..., description = 'Still to place, in units.')
-    chosen: LocationFit | None
-    fits_all: bool = Field(..., description = 'Whether the chosen location takes all of it.')
-    proposal: list[Allocation] = Field(..., description = 'The chosen one first, then the nearest.')
-    unplaced: float = Field(..., description = 'What the proposal could not find room for.')
-
-
-class PlacementIn(BaseModel):
-    '''
-        Where the warehouse placed part or all of a line.
-    '''
-    line_number: int = Field(..., ge = 1)
-    allocations: list[Allocation] = Field(..., min_length = 1, max_length = 50)
+    receipts: int = Field(..., description = 'Receipts that placed something.')
+    orders: int = Field(..., description = 'Orders that took something out.')
+    waiting_room: int = Field(..., description = 'Receipts still waiting for room.')
 
 
 class StockItem(BaseModel):
@@ -112,9 +71,10 @@ class MoveError(str, Enum):
     '''
         Why a move between locations was refused.
     '''
+    LOCATION_NOT_FOUND = 'LOCATION_NOT_FOUND'
+    EXCEEDS_CAPACITY = 'EXCEEDS_CAPACITY'
     SAME_LOCATION = 'SAME_LOCATION'
     STOCK_NOT_HERE = 'STOCK_NOT_HERE'
-    STOCK_RESERVED = 'STOCK_RESERVED'
     VEHICLE_NOT_FOUND = 'VEHICLE_NOT_FOUND'
     PRODUCT_NOT_FOUND = 'PRODUCT_NOT_FOUND'
 

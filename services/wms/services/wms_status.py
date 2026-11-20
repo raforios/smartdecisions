@@ -18,13 +18,9 @@ from schemas.wms import WarehouseOut, WarehouseStatus, WarehouseStatusIn, WmsErr
 from services import wms_history, wms_layout_history
 from services.wms import find_warehouse
 from services.wms_members import check_design
-from services.wms_outbound import open_reservations
 from services.wms_purge import purge_levels
 from services.wms_stock import holdings, spots_of
 from services.wms_warehouses import warehouse_out
-
-# Quantities come with three decimals: below this, nothing is left.
-_EPSILON = 1e-6
 
 
 def _archive(
@@ -65,7 +61,7 @@ def _is_empty(
     warehouse: Warehouse
 ) -> bool:
     '''
-        Whether the warehouse holds nothing and has nothing set aside.
+        Whether the warehouse holds nothing.
 
         Args:
             db (Session): The database session.
@@ -74,8 +70,7 @@ def _is_empty(
     level_ids = [spot.level.id for spot in spots_of(db, warehouse.facility.client, [warehouse])]
     if not level_ids:
         return True
-    reserved = open_reservations(db, level_ids).values()
-    return not holdings(db, level_ids) and all(quantity <= _EPSILON for quantity in reserved)
+    return not holdings(db, level_ids)
 
 
 def set_status(

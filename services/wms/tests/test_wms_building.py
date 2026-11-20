@@ -2,12 +2,11 @@
     Building and using a warehouse.
 
     What they protect: saving a layout again never touches the locations
-    that have history; a warehouse or facility being
-    built is deleted at once with everything inside, test stock included;
-    once a warehouse is in use it is not deleted, nor are its locations that
-    hold stock or have history; it goes back to being built only empty, its
-    movements archived and still in its kárdex. Deleting it while being built
-    takes its receipts and orders.
+    that have history; a warehouse or facility being built is deleted at
+    once with everything inside; once a warehouse is in use it is not
+    deleted, nor are its locations that hold stock or have history; it goes
+    back to being built only empty, its movements archived and still in its
+    kárdex. Deleting it then takes the receipts and orders that ran there.
 '''
 import pytest
 from sqlalchemy import select
@@ -17,9 +16,9 @@ from models.wms_inbound import InboundRequest
 from models.wms_outbound import OutboundOrder
 from models.wms_stock import Movement
 from schemas.wms import WarehouseStatus, WarehouseStatusIn, WmsError
-from schemas.wms_layout import LayoutError, LayoutIn, LevelIn
+from schemas.wms_layout import LayoutError, LevelIn
 from schemas.wms_stock import MovementKind
-from services import wms, wms_inbound, wms_layout, wms_moves, wms_outbound, wms_status, wms_stock
+from services import wms, wms_layout, wms_moves, wms_outbound, wms_status, wms_stock
 from services import wms_warehouses
 from tests.layout_fixtures import (  # pylint: disable=unused-import
     CLIENT,
@@ -27,23 +26,9 @@ from tests.layout_fixtures import (  # pylint: disable=unused-import
     _database,
     put_in_use
 )
-from tests.test_wms_inbound import VENDER, receipt
+from tests.test_wms_inbound import VENDER
 from tests.test_wms_outbound import _stock, order
-
-
-def _current(
-    db,
-    warehouse_id: int
-) -> LayoutIn:
-    '''The warehouse's layout as the portal sends it back unchanged.'''
-    layout = wms_layout.get_layout(db, CLIENT, warehouse_id)
-    return LayoutIn.model_validate({
-        'aisles': [{**one.model_dump(), 'key': str(one.aisle_id)} for one in layout.aisles],
-        'elements': [{**one.model_dump(), 'aisle_key': str(one.aisle_id) if one.aisle_id else None,
-                      'levels': [{'height_m': spot.height_m,
-                                  'capacity_pallets': spot.capacity_pallets,
-                                  'capacity_weight_kg': spot.capacity_weight_kg}
-                                 for spot in one.locations]} for one in layout.elements]})
+from tests.test_wms_placement import _current, _warehouse
 
 
 def _in_use(
@@ -77,16 +62,6 @@ def test_in_use_an_element_with_stock_stays(db):
     assert kept.value.detail == LayoutError.ELEMENT_HOLDS_STOCK.value
 
 
-def test_being_built_an_element_goes_with_its_test_stock(db):
-    '''Still being built: the rack with sacks is removed and its stock with it.'''
-    warehouse_id, _ = _stock(db)
-    layout = _current(db, warehouse_id)
-    layout.elements = layout.elements[1:]
-    wms_layout.save_layout(db, CLIENT, warehouse_id, layout, MANAGER)
-    codes = [one.code for one in wms_stock.warehouse_stock(db, CLIENT, warehouse_id).locations]
-    assert codes == ['A1P1R3N1']
-
-
 def test_a_warehouse_in_use_is_not_deleted_and_goes_back_only_empty(db):
     '''In use: not deleted, not back holding stock; emptied, back with its kárdex archived.'''
     warehouse_id, _ = _stock(db)
@@ -118,8 +93,8 @@ def test_a_warehouse_in_use_is_not_deleted_and_goes_back_only_empty(db):
 
 
 def test_a_facility_being_built_is_deleted_at_once(db):
-    '''Its warehouse with racks and stock: all gone in one call.'''
-    warehouse_id, _ = _stock(db)
+    '''Its warehouse with racks: all gone in one call.'''
+    warehouse_id, _ = _warehouse(db, in_use = False)
     facility_id = wms.find_warehouse(db, CLIENT, warehouse_id).facility_id
     wms.delete_facility(db, CLIENT, facility_id, MANAGER)
     with pytest.raises(RegisterNotFoundError):
@@ -136,11 +111,12 @@ def test_a_facility_with_a_warehouse_in_use_is_not_deleted(db):
     assert kept.value.detail == WmsError.FACILITY_IN_USE.value
 
 
-def test_its_test_receipts_and_orders_go_with_a_warehouse_being_built(db):
-    '''Each receipt and order of the warehouse, placed or not: gone with it.'''
+def test_the_receipts_and_orders_that_ran_go_with_a_warehouse_back_to_being_built(db):
+    '''The two receipts and an order of all 118 sacks: emptied, back to being built, gone.'''
     warehouse_id, _ = _stock(db)
-    wms_outbound.receive_outbound(db, CLIENT, order('PD-1', 30), 'PD-1', VENDER)
-    wms_inbound.receive_inbound(db, CLIENT, receipt('NI-3', 10), 'NI-3', VENDER)
+    wms_outbound.receive_outbound(db, CLIENT, order('PD-1', 118), 'PD-1', VENDER)
+    wms_status.set_status(db, CLIENT, warehouse_id,
+                          WarehouseStatusIn(status = WarehouseStatus.BUILDING), MANAGER)
     wms_warehouses.remove_warehouse(db, CLIENT, warehouse_id, MANAGER)
     assert not db.scalars(select(InboundRequest)).all()
     assert not db.scalars(select(OutboundOrder)).all()

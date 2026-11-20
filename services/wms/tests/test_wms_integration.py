@@ -32,7 +32,7 @@ def test_each_message_is_recorded_with_what_it_did(db):
 
     day = wms_integration.list_messages(db, CLIENT, None)
     assert [(one.kind, one.accepted, one.withdrawn, one.refused) for one in day.items] == [
-        (MessageKind.RECEIPT, 0, None, InboundError.WAREHOUSE_NOT_MATCHED),
+        (MessageKind.RECEIPT, 0, None, InboundError.WAREHOUSE_NOT_FOUND),
         (MessageKind.CATALOG, 2, 0, None), (MessageKind.SUPPLIER, 2, None, None)]
     assert [(one.line_number, one.code, one.reason) for one in day.items[1].rejected] == [
         (3, 'NUEVO', InboundError.SUPPLIER_NOT_FOUND)]

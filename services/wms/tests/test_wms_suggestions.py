@@ -4,14 +4,15 @@
     What they protect: a product and lot spread over two locations comes
     together where it fits; the lot that expires first comes down to a first
     level; a nearly empty level goes into another that holds something; a
-    location gives or takes, never both; what an order set aside is not
+    location gives or takes, never both; what an order took out is not
     suggested.
 '''
 from datetime import date
 
+from models.wms_stock import Movement
 from schemas.wms_inbound import InboundIn
-from schemas.wms_stock import Allocation, PlacementIn, SuggestionKind
-from services import wms_inbound, wms_outbound, wms_placement, wms_suggestions
+from schemas.wms_stock import MovementKind, SuggestionKind
+from services import wms, wms_inbound, wms_outbound, wms_stock, wms_suggestions
 from tests.layout_fixtures import CLIENT, MANAGER, _database  # pylint: disable=unused-import
 from tests.test_wms_inbound import VENDER
 from tests.test_wms_outbound import order
@@ -23,13 +24,21 @@ def _place(
     line: dict,
     where: list[tuple[str, float]]
 ) -> None:
-    '''Receives one line into VENDER's warehouse 1 and places it where asked.'''
+    '''One line into VENDER's warehouse 1, standing where the warehouse moved it.'''
     key = f'NI-{len(where)}-{line["sku"]}-{line.get("lot")}'
     request_id = int(wms_inbound.receive_inbound(db, CLIENT, InboundIn.model_validate({
         'kind': 'INGRESO', 'supplier': 'UNI01', 'warhouseCode': '1',
         'document_date': date(2026, 11, 17), 'items': [line]}), key, VENDER).request_id)
-    wms_placement.place(db, CLIENT, request_id, PlacementIn(line_number = 1, allocations = [
-        Allocation(label_id = label, quantity = quantity) for label, quantity in where]), MANAGER)
+    entered = wms_inbound.find_request(db, CLIENT, request_id).lines[0]
+    warehouse = wms.find_warehouse(db, CLIENT, 1)
+    levels = {spot.level.label_id: spot.level.id
+              for spot in wms_stock.spots_of(db, CLIENT, [warehouse])}
+    db.add_all([Movement(client = CLIENT, kind = MovementKind.PUTAWAY,
+                         product_id = entered.product_id, lot_id = entered.lot_id,
+                         to_level_id = levels[label], quantity = quantity,
+                         inbound_line_id = entered.id, created_by = MANAGER)
+                for label, quantity in where])
+    db.flush()
 
 
 def _stocked(db) -> int:
@@ -56,8 +65,8 @@ def test_three_kinds_of_suggestion_that_never_undo_each_other(db):
         (SuggestionKind.NEARLY_EMPTY, 'A1P1R3N2', 'A1P1R1N1', 'SAL-MIN-25', None, 3)]
 
 
-def test_what_an_order_set_aside_is_not_suggested(db):
-    '''An order takes the 10 of L-2: they stay where they are.'''
+def test_what_an_order_took_out_is_not_suggested(db):
+    '''An order takes the 10 of L-2 out: nothing is suggested from where they were.'''
     warehouse_id = _stocked(db)
     wms_outbound.receive_outbound(db, CLIENT, order('PD-1', 10), 'PD-1', VENDER)
     found = wms_suggestions.suggestions(db, CLIENT, warehouse_id).items

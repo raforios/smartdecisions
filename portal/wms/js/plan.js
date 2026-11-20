@@ -102,6 +102,8 @@ export class PlanEditor {
      * @param {boolean} [options.locked] - Items are selected but never moved (placing stock).
      * @param {Function} [options.rotatable] - item → whether it shows the handle that turns it.
      * @param {Function} [options.onRotate] - (item, angle) after a valid turn.
+     * @param {{x: number, y: number}[]} [options.route] - A walk drawn over the plan, its
+     *     stops numbered in order.
      */
     constructor(options) {
         Object.assign(this, { items: [], selectedId: null, drag: null }, options);
@@ -270,11 +272,25 @@ export class PlanEditor {
         const ordered = [...this.items].sort((one, other) =>
             (this.look(one).kind === 'aisle' ? 0 : 1) - (this.look(other).kind === 'aisle' ? 0 : 1));
         ordered.forEach((item) => this.svg.append(this.shape(item)));
+        if (this.route?.length) this.svg.append(this.walk());
         if (this.drawing && this.drawing.phase !== 'start') this.svg.append(this.drawingShape());
         if (hadFocus && this.selectedId) {
             const selected = this.svg.querySelector(`[data-id="${this.selectedId}"]`);
             if (selected) selected.focus();
         }
+    }
+
+    /** The route: a line from stop to stop, each stop a numbered dot. */
+    walk() {
+        const group = node('g', { class: 'plan-route' });
+        group.append(node('polyline', { points: this.route.map((stop) => `${stop.x},${stop.y}`).join(' ') }));
+        this.route.forEach((stop, index) => {
+            group.append(node('circle', { cx: stop.x, cy: stop.y, r: 0.7 }));
+            const number = node('text', { x: stop.x, y: stop.y, 'font-size': 0.8 });
+            number.textContent = String(index + 1);
+            group.append(number);
+        });
+        return group;
     }
 
     /** A scale bar in the corner: what ten metres look like on this plan. */

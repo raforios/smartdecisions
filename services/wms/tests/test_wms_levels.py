@@ -44,8 +44,8 @@ def test_each_level_against_the_range(db):
     assert _level(db, warehouse_id)[2] is StockLevel.ABOVE_MAX
 
 
-def test_what_an_order_set_aside_is_not_available(db):
-    '''An order sets 60 aside: 58 left, below a minimum of 100.'''
+def test_what_an_order_takes_out_is_no_longer_available(db):
+    '''An order takes 60 out: 58 left, below a minimum of 100.'''
     warehouse_id, _ = _stock(db)
     _ranged(db, 100, 200)
     wms_outbound.receive_outbound(db, CLIENT, order('PD-1', 60), 'PD-1', VENDER)

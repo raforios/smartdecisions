@@ -19,7 +19,7 @@ from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt
 from models.wms import VenderWarehouse, Warehouse
 from models.wms_inbound import Supplier
-from schemas.wms import WmsError
+from schemas.wms import WarehouseStatus, WmsError
 from schemas.wms_inbound import (
     InboundError,
     LineRejected,
@@ -305,24 +305,39 @@ def check_vender_warehouse(
         raise RegisterAlreadyExistsError(detail = WmsError.VENDER_WAREHOUSE_TAKEN.value)
 
 
-def document_warehouse(
+def find_vender_warehouse(
     db: Session,
     client: str,
     code: str
-) -> Warehouse | None:
+) -> VenderWarehouse | None:
     '''
-        The standing warehouse of the layout matched to VENDER's warehouse of
-        that code: where a receipt goes or an order comes from.
+        VENDER's warehouse of that code: the one a receipt goes to or an
+        order comes from.
 
         Args:
             db (Session): The database session.
             client (str): The company the token names.
             code (str): VENDER's code of the warehouse.
     '''
-    return db.scalar(select(Warehouse).join(VenderWarehouse, Warehouse.vender_warehouse_id
-                                            == VenderWarehouse.id).where(
-        VenderWarehouse.client == client, VenderWarehouse.code == code,
-        Warehouse.is_active.is_(True)))
+    return db.scalar(select(VenderWarehouse).where(VenderWarehouse.client == client,
+                                                   VenderWarehouse.code == code))
+
+
+def ready_warehouse(
+    db: Session,
+    vender_warehouse: VenderWarehouse
+) -> Warehouse | None:
+    '''
+        The standing warehouse of the layout matched to VENDER's, when it is
+        in use: only there does a receipt or an order run.
+
+        Args:
+            db (Session): The database session.
+            vender_warehouse (VenderWarehouse): VENDER's warehouse.
+    '''
+    return db.scalar(select(Warehouse).where(
+        Warehouse.vender_warehouse_id == vender_warehouse.id, Warehouse.is_active.is_(True),
+        Warehouse.status == WarehouseStatus.IN_USE))
 
 
 def find_supplier(

@@ -9,8 +9,7 @@
     - a nearly empty level is emptied into another that already holds
       something, the same product first.
 
-    Only what is free moves: what an order set aside stays. A location gives
-    once or takes, never both, so two suggestions never undo each other, and a
+    A location gives once or takes, never both, so two suggestions never undo each other, and a
     location that takes several counts what the earlier ones bring; every move
     is checked again when it is made.
 '''
@@ -24,7 +23,6 @@ from core.utils import load_parameters
 from models.wms_inbound import Lot, Product
 from schemas.wms_stock import Suggestion, SuggestionKind, SuggestionsResponse
 from services.wms import find_warehouse
-from services.wms_outbound import open_reservations
 from services.wms_stock import Holding, Spot, fits, holdings, products_by_id, spots_of, unit_of
 from services.wms_stock import used_volume_pct
 
@@ -38,27 +36,12 @@ _EPSILON = 1e-6
 class _Warehouse:
     '''
         What the suggestions are worked out from: each location with what it
-        holds and what of it is free, the products and the lots.
+        holds, the products and the lots.
     '''
     spots: list[Spot]
     held: dict[int, list[Holding]]
-    reserved: dict[tuple, float]
     products: dict[int, Product]
     lots: dict[int, Lot]
-
-    def free(
-        self,
-        spot: Spot,
-        item: Holding
-    ) -> float:
-        '''
-            What of a holding is not set aside for an order.
-
-            Args:
-                spot (Spot): Where it is.
-                item (Holding): The product, lot and quantity.
-        '''
-        return item.quantity - self.reserved.get((spot.level.id, item.product_id, item.lot_id), 0)
 
     def room(
         self,
@@ -113,7 +96,7 @@ def _load(
     lot_ids = {one.lot_id for items in held.values() for one in items if one.lot_id}
     lots = ({row.id: row for row in db.scalars(select(Lot).where(Lot.id.in_(lot_ids)))}
             if lot_ids else {})
-    return _Warehouse(spots, held, open_reservations(db, level_ids), products, lots)
+    return _Warehouse(spots, held, products, lots)
 
 
 def _suggestion(
@@ -123,7 +106,7 @@ def _suggestion(
     item: Holding
 ) -> Suggestion:
     '''
-        A suggestion as the API answers it: all that is free of the holding.
+        A suggestion as the API answers it: all of the holding.
 
         Args:
             house (_Warehouse): The warehouse.
@@ -138,7 +121,7 @@ def _suggestion(
                       supplier = product.supplier.name,
                       lot = lot.lot_code if lot else None,
                       expiry_date = lot.expiry_date if lot else None,
-                      quantity = round(house.free(origin, item), 3),
+                      quantity = round(item.quantity, 3),
                       from_label = origin.level.label_id, from_code = origin.code,
                       to_label = destination.level.label_id, to_code = destination.code)
 
@@ -162,7 +145,7 @@ def _consolidate(house: _Warehouse) -> list[tuple[SuggestionKind, Spot, Spot, Ho
         spread.sort(key = lambda part: part[1].quantity)
         origin, item = spread[0]
         target = next((spot for spot, _ in reversed(spread[1:])
-                       if house.room(spot, item) + _EPSILON >= house.free(origin, item)), None)
+                       if house.room(spot, item) + _EPSILON >= item.quantity), None)
         if target is not None:
             found.append((SuggestionKind.CONSOLIDATE, origin, target, item))
     return found
@@ -197,7 +180,7 @@ def _expiry_low(house: _Warehouse) -> list[tuple[SuggestionKind, Spot, Spot, Hol
             ordered = sorted(lows, key = lambda low, product = item.product_id:
                              (not house.holds(low, product), bool(house.held[low.level.id])))
             target = next((low for low in ordered
-                           if house.room(low, item) + _EPSILON >= house.free(spot, item)), None)
+                           if house.room(low, item) + _EPSILON >= item.quantity), None)
             if target is not None:
                 found.append((SuggestionKind.EXPIRY_LOW, spot, target, item))
     return found
@@ -224,7 +207,7 @@ def _nearly_empty(house: _Warehouse) -> list[tuple[SuggestionKind, Spot, Spot, H
                             key = lambda other, product = item.product_id:
                             not house.holds(other, product))
             target = next((other for other in others
-                           if house.room(other, item) + _EPSILON >= house.free(spot, item)), None)
+                           if house.room(other, item) + _EPSILON >= item.quantity), None)
             if target is not None:
                 found.append((SuggestionKind.NEARLY_EMPTY, spot, target, item))
     return found
@@ -255,13 +238,12 @@ def suggestions(
     for kind, origin, destination, item in (_consolidate(house) + _expiry_low(house)
                                             + _nearly_empty(house)):
         # A location either gives or takes: two suggestions never undo each other.
-        free = house.free(origin, item)
         if (origin.level.id in origins | destinations or destination.level.id in origins
-                or free <= _EPSILON or house.room(destination, item) + _EPSILON < free):
+                or house.room(destination, item) + _EPSILON < item.quantity):
             continue
         origins.add(origin.level.id)
         destinations.add(destination.level.id)
         # What this suggestion brings takes room from the next one into the same location.
-        house.held[destination.level.id].append(Holding(item.product_id, item.lot_id, free))
+        house.held[destination.level.id].append(item)
         items.append(_suggestion(house, kind, (origin, destination), item))
     return SuggestionsResponse(warehouse_id = warehouse_id, items = items)

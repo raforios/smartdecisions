@@ -1,6 +1,7 @@
 '''
-    Dispatch orders as the warehouse lists them to pick: each line with the
-    locations set aside for it, their lot and expiry, and what fell short.
+    Dispatch orders as the warehouse lists them: the guide, each line with
+    the locations it is taken from, their lot and expiry, and what it still
+    waits for or fell short.
 '''
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -8,7 +9,7 @@ from sqlalchemy.orm import Session
 from models.wms_outbound import OutboundLine, OutboundOrder
 from schemas.wms_outbound import OutboundLineView, OutboundListResponse, OutboundSummary
 from schemas.wms_outbound import PickLocation
-from services.wms_inbound_records import location_codes
+from services.wms_inbound_records import in_scope, location_codes
 from services.wms_members import scoped_warehouses
 from services.wms_outbound import has_break, line_figures
 
@@ -18,7 +19,7 @@ def _line_view(
     codes: dict[int, tuple[str, str]]
 ) -> OutboundLineView:
     '''
-        A line with the locations set aside for it, in units.
+        A line with the locations it is taken from, in units.
 
         Args:
             line (OutboundLine): The line.
@@ -35,8 +36,7 @@ def _line_view(
             code = codes.get(one.level_id, ('', ''))[1],
             lot = one.lot.lot_code if one.lot else None,
             expiry_date = one.lot.expiry_date if one.lot else None,
-            quantity = round(float(one.quantity), 3),
-            picked = round(sum(float(pick.quantity) for pick in one.picks), 3)
+            quantity = round(float(one.quantity), 3)
         ) for one in line.reservations])
 
 
@@ -47,7 +47,7 @@ def list_outbound(
 ) -> OutboundListResponse:
     '''
         The client's orders, of a warehouse when given, the latest first,
-        each line with where to pick it.
+        each line with where it is taken from.
 
         Args:
             db (Session): The database session.
@@ -61,12 +61,15 @@ def list_outbound(
     query = select(OutboundOrder).where(OutboundOrder.client == client)
     scope = scoped_warehouses(db, warehouse_id)
     if scope is not None:
-        query = query.where(OutboundOrder.warehouse_id.in_(scope))
+        query = query.where(in_scope(OutboundOrder, scope))
     orders = db.scalars(query.order_by(OutboundOrder.id.desc())).all()
     codes = location_codes(db, client, [order.warehouse for order in orders])
     return OutboundListResponse(items = [OutboundSummary(
         order_id = str(order.id), warehouse_id = order.warehouse_id,
-        warehouse_code = order.warehouse.code, supplier_name = order.supplier.name,
+        warehouse_code = order.warehouse.code if order.warehouse else None,
+        vender_warehouse_code = order.vender_warehouse.code,
+        vender_warehouse_name = order.vender_warehouse.description,
+        supplier_name = order.supplier.name,
         document_date = order.document_date, description = order.description,
         status = order.status, inventory_break = has_break(order),
         received_at = order.received_at,

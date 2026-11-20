@@ -93,7 +93,7 @@ class InboundError(str, Enum):
     '''
         Why a message, or a line of it, was refused.
     '''
-    WAREHOUSE_NOT_MATCHED = 'WAREHOUSE_NOT_MATCHED'
+    WAREHOUSE_NOT_FOUND = 'WAREHOUSE_NOT_FOUND'
     WAREHOUSE_NOT_FOR_SALE = 'WAREHOUSE_NOT_FOR_SALE'
     SUPPLIER_NOT_FOUND = 'SUPPLIER_NOT_FOUND'
     PRODUCT_NOT_IN_CATALOG = 'PRODUCT_NOT_IN_CATALOG'
@@ -112,7 +112,9 @@ class InboundError(str, Enum):
 
 class InboundStatus(str, Enum):
     '''
-        Where a receipt stands.
+        Where a receipt stands: waiting for its warehouse to be in use,
+        placed in part and waiting for room, or placed whole. REJECTED only
+        answers a receipt refused whole or none of whose lines entered.
     '''
     RECEIVED = 'RECEIVED'
     IN_PROGRESS = 'IN_PROGRESS'
@@ -450,10 +452,13 @@ class InboundLineView(LineProgress):
 
 class DocumentSummary(BaseModel):
     '''
-        What the warehouse's lists of receipts and orders show of each.
+        What the warehouse's lists of receipts and orders show of each: the
+        warehouse of the layout once it ran there, and always VENDER's.
     '''
-    warehouse_id: int
-    warehouse_code: str
+    warehouse_id: int | None
+    warehouse_code: str | None
+    vender_warehouse_code: str
+    vender_warehouse_name: str
     supplier_name: str
     document_date: date
     description: str | None

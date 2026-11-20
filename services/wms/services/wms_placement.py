@@ -1,66 +1,42 @@
 '''
-    Placing what was received: the warehouse drops a line on a location, the
-    system says how much of it fits there and proposes where the rest would
-    go, nearest first; the warehouse decides and places it.
-
-    Without a location dropped on, the proposal starts with the locations
-    that already hold the product (its lot first), as a second receipt of a
-    product fills the spaces beside it. Each placement is a movement, and
-    what is placed is set aside for the open orders waiting for it; a
-    receipt is completed when every line is placed whole.
+    Placing what was received, by itself: a receipt is placed as soon as the
+    warehouse of the layout matched to VENDER's warehouse is in use, and
+    until then it waits for it. Each line goes first where the same product
+    and lot already are, then where the same product is, then to the free
+    location nearest to it (for a product not yet stored, an empty location
+    before one another product fills, then by code), as much as fits in
+    each. What finds no room waits until the warehouse adds locations, and
+    the receipt stays in progress. Each placement is a movement, and what is
+    placed is taken out for the open orders waiting for it. A warehouse put
+    in use, or given more room, runs what waits for it in one go, the oldest
+    first: receipts, then orders.
 '''
 import math
 
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from core.exceptions import InvalidInputError, RegisterNotFoundError
+from core.exceptions import InvalidInputError
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt
+from models.wms import Warehouse
 from models.wms_inbound import InboundLine, InboundRequest
+from models.wms_outbound import OutboundOrder
 from models.wms_stock import Movement
-from schemas.wms_inbound import InboundStatus, InboundStatusOut
-from schemas.wms_stock import (
-    Allocation,
-    LocationFit,
-    MovementKind,
-    PlacementIn,
-    PlacementProposal,
-    StockError
-)
-from services.wms import code_order
-from services.wms_inbound import find_request, inbound_status, placed_of, units_of
-from services.wms_outbound import fill_pending
-from services.wms_stock import (
-    Spot,
-    fits,
-    holdings,
-    products_by_id,
-    spots_of,
-    unit_of
-)
+from schemas.wms import WarehouseStatus, WmsError
+from schemas.wms_inbound import InboundAccepted, InboundIn, InboundStatus
+from schemas.wms_outbound import OutboundStatus
+from schemas.wms_stock import MovementKind, WaitingRun
+from services.wms import code_order, find_warehouse
+from services.wms_inbound import find_request, placed_of, receive_inbound, units_of
+from services.wms_outbound import fill_pending, line_figures, run_order
+from services.wms_stock import Spot, fits, holdings, products_by_id, spots_of, unit_of
+from services.wms_vender import ready_warehouse
 
 # Below this a line is placed whole: quantities come with three decimals.
 _EPSILON = 1e-6
-
-
-def _line(
-    request: InboundRequest,
-    line_number: int
-) -> InboundLine:
-    '''
-        One line of the receipt.
-
-        Args:
-            request (InboundRequest): The receipt.
-            line_number (int): The line.
-
-        Raises:
-            RegisterNotFoundError: LINE_NOT_FOUND.
-    '''
-    line = next((one for one in request.lines if one.line_number == line_number), None)
-    if line is None:
-        raise RegisterNotFoundError(detail = StockError.LINE_NOT_FOUND.value)
-    return line
+# Where a receipt still has something to place.
+_OPEN = (InboundStatus.RECEIVED, InboundStatus.IN_PROGRESS)
 
 
 def _pending(line: InboundLine) -> float:
@@ -83,29 +59,6 @@ def _centre(spot: Spot) -> tuple[float, float]:
     element = spot.element
     return (float(element.pos_x_m) + float(element.width_m) / 2,
             float(element.pos_y_m) + float(element.length_m) / 2)
-
-
-def _nearest_first(
-    spots: list[Spot],
-    chosen: Spot
-) -> list[Spot]:
-    '''
-        The other locations by how near they are to the chosen one: its own
-        element's other levels, then its warehouse by distance, then the
-        other warehouses.
-
-        Args:
-            spots (list[Spot]): Every location.
-            chosen (Spot): Where the line was dropped.
-    '''
-    here = _centre(chosen)
-
-    def nearness(spot: Spot) -> tuple:
-        same_warehouse = spot.element.warehouse_id == chosen.element.warehouse_id
-        return (not same_warehouse, spot.element.id != chosen.element.id,
-                math.dist(here, _centre(spot)) if same_warehouse else 0, code_order(spot.code))
-
-    return sorted((spot for spot in spots if spot is not chosen), key = nearness)
 
 
 def _holders_first(
@@ -140,170 +93,161 @@ def _holders_first(
     return sorted(spots, key = rank)
 
 
-class _Room:  # pylint: disable=too-few-public-methods
+def _place_line(
+    db: Session,
+    line: InboundLine,
+    spots: list[Spot],
+    author: tuple[str, str]
+) -> float:
     '''
-        What every location of the warehouse holds, to say how much of a line
-        fits in each.
-    '''
-
-    def __init__(
-        self,
-        db: Session,
-        line: InboundLine,
-        spots: list[Spot]
-    ) -> None:
-        '''
-            Reads what the locations hold.
-
-            Args:
-                db (Session): The database session.
-                line (InboundLine): The line to place.
-                spots (list[Spot]): The warehouse's locations.
-        '''
-        self.line = line
-        self.held = holdings(db, [spot.level.id for spot in spots])
-        self.products = products_by_id(db, {line.product_id} | {
-            one.product_id for items in self.held.values() for one in items})
-
-    def fit_of(
-        self,
-        spot: Spot
-    ) -> LocationFit:
-        '''
-            How much more of the line fits in a location.
-
-            Args:
-                spot (Spot): The location.
-        '''
-        items = self.held.get(spot.level.id, [])
-        return LocationFit(label_id = spot.level.label_id, code = spot.code,
-                           warehouse_id = spot.element.warehouse_id,
-                           fits = fits(spot, unit_of(self.line.product), items, self.products),
-                           holds_product = any(one.product_id == self.line.product_id
-                                               for one in items))
-
-
-def _allocate(
-    candidates: list[LocationFit],
-    pending: float
-) -> tuple[list[Allocation], float]:
-    '''
-        Fills the candidates in order until the line is placed.
+        Places what is pending of a line, location by location in the
+        order of `_holders_first`, as much as fits in each.
 
         Args:
-            candidates (list[LocationFit]): The locations, in the order proposed.
-            pending (float): What is still to place.
+            db (Session): The database session.
+            line (InboundLine): The line, with its product.
+            spots (list[Spot]): The warehouse's locations.
+            author (tuple[str, str]): The company the token names and who runs it.
 
         Returns:
-            tuple[list[Allocation], float]: The proposal and what found no room.
+            float: What was placed, in units.
     '''
-    remaining = pending
-    proposal = []
-    for fit in candidates:
-        if remaining <= _EPSILON:
+    client, user = author
+    pending = _pending(line)
+    held = holdings(db, [spot.level.id for spot in spots])
+    products = products_by_id(db, {line.product_id} | {
+        one.product_id for items in held.values() for one in items})
+    for spot in _holders_first(spots, held, line):
+        if pending <= _EPSILON:
             break
-        take = min(fit.fits, remaining)
-        if take > 0:
-            proposal.append(Allocation(label_id = fit.label_id, quantity = take))
-            remaining = round(remaining - take, 3)
-    return proposal, max(0.0, remaining)
-
-
-def propose(
-    db: Session,
-    client: str,
-    target: tuple[int, int],
-    label_id: str | None
-) -> PlacementProposal:
-    '''
-        How much of a line fits where it was dropped and where the rest
-        would go.
-
-        Args:
-            db (Session): The database session.
-            client (str): The company the token names.
-            target (tuple[int, int]): The receipt and the line number.
-            label_id (str | None): The location it was dropped on, if any.
-
-        Returns:
-            PlacementProposal: The fit and the proposal.
-
-        Raises:
-            RegisterNotFoundError: LOCATION_NOT_FOUND when the location is not
-                in the receipt's warehouse.
-    '''
-    request = find_request(db, client, target[0])
-    line = _line(request, target[1])
-    spots = spots_of(db, client, [request.warehouse])
-    chosen = None
-    if label_id:
-        chosen = next((spot for spot in spots if spot.level.label_id == label_id), None)
-        if chosen is None:
-            raise RegisterNotFoundError(detail = StockError.LOCATION_NOT_FOUND.value)
-    room = _Room(db, line, spots)
-    others = (_nearest_first(spots, chosen) if chosen
-              else _holders_first(spots, room.held, line))
-    candidates = [room.fit_of(spot) for spot in ([chosen] if chosen else []) + others]
-    proposal, unplaced = _allocate(candidates, _pending(line))
-    chosen_fit = room.fit_of(chosen) if chosen else None
-    return PlacementProposal(
-        line_number = line.line_number, pending = _pending(line),
-        chosen = chosen_fit, fits_all = bool(chosen_fit) and chosen_fit.fits >= _pending(line),
-        proposal = proposal, unplaced = unplaced)
-
-
-def place(
-    db: Session,
-    client: str,
-    request_id: int,
-    data: PlacementIn,
-    user: str
-) -> InboundStatusOut:
-    '''
-        Places part or all of a line where the warehouse decided.
-
-        Args:
-            db (Session): The database session.
-            client (str): The company the token names.
-            request_id (int): The receipt.
-            data (PlacementIn): The line and where each part goes.
-            user (str): Who places it.
-
-        Returns:
-            InboundStatusOut: The receipt, completed once every line is placed.
-
-        Raises:
-            InvalidInputError: REQUEST_CLOSED, EXCEEDS_PENDING or EXCEEDS_CAPACITY.
-            RegisterNotFoundError: LINE_NOT_FOUND or LOCATION_NOT_FOUND.
-    '''
-    request = find_request(db, client, request_id)
-    if request.status in (InboundStatus.COMPLETED, InboundStatus.REJECTED):
-        raise InvalidInputError(detail = StockError.REQUEST_CLOSED.value)
-    line = _line(request, data.line_number)
-    if sum(one.quantity for one in data.allocations) > _pending(line) + _EPSILON:
-        raise InvalidInputError(detail = StockError.EXCEEDS_PENDING.value)
-    spots = {spot.level.label_id: spot
-             for spot in spots_of(db, client, [request.warehouse])}
-    for allocation in data.allocations:
-        spot = spots.get(allocation.label_id)
-        if spot is None:
-            raise RegisterNotFoundError(detail = StockError.LOCATION_NOT_FOUND.value)
-        items = holdings(db, [spot.level.id]).get(spot.level.id, [])
-        products = products_by_id(db, {line.product_id} | {one.product_id for one in items})
-        if allocation.quantity > fits(spot, unit_of(line.product), items, products) + _EPSILON:
-            raise InvalidInputError(detail = StockError.EXCEEDS_CAPACITY.value)
+        take = min(fits(spot, unit_of(line.product), held.get(spot.level.id, []), products),
+                   pending)
+        if take <= _EPSILON:
+            continue
         db.add(Movement(client = client, kind = MovementKind.PUTAWAY, product_id = line.product_id,
                         lot_id = line.lot_id, to_level_id = spot.level.id,
-                        quantity = round(allocation.quantity, 3),
-                        inbound_line_id = line.id, created_by = user))
-        db.flush()
-    fill_pending(db, client, request.warehouse, [line.product_id])
-    db.expire(request)
-    done = all(_pending(one) <= _EPSILON for one in request.lines)
+                        quantity = round(take, 3), inbound_line_id = line.id,
+                        created_by = user))
+        pending = round(pending - take, 3)
+    db.flush()
+    placed = round(_pending(line) - pending, 3)
+    db.expire(line)
+    return placed
+
+
+def put_away(
+    db: Session,
+    request: InboundRequest,
+    warehouse: Warehouse,
+    user: str
+) -> float:
+    '''
+        Places a receipt in the warehouse it runs in, line by line, and
+        takes out what the open orders waited for of its products.
+
+        Args:
+            db (Session): The database session.
+            request (InboundRequest): The receipt, still open.
+            warehouse (Warehouse): The warehouse in use matched to VENDER's.
+            user (str): Who runs it.
+
+        Returns:
+            float: What was placed, in units.
+    '''
+    request.warehouse = warehouse
+    spots = spots_of(db, request.client, [warehouse])
+    placed = sum(_place_line(db, line, spots, (request.client, user))
+                 for line in request.lines if _pending(line) > _EPSILON)
+    done = all(_pending(line) <= _EPSILON for line in request.lines)
     request.status = InboundStatus.COMPLETED if done else InboundStatus.IN_PROGRESS
     request.completed_at = get_current_time_gmt() if done else None
     db.flush()
-    message = (f'{user} placed line {line.line_number} of receipt {request.id}: '
-               f'{len(data.allocations)} location(s), receipt {request.status.value}.')
+    fill_pending(db, warehouse, [line.product_id for line in request.lines], user)
+    message = (f'Receipt {request.id} of {request.client} placed in warehouse {warehouse.code}: '
+               f'{round(placed, 3)} unit(s), {request.status.value}.')
     logger.info(message)
-    return inbound_status(db, client, request.id)
+    return placed
+
+
+def receive_receipt(
+    db: Session,
+    client: str,
+    data: InboundIn,
+    idempotency_key: str | None,
+    user: str
+) -> InboundAccepted:
+    '''
+        Accepts a receipt from VENDER and places it at once when its
+        warehouse is in use.
+
+        Args:
+            db (Session): The database session.
+            client (str): The company the token names.
+            data (InboundIn): The receipt.
+            idempotency_key (str | None): The `Idempotency-Key` header, optional.
+            user (str): VENDER's technical user.
+
+        Returns:
+            InboundAccepted: As `receive_inbound`, with the status once placed.
+    '''
+    accepted = receive_inbound(db, client, data, idempotency_key, user)
+    if accepted.request_id is None:
+        return accepted
+    request = find_request(db, client, int(accepted.request_id))
+    warehouse = ready_warehouse(db, request.vender_warehouse)
+    if (request.status in _OPEN and warehouse is not None
+            and request.warehouse_id in (None, warehouse.id)):
+        put_away(db, request, warehouse, user)
+    return accepted.model_copy(update = {'status': request.status})
+
+
+def run_waiting(
+    db: Session,
+    client: str,
+    warehouse_id: int,
+    user: str
+) -> WaitingRun:
+    '''
+        Runs what waits for a warehouse in use: its receipts still open,
+        then the orders that waited for it, the oldest first, and closes
+        the orders left with nothing to wait for.
+
+        Args:
+            db (Session): The database session.
+            client (str): The company the token names.
+            warehouse_id (int): The warehouse.
+            user (str): Who runs it.
+
+        Returns:
+            WaitingRun: How many receipts and orders ran, and the receipts
+                still waiting for room.
+
+        Raises:
+            RegisterNotFoundError: WAREHOUSE_NOT_FOUND.
+            InvalidInputError: WAREHOUSE_NOT_IN_USE.
+    '''
+    warehouse = find_warehouse(db, client, warehouse_id)
+    if warehouse.status is not WarehouseStatus.IN_USE or warehouse.vender_warehouse_id is None:
+        raise InvalidInputError(detail = WmsError.WAREHOUSE_NOT_IN_USE.value)
+    receipts = db.scalars(select(InboundRequest).where(
+        InboundRequest.client == client,
+        InboundRequest.vender_warehouse_id == warehouse.vender_warehouse_id,
+        InboundRequest.status.in_(_OPEN),
+        or_(InboundRequest.warehouse_id.is_(None), InboundRequest.warehouse_id == warehouse.id))
+        .order_by(InboundRequest.received_at, InboundRequest.id)).all()
+    placed = sum(put_away(db, request, warehouse, user) > _EPSILON for request in receipts)
+    orders = db.scalars(select(OutboundOrder).where(
+        OutboundOrder.client == client,
+        OutboundOrder.vender_warehouse_id == warehouse.vender_warehouse_id,
+        OutboundOrder.status == OutboundStatus.RECEIVED)
+        .order_by(OutboundOrder.received_at, OutboundOrder.id)).all()
+    for order in orders:
+        run_order(db, order, warehouse, user)
+    taken = sum(any(line_figures(line)[1] > _EPSILON for line in order.lines) for order in orders)
+    taken += fill_pending(db, warehouse, None, user)
+    waiting_room = sum(request.status is InboundStatus.IN_PROGRESS for request in receipts)
+    message = (f'{user} ran what waited for warehouse {warehouse.code}: {placed} receipt(s), '
+               f'{taken} order(s), {waiting_room} waiting for room.')
+    logger.info(message)
+    return WaitingRun(warehouse_id = warehouse.id, receipts = placed, orders = taken,
+                      waiting_room = waiting_room)

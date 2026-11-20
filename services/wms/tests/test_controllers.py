@@ -37,6 +37,7 @@ from schemas.wms_inbound import (
     CatalogFileIn,
     InboundAccepted,
     InboundListResponse,
+    InboundStatus,
     InboundStatusOut,
     MastersAccepted,
     ProductsResponse,
@@ -60,8 +61,8 @@ from schemas.wms_layout import (
     WarehouseLayoutVersionsResponse
 )
 from schemas.wms_outbound import INVENTORY_BREAK, OutboundAccepted, OutboundListResponse
-from schemas.wms_outbound import OutboundStatusOut, PickIn
-from schemas.wms_stock import Allocation, MoveIn, MovementsResponse, PlacementIn, PlacementProposal
+from schemas.wms_outbound import OutboundStatusOut
+from schemas.wms_stock import MoveIn, MovementsResponse, WaitingRun
 from schemas.wms_stock import MovesDone, SuggestionsResponse, SwapIn, VehicleIn, VehicleOut
 from schemas.wms_stock import VehiclesResponse
 from schemas.wms_stock import StockLevelsOut, WarehouseStockOut
@@ -297,49 +298,43 @@ def test_the_stock_endpoints_return_their_models(
     db,
     audited
 ):
-    '''A proposal, a placement and the warehouse's stock, through the controllers.'''
+    '''A receipt placed by itself, what waits run, and the warehouse's stock and levels.'''
     common = {'db': db, 'owner': CLIENT, 'request': None, 'current_user': MANAGER}
-    warehouse_id, elements = _warehouse(db)
+    warehouse_id, _ = _warehouse(db)
     accepted = asyncio.run(inbound_controllers.receive_inbound_controller(
-        target = (receipt(), 'NI-000123'), **common))
-    request_id = int(accepted.request_id)
-    label = elements[0].locations[0].label_id
-    proposal = asyncio.run(stock_controllers.propose_placement_controller(
-        target = (request_id, 1, label), **common))
-    placed = asyncio.run(stock_controllers.place_controller(target = (request_id, PlacementIn(
-        line_number = 1, allocations = [Allocation(label_id = label, quantity = 10)])), **common))
+        target = (receipt('NI-000123', 10), 'NI-000123'), **common))
+    ran = asyncio.run(stock_controllers.run_waiting_controller(
+        warehouse_id = warehouse_id, **common))
     stock = asyncio.run(stock_controllers.warehouse_stock_controller(
         warehouse_id = warehouse_id, **common))
-
-    assert isinstance(proposal, PlacementProposal) and isinstance(placed, InboundStatusOut)
     levels = asyncio.run(stock_controllers.stock_levels_controller(
         warehouse_id = warehouse_id, **common))
+
+    assert accepted.status is InboundStatus.COMPLETED
+    assert isinstance(ran, WaitingRun) and ran.receipts == 0
     assert isinstance(stock, WarehouseStockOut) and len(stock.locations) == 1
     assert isinstance(levels, StockLevelsOut) and levels.for_sale
-    assert audited[-1] == ('Placement', 'CREATE')
+    assert audited[-1] == ('Warehouse', 'RUN_WAITING')
 
 
 def test_the_outbound_endpoints_return_their_models(
     db,
     audited
 ):
-    '''An order, its status, the warehouse's orders and a pick, through the controllers.'''
+    '''An order with nothing in stock, its status and the warehouse's orders.'''
     common = {'db': db, 'owner': CLIENT, 'request': None, 'current_user': MANAGER}
     _warehouse(db)
     accepted = asyncio.run(outbound_controllers.receive_outbound_controller(
         target = (order('PD-1', 5), 'PD-1'), **common))
-    order_id = int(accepted.order_id)
     status = asyncio.run(outbound_controllers.order_status_controller(
-        order_id = order_id, **common))
+        order_id = int(accepted.order_id), **common))
     listed = asyncio.run(outbound_controllers.list_outbound_controller(
         warehouse_id = None, **common))
-    picked = asyncio.run(outbound_controllers.pick_controller(
-        target = (order_id, PickIn(line_number = 1)), **common))
 
     assert isinstance(accepted, OutboundAccepted) and isinstance(status, OutboundStatusOut)
-    assert isinstance(listed, OutboundListResponse) and not listed.items[0].inventory_break
-    assert isinstance(picked, OutboundStatusOut) and picked.reason == INVENTORY_BREAK
-    assert audited[-2:] == [('OutboundOrder', 'CREATE'), ('Pick', 'CREATE')]
+    assert isinstance(listed, OutboundListResponse) and listed.items[0].inventory_break
+    assert status.reason == INVENTORY_BREAK
+    assert audited[-1] == ('OutboundOrder', 'CREATE')
 
 
 def test_the_movement_endpoints_return_their_models(
@@ -354,7 +349,7 @@ def test_the_movement_endpoints_return_their_models(
         from_label = rack1[0].label_id, to_label = rack3[1].label_id, sku = 'NUT-GALL-40',
         lot = 'L-1', quantity = 9), **common))
     swapped = asyncio.run(stock_controllers.swap_controller(swapped = SwapIn(
-        first_label = rack1[1].label_id, second_label = rack3[0].label_id), **common))
+        first_label = rack1[1].label_id, second_label = rack1[2].label_id), **common))
     kardex = asyncio.run(stock_controllers.list_movements_controller(
         warehouse_id = warehouse_id, **common))
 

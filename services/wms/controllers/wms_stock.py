@@ -1,24 +1,22 @@
 '''
-    Placing what was received and what each location holds: orchestration
-    between the HTTP layer and the services.
+    What each location holds, what runs once a warehouse can, and moving
+    between locations: orchestration between the HTTP layer and the services.
 '''
 from sqlalchemy.orm import Session
 from fastapi import Request
 
 from core.utils import audit_event, handle_service_errors
-from schemas.wms_inbound import InboundStatusOut
 from schemas.wms_stock import (
     MoveIn,
     MovementsResponse,
     MovesDone,
-    PlacementIn,
-    PlacementProposal,
     StockLevelsOut,
     SuggestionsResponse,
     SwapIn,
     VehicleIn,
     VehicleOut,
     VehiclesResponse,
+    WaitingRun,
     WarehouseStockOut
 )
 from services import wms, wms_levels, wms_moves, wms_placement, wms_stock, wms_suggestions
@@ -28,34 +26,18 @@ SERVICE = 'WMS'
 
 
 @handle_service_errors(SERVICE)
-async def propose_placement_controller(
+@audit_event(SERVICE, 'Warehouse', 'RUN_WAITING', id_field = 'warehouse_id')
+async def run_waiting_controller(
     db: Session,
     owner: str,
-    target: tuple[int, int, str | None],
-    request: Request, # pylint: disable=unused-argument
-    current_user: str # pylint: disable=unused-argument
-) -> PlacementProposal:
-    '''
-        How much of a line fits where it was dropped, and where the rest would go.
-    '''
-    request_id, line_number, label_id = target
-    return wms_placement.propose(db, owner, (request_id, line_number), label_id)
-
-
-@handle_service_errors(SERVICE)
-@audit_event(SERVICE, 'Placement', 'CREATE', id_field = 'request_id')
-async def place_controller(
-    db: Session,
-    owner: str,
-    target: tuple[int, PlacementIn],
+    warehouse_id: int,
     request: Request, # pylint: disable=unused-argument
     current_user: str
-) -> InboundStatusOut:
+) -> WaitingRun:
     '''
-        Places part or all of a line where the warehouse decided.
+        Runs the receipts and orders waiting for a warehouse in use.
     '''
-    request_id, placement = target
-    return wms_placement.place(db, owner, request_id, placement, current_user)
+    return wms_placement.run_waiting(db, owner, warehouse_id, current_user)
 
 
 @handle_service_errors(SERVICE)
