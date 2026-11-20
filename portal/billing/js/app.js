@@ -7,6 +7,7 @@
  * button that would answer 403.
  */
 import { clearSession, getEmail, getRole, isTokenExpired } from '../common/js/session/auth.js';
+import { mountSessionChip } from '../common/js/session/countdown.js';
 import { LOGIN_PATH } from './config.js';
 import { BillingService, errorText } from './services/BillingService.js';
 import { errorCard, escapeHtml, notify } from './ui.js';
@@ -157,6 +158,7 @@ function mountFrame() {
     frame.topbar.querySelector('#sdTopActions').insertAdjacentHTML(
         'afterbegin', '<span class="shop-name" id="shopName">Facturación</span>');
     frame.topbar.querySelector('#logoutButton').addEventListener('click', logout);
+    mountSessionChip('sessionChip');
     // A section is a link (#cash): it opens without reloading the page.
     window.addEventListener('hashchange', () => show(location.hash.slice(1)));
 }

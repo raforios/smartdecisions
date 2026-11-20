@@ -5,6 +5,7 @@
  * warehouse.
  */
 import { clearSession, getEmail, getRole, isTokenExpired } from '../common/js/session/auth.js';
+import { mountSessionChip } from '../common/js/session/countdown.js';
 import { LOGIN_PATH } from './config.js';
 import { escapeHtml } from './ui.js';
 import { errorText } from './services/WmsService.js';
@@ -139,6 +140,7 @@ const start = async () => {
     });
     closeMenu = frame.closeMenu;
     frame.topbar.querySelector('#logoutButton').addEventListener('click', logout);
+    mountSessionChip('sessionChip');
     window.addEventListener('hashchange', () => show(location.hash.slice(1)));
     // The WMS opens on Inicio; a reload keeps its page by the hash.
     await show(location.hash.slice(1) || 'home');
