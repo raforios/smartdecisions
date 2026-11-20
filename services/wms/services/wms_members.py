@@ -17,11 +17,16 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import ForbiddenError, InvalidInputError, RegisterNotFoundError
 from core.logger_config import custom_logger as logger
-from models.wms import Facility, FacilityMember, Warehouse
-from schemas.wms import CallerOut, FacilityRole, MemberIn, MemberOut, MembersResponse, WmsError
+from core.utils import load_parameters
+from models.wms import ClientParameter, Facility, FacilityMember, Warehouse
+from schemas.wms import Brand, CallerOut, FacilityRole, MemberIn, MemberOut, MembersResponse
+from schemas.wms import WmsError
 
 # The AUTH roles of the company's managers: they see and design everything.
 MANAGERS = ('ADMIN', 'MANAGER')
+# The portal's brand: the shared value, unless the client has its own.
+BRAND = 'WMS_BRAND'
+PARAMETERS = load_parameters({BRAND: str})
 
 
 @dataclass(frozen = True)
@@ -127,16 +132,40 @@ def scoped_warehouses(
     return [warehouse_id] if warehouse_id in own else []
 
 
-def caller_out() -> CallerOut:
+def brand_of(
+    db: Session,
+    client: str
+) -> Brand:
     '''
-        Who is calling and what they see.
+        How the portal looks for a client: its own value, or the shared one.
+
+        Args:
+            db (Session): The database session.
+            client (str): The company the token names.
+    '''
+    own = db.scalar(select(ClientParameter.value).where(ClientParameter.client == client,
+                                                        ClientParameter.code == BRAND))
+    return Brand(own or PARAMETERS[BRAND])
+
+
+def caller_out(
+    db: Session,
+    client: str
+) -> CallerOut:
+    '''
+        Who is calling, what they see and how the portal looks for them.
+
+        Args:
+            db (Session): The database session.
+            client (str): The company the token names.
 
         Returns:
-            CallerOut: Every facility, or theirs with their role.
+            CallerOut: Every facility, or theirs with their role, and the brand.
     '''
     caller = CALLER.get()
     return CallerOut(email = caller.email, sees_all = caller.sees_all,
-                     facility_id = caller.facility_id, facility_role = caller.facility_role)
+                     facility_id = caller.facility_id, facility_role = caller.facility_role,
+                     brand = brand_of(db, client))
 
 
 def _member_out(row: FacilityMember) -> MemberOut:

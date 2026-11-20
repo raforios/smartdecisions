@@ -9,6 +9,11 @@
     <link rel="stylesheet" href="common/styles/shell.css">
     <link rel="stylesheet" href="common/styles/panels.css">
     <link rel="stylesheet" href="css/wms.css">
+    <link rel="stylesheet" href="css/brand-vender.css">
+    <!-- The remembered look before the first paint (js/brand.js keeps it). -->
+    <script>
+        try { if (localStorage.getItem('wms_brand') === 'VENDER') document.documentElement.dataset.brand = 'vender'; } catch (error) { /* BearSoft's look */ }
+    </script>
     <link rel="icon" type="image/png" sizes="64x64" href="assets/favicon-bear-64.png">
     <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-bear-32.png">
     <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">

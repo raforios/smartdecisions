@@ -98,15 +98,26 @@ class MembersResponse(BaseModel):
     items: list[MemberOut]
 
 
+class Brand(str, Enum):
+    '''
+        How the portal looks for a company: BearSoft's own, or VENDER's for
+        the companies that come through VENDER.
+    '''
+    BEARSOFT = 'BEARSOFT'
+    VENDER = 'VENDER'
+
+
 class CallerOut(BaseModel):
     '''
         Who is calling and what they see: every facility (a manager of the
-        company) or the one they work in, with their role there.
+        company) or the one they work in, with their role there, and how
+        the portal looks for their company.
     '''
     email: str
     sees_all: bool
     facility_id: int | None
     facility_role: FacilityRole | None
+    brand: Brand
 
 
 class WarehouseStatus(str, Enum):

@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>WMS</title>
+    <!-- The entry for VENDER's companies: the portal looks as VENDER's from
+         the sign-in page on. Once signed in, the company decides the look. -->
+    <script>
+        try { localStorage.setItem('wms_brand', 'VENDER'); } catch (error) { /* the look applies once signed in */ }
+        window.location.replace('login.html');
+    </script>
+</head>
+<body></body>
+</html>

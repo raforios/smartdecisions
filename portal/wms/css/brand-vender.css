@@ -1,0 +1,73 @@
+/* VENDER's look, for the companies that come through VENDER: its blue top bar
+ * and light side menu, its palette and its logo. Every rule hangs from
+ * `data-brand="vender"` on <html>, set from the company the session names
+ * (or remembered from the last one), so BearSoft's own look stays untouched
+ * for every other client. Loaded after the shared sheets and wms.css. */
+
+:root[data-brand="vender"] {
+    --bg:              #f5f5f5;
+    --bg-alt:          #ecf1f7;
+    --panel-elevated:  #ecf1f7;
+    --border:          #e9eaeb;
+    --border-strong:   #d4d5d7;
+    --text:            #3d464f;
+    --text-strong:     #28313b;
+    --muted:           #686f76;
+
+    --accent:          #346cb0;
+    --accent-strong:   #2a5891;
+    --accent-2:        #00a28a;
+    --accent-2-strong: #00826e;
+    --accent-3:        #dee9f5;
+
+    --sidebar-bg:      #ffffff;
+    --sidebar-text:    #686f76;
+    --sidebar-line:    #e9eaeb;
+
+    /* On the plans only what is chosen, marked or walked takes VENDER's blue. */
+    --plan-selected:   #346cb0;
+}
+
+/* ---------- Side menu: light, VENDER's logo on top ---------- */
+:root[data-brand="vender"] .sd-sidebar { border-right: 1px solid var(--sidebar-line); }
+:root[data-brand="vender"] .sd-brand { color: var(--text-strong); }
+:root[data-brand="vender"] .sd-brand img { width: auto; height: 40px; border-radius: 0; object-fit: contain; }
+:root[data-brand="vender"] .sd-brand b { color: var(--accent); }
+:root[data-brand="vender"] .sd-group { color: var(--muted); }
+:root[data-brand="vender"] .sd-item:hover,
+:root[data-brand="vender"] .sd-item.is-open { background: var(--bg-alt); color: var(--accent); }
+:root[data-brand="vender"] .sd-item.is-active { background: var(--accent-3); color: var(--accent); }
+:root[data-brand="vender"] .sd-subitem { color: var(--muted); }
+:root[data-brand="vender"] .sd-subitem:hover,
+:root[data-brand="vender"] .sd-subitem.is-active { background: var(--bg-alt); color: var(--accent); }
+
+/* ---------- Top bar: VENDER's blue ---------- */
+:root[data-brand="vender"] .sd-topbar { background: var(--accent); border-bottom-color: var(--accent-strong); }
+:root[data-brand="vender"] .sd-crumb,
+:root[data-brand="vender"] .sd-crumb-sep { color: rgba(255, 255, 255, 0.75); }
+:root[data-brand="vender"] .sd-crumb:hover,
+:root[data-brand="vender"] .sd-crumb.is-current { color: #ffffff; }
+:root[data-brand="vender"] .sd-menu-toggle { color: #ffffff; }
+:root[data-brand="vender"] .sd-menu-toggle:hover { background: rgba(255, 255, 255, 0.12); }
+:root[data-brand="vender"] .sd-account-button { border-color: transparent; background: rgba(255, 255, 255, 0.12); color: #ffffff; }
+:root[data-brand="vender"] .sd-account-button:hover { border-color: rgba(255, 255, 255, 0.4); }
+:root[data-brand="vender"] .sd-avatar { background: #ffffff; color: var(--accent); }
+
+/* BearSoft's mark is not part of VENDER's look. */
+:root[data-brand="vender"] .sd-footer,
+:root[data-brand="vender"] .login-maker { display: none; }
+
+/* ---------- Sign-in: the blue panel, the logo on white so it reads ---------- */
+:root[data-brand="vender"] .login-brand { background: var(--accent); }
+:root[data-brand="vender"] .login-brand::before { background: rgba(255, 255, 255, 0.12); }
+:root[data-brand="vender"] .login-brand::after { background: rgba(0, 162, 138, 0.35); }
+:root[data-brand="vender"] .login-mark img {
+    width: auto;
+    height: 56px;
+    padding: 0.5rem 0.9rem;
+    border-radius: var(--radius-sm);
+    background: #ffffff;
+    object-fit: contain;
+}
+:root[data-brand="vender"] .login-mark b { color: #ffffff; }
+:root[data-brand="vender"] .login-message p { color: rgba(255, 255, 255, 0.85); }

@@ -43,6 +43,23 @@ class Parameter(Base):  # pylint: disable=too-few-public-methods
     created_at = created_stamp()
 
 
+
+class ClientParameter(Base):  # pylint: disable=too-few-public-methods
+    '''
+        The value one client gives a parameter of wms_parameters, in place of
+        the one every client shares: the portal's brand of a company that
+        comes through VENDER, for instance.
+    '''
+    __tablename__ = 'wms_client_parameters'
+    __table_args__ = (UniqueConstraint('client', 'code'),)
+
+    id = Column(Integer, primary_key = True, index = True)
+    client = Column(String(120), nullable = False, index = True)
+    code = Column(String(120), ForeignKey('wms_parameters.code'), nullable = False)
+    value = Column(Text, nullable = False)
+    created_at = created_stamp()
+
+
 class Facility(Base):  # pylint: disable=too-few-public-methods
     '''
         A client's site: its data, where it is, and its ground outlined by

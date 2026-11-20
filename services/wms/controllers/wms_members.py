@@ -14,15 +14,15 @@ SERVICE = 'WMS'
 
 @handle_service_errors(SERVICE)
 async def caller_controller(
-    db: Session, # pylint: disable=unused-argument
-    owner: str, # pylint: disable=unused-argument
+    db: Session,
+    owner: str,
     request: Request, # pylint: disable=unused-argument
     current_user: str # pylint: disable=unused-argument
 ) -> CallerOut:
     '''
-        Who is calling and what they see.
+        Who is calling, what they see and how the portal looks for them.
     '''
-    return wms_members.caller_out()
+    return wms_members.caller_out(db, owner)
 
 
 @handle_service_errors(SERVICE)

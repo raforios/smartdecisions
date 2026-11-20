@@ -6,9 +6,10 @@
  */
 import { clearSession, getEmail, getRole, isTokenExpired } from '../common/js/session/auth.js';
 import { mountSessionChip } from '../common/js/session/countdown.js';
+import { applyBrand, rememberedBrand } from './brand.js';
 import { LOGIN_PATH } from './config.js';
 import { escapeHtml } from './ui.js';
-import { errorText } from './services/WmsService.js';
+import { WmsService, errorText } from './services/WmsService.js';
 import { mountFacilities } from './pages/FacilitiesPage.js';
 import { mountFacilityPlan } from './pages/FacilityPlanPage.js';
 import { mountWarehouse } from './pages/WarehousePage.js';
@@ -141,6 +142,10 @@ const start = async () => {
     closeMenu = frame.closeMenu;
     frame.topbar.querySelector('#logoutButton').addEventListener('click', logout);
     mountSessionChip('sessionChip');
+    // The frame was drawn with BearSoft's logo: the remembered look first, then the company's.
+    applyBrand(rememberedBrand());
+    // Without an answer the remembered look stays; nothing else depends on it.
+    WmsService.me().then((caller) => caller.brand && applyBrand(caller.brand)).catch(() => {});
     window.addEventListener('hashchange', () => show(location.hash.slice(1)));
     // The WMS opens on Inicio; a reload keeps its page by the hash.
     await show(location.hash.slice(1) || 'home');

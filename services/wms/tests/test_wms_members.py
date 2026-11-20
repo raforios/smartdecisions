@@ -5,12 +5,13 @@
     role; the company's managers see every facility, anybody else only the
     one they work in (another answers as if it did not exist, and so do its
     warehouses and their receipts); only managers and the facility's person
-    in charge change its layout.
+    in charge change its layout; the portal looks as the company says.
 '''
 import pytest
 
 from core.exceptions import ForbiddenError, InvalidInputError, RegisterNotFoundError
-from schemas.wms import FacilityRole, MemberIn, WmsError
+from models.wms import ClientParameter
+from schemas.wms import Brand, FacilityRole, MemberIn, WmsError
 from services import wms, wms_inbound, wms_inbound_records, wms_members, wms_warehouses
 from services.wms_members import CALLER
 from tests.layout_fixtures import (  # pylint: disable=unused-import
@@ -122,7 +123,16 @@ def test_only_managers_and_the_person_in_charge_design(db):
     drawn = wms_warehouses.create_warehouse(db, CLIENT, first.id, warehouse_in(A2, code = 'B1'),
                                             CHIEF)
     assert drawn.code == 'B1'
-    assert wms_members.caller_out().facility_role is FacilityRole.RESPONSIBLE
+    assert wms_members.caller_out(db, CLIENT).facility_role is FacilityRole.RESPONSIBLE
     _as(db, MANAGER, 'ADMIN')
-    assert wms_members.caller_out().sees_all
+    assert wms_members.caller_out(db, CLIENT).sees_all
     wms_members.check_design(second.id)
+
+
+def test_the_portal_looks_as_the_company_says(db):
+    '''Without its own value, BearSoft's; a company that comes through VENDER, VENDER's.'''
+    assert wms_members.brand_of(db, CLIENT) is Brand.BEARSOFT
+    db.add(ClientParameter(client = CLIENT, code = wms_members.BRAND, value = 'VENDER'))
+    db.flush()
+    assert wms_members.brand_of(db, CLIENT) is Brand.VENDER
+    assert wms_members.brand_of(db, OTHER_CLIENT) is Brand.BEARSOFT
