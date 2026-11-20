@@ -105,7 +105,8 @@ class OutboundLineStatus(LineProgress):
     '''
         One line of an order as VENDER reads it, in units.
     '''
-    shortage: float = Field(..., description = 'What could not be set aside: an inventory break.')
+    shortage: float = Field(..., description = 'What is not set aside yet: it waits for stock '
+                            'while the order is open, an inventory break once it closes short.')
     other_lots: list[LotPart] = Field(..., description = 'Set aside of another lot.')
 
 
@@ -117,7 +118,7 @@ class OutboundStatusOut(BaseModel):
     supplier: str
     warehouse_code: str = Field(..., description = 'VENDER\'s code of the warehouse.')
     status: OutboundStatus
-    reason: str | None = Field(None, description = 'INVENTORY_BREAK when a line fell short.')
+    reason: str | None = Field(None, description = 'INVENTORY_BREAK when the order closed short.')
     completed_at: datetime | None
     lines: list[OutboundLineStatus]
 

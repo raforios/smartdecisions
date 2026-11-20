@@ -5,20 +5,23 @@
     in the catalog and of its supplier, never from a warehouse not for sale,
     and set aside at once, the lot asked for first and then the oldest
     expiry, never counting twice on the same stock; a lot short is served
-    from another and VENDER is told which; what cannot be set aside is an
-    inventory break that VENDER reads; the pick is recorded product by
-    product out of the locations set aside, or out of another that holds the
-    product free, and the order ends completed or short.
+    from another and VENDER is told which; what is not in stock yet waits,
+    is set aside as soon as it is placed, the oldest order first, and keeps
+    the order open while a receipt still brings it, never an inventory break
+    before the order closes short; the pick is recorded product by product
+    out of the locations set aside, or out of another that holds the product
+    free, and the order ends completed or short.
 '''
 from datetime import date
 
 import pytest
 
 from core.exceptions import InvalidInputError, RegisterNotFoundError
+from models.wms_stock import Movement
 from schemas.wms_inbound import InboundError
 from schemas.wms_outbound import INVENTORY_BREAK, OutboundError, OutboundIn, OutboundStatus
 from schemas.wms_outbound import LotPart, PickIn
-from schemas.wms_stock import Allocation, PlacementIn
+from schemas.wms_stock import Allocation, MovementKind, PlacementIn
 from services import wms_inbound, wms_outbound, wms_outbound_records, wms_placement, wms_stock
 from services import wms_vender
 from tests.layout_fixtures import CLIENT, MANAGER, _database  # pylint: disable=unused-import
@@ -68,8 +71,8 @@ def test_an_order_is_set_aside_oldest_expiry_first(db):
     assert again.order_id == accepted.order_id
 
 
-def test_what_cannot_be_set_aside_is_an_inventory_break(db):
-    '''After 60, 100 more find 58: 42 short; a SKU out of the catalog is set aside.'''
+def test_what_is_not_in_stock_waits_without_a_break(db):
+    '''After 60, 100 more find 58: 42 wait, no break; a SKU out of the catalog is set aside.'''
     _stock(db)
     wms_outbound.receive_outbound(db, CLIENT, order('PD-1', 60), 'PD-1', VENDER)
     second = wms_outbound.receive_outbound(db, CLIENT, order('PD-2', 100), 'PD-2', VENDER)
@@ -77,9 +80,70 @@ def test_what_cannot_be_set_aside_is_an_inventory_break(db):
                                             VENDER)
 
     status = wms_outbound.order_status(db, CLIENT, int(second.order_id))
-    assert (status.reason, status.lines[0].shortage) == (INVENTORY_BREAK, 42)
+    listed = wms_outbound_records.list_outbound(db, CLIENT, None).items[0]
+    assert (status.reason, status.lines[0].shortage, listed.inventory_break) == (None, 42, False)
     assert (unknown.order_id, unknown.status, unknown.lines_rejected[0].reason) == (
         None, OutboundStatus.REJECTED, InboundError.PRODUCT_NOT_IN_CATALOG)
+
+
+def test_an_order_waiting_is_set_aside_when_its_receipt_is_placed(db):
+    '''Two orders before the receipt of 98: placing 49 serves the older; the rest, the newer.'''
+    _, elements = _warehouse(db)
+    receipt_id = int(wms_inbound.receive_inbound(db, CLIENT, receipt('NI-1', 98, lot = 'L-1'),
+                                                 'NI-1', VENDER).request_id)
+    older = int(wms_outbound.receive_outbound(db, CLIENT, order('PD-1', 40), 'PD-1',
+                                              VENDER).order_id)
+    newer = int(wms_outbound.receive_outbound(db, CLIENT, order('PD-2', 50), 'PD-2',
+                                              VENDER).order_id)
+    assert wms_outbound.order_status(db, CLIENT, older).lines[0].shortage == 40
+    rack = elements[0].locations
+    wms_placement.place(db, CLIENT, receipt_id, PlacementIn(line_number = 1, allocations = [
+        Allocation(label_id = rack[0].label_id, quantity = 49)]), MANAGER)
+
+    assert [wms_outbound.order_status(db, CLIENT, one).lines[0].shortage
+            for one in (older, newer)] == [0, 41]
+    wms_placement.place(db, CLIENT, receipt_id, PlacementIn(line_number = 1, allocations = [
+        Allocation(label_id = rack[1].label_id, quantity = 49)]), MANAGER)
+    status = wms_outbound.order_status(db, CLIENT, newer)
+    assert (status.reason, status.lines[0].shortage) == (None, 0)
+
+
+def test_an_order_stays_open_while_its_receipt_is_being_placed(db):
+    '''50 asked, 20 placed of a receipt of 98: picking the 20 leaves it in progress, not short.'''
+    _, elements = _warehouse(db)
+    receipt_id = int(wms_inbound.receive_inbound(db, CLIENT, receipt('NI-1', 98, lot = 'L-1'),
+                                                 'NI-1', VENDER).request_id)
+    order_id = int(wms_outbound.receive_outbound(db, CLIENT, order('PD-1', 50), 'PD-1',
+                                                 VENDER).order_id)
+    wms_placement.place(db, CLIENT, receipt_id, PlacementIn(line_number = 1, allocations = [
+        Allocation(label_id = elements[0].locations[0].label_id, quantity = 20)]), MANAGER)
+    part = wms_outbound.pick(db, CLIENT, order_id, PickIn(line_number = 1), MANAGER)
+
+    assert (part.status, part.reason, part.lines[0].shortage) == (
+        OutboundStatus.IN_PROGRESS, None, 30)
+
+
+def test_the_pick_sets_aside_stock_already_free(db):
+    '''Stock already in place for both lines is set aside on the first pick: the order goes on.'''
+    _warehouse(db)
+    two = OutboundIn.model_validate({
+        'kind': 'SALIDA', 'document_date': '20261113', 'supplier': 'UNI01', 'warhouseCode': '1',
+        'description': 'PD-1', 'items': [{'sku': 'NUT-GALL-40', 'units': 10},
+                                         {'sku': 'SAL-MIN-25', 'units': 5}]})
+    order_id = int(wms_outbound.receive_outbound(db, CLIENT, two, 'PD-1', VENDER).order_id)
+    found = wms_outbound.find_order(db, CLIENT, order_id)
+    level = wms_stock.spots_of(db, CLIENT, [found.warehouse])[0].level
+    for line in found.lines:
+        db.add(Movement(client = CLIENT, kind = MovementKind.PUTAWAY, product_id = line.product_id,
+                        to_level_id = level.id, quantity = 10, created_by = MANAGER))
+    db.flush()
+    first = wms_outbound.pick(db, CLIENT, order_id, PickIn(line_number = 1), MANAGER)
+
+    assert (first.status, first.reason) == (OutboundStatus.IN_PROGRESS, None)
+    assert [line.shortage for line in first.lines] == [0, 0]
+    done = wms_outbound.pick(db, CLIENT, order_id, PickIn(line_number = 2), MANAGER)
+    assert (done.status, [line.quantity_done for line in done.lines]) == (
+        OutboundStatus.COMPLETED, [10, 5])
 
 
 def test_the_pick_takes_out_what_was_set_aside(db):

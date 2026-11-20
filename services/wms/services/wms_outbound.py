@@ -13,8 +13,12 @@
     it is short, the others, with no inventory break while there is stock to
     serve and VENDER told which other lot; oldest expiry first and, at the
     same expiry, the location holding least, so it empties first; what is set
-    aside no other order can count on. What cannot be set aside is an
-    inventory break: the order carries it and VENDER reads it in the status.
+    aside no other order can count on. What cannot be set aside yet waits:
+    an order may arrive while its stock is still being received, so whatever
+    is placed in the warehouse later is set aside for the open orders waiting
+    for it, the oldest first, and so is whatever the warehouse picks. An order
+    is an inventory break only once it closes short, and VENDER reads it in
+    the status.
     The warehouse picks product by product, like a shopping list; each pick
     is a movement out of the locations set aside or, when the warehouse
     takes it elsewhere, out of another location that holds it free, where
@@ -29,10 +33,10 @@ from core.exceptions import InvalidInputError, RegisterNotFoundError
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt
 from models.wms import Warehouse
-from models.wms_inbound import Lot, Supplier
+from models.wms_inbound import InboundLine, InboundRequest, Lot, Supplier
 from models.wms_outbound import OutboundLine, OutboundOrder, Reservation
 from models.wms_stock import Movement
-from schemas.wms_inbound import InboundError, LineRejected
+from schemas.wms_inbound import InboundError, InboundStatus, LineRejected
 from schemas.wms_outbound import (
     INVENTORY_BREAK,
     OutboundAccepted,
@@ -50,6 +54,7 @@ from services.wms_inbound import (
     check_document,
     clean_key,
     line_reason,
+    placed_of,
     products_of,
     still_rejected,
     units_of,
@@ -174,7 +179,8 @@ def _set_aside(
     spots: list[Spot]
 ) -> float:
     '''
-        Sets the line aside where its product is free; returns what fell short.
+        Sets aside what the line still waits for where its product is free;
+        returns what is left waiting.
 
         Args:
             db (Session): The database session.
@@ -182,9 +188,9 @@ def _set_aside(
             spots (list[Spot]): The warehouse's locations.
 
         Returns:
-            float: What could not be set aside, in units.
+            float: What is left waiting, in units.
     '''
-    remaining = units_of(line)
+    remaining = round(units_of(line) - sum(float(one.quantity) for one in line.reservations), 3)
     for spot, lot_id, available in _candidates(db, line, spots):
         if remaining <= _EPSILON:
             break
@@ -255,8 +261,8 @@ def _set_aside_all(
     spots: list[Spot]
 ) -> None:
     '''
-        Adds the lines to the order and sets each aside; what falls short is
-        an inventory break, logged.
+        Adds the lines to the order and sets each aside; what is not in stock
+        yet waits for it, logged.
 
         Args:
             db (Session): The database session.
@@ -270,9 +276,39 @@ def _set_aside_all(
         db.flush()
         shortfall += _set_aside(db, line, spots)
     if shortfall > _EPSILON:
-        error_msg = (f'Inventory break on order {order.id} of {order.client}: '
-                     f'{shortfall} unit(s) could not be set aside.')
-        logger.warning(error_msg)
+        message = (f'Order {order.id} of {order.client} waits for {shortfall} unit(s) '
+                   'not in stock yet.')
+        logger.info(message)
+
+
+def fill_pending(
+    db: Session,
+    client: str,
+    warehouse: Warehouse,
+    product_ids: list[int]
+) -> None:
+    '''
+        Sets aside what the open orders of a warehouse still wait for of
+        some products, the oldest order first.
+
+        Args:
+            db (Session): The database session.
+            client (str): The company the token names.
+            warehouse (Warehouse): The warehouse the stock is in.
+            product_ids (list[int]): The products whose stock it has now.
+    '''
+    lines = db.scalars(
+        select(OutboundLine).join(OutboundOrder)
+        .where(OutboundOrder.client == client, OutboundOrder.warehouse_id == warehouse.id,
+               OutboundOrder.status.in_((OutboundStatus.RECEIVED, OutboundStatus.IN_PROGRESS)),
+               OutboundLine.product_id.in_(product_ids))
+        .order_by(OutboundOrder.received_at, OutboundOrder.id, OutboundLine.line_number)).all()
+    waiting = [line for line in lines if line_figures(line)[2] > _EPSILON]
+    if not waiting:
+        return
+    spots = spots_of(db, client, [warehouse])
+    for line in waiting:
+        _set_aside(db, line, spots)
 
 
 def receive_outbound(
@@ -352,14 +388,35 @@ def find_order(
     return order
 
 
+def _on_the_way(
+    db: Session,
+    order: OutboundOrder
+) -> set[int]:
+    '''
+        The order's products an open receipt of its warehouse still has to
+        place: the order waits for them instead of closing short.
+
+        Args:
+            db (Session): The database session.
+            order (OutboundOrder): The order.
+    '''
+    lines = db.scalars(
+        select(InboundLine).join(InboundRequest)
+        .where(InboundRequest.client == order.client,
+               InboundRequest.warehouse_id == order.warehouse_id,
+               InboundRequest.status.in_((InboundStatus.RECEIVED, InboundStatus.IN_PROGRESS)),
+               InboundLine.product_id.in_([line.product_id for line in order.lines]))).all()
+    return {line.product_id for line in lines if units_of(line) - placed_of(line) > _EPSILON}
+
+
 def has_break(order: OutboundOrder) -> bool:
     '''
-        Whether a line of the order fell short: an inventory break.
+        Whether the order closed short: an inventory break.
 
         Args:
             order (OutboundOrder): The order.
     '''
-    return any(line_figures(line)[2] > _EPSILON for line in order.lines)
+    return order.status == OutboundStatus.SHORT
 
 
 def order_status(
@@ -487,6 +544,30 @@ def _move_here(
     db.flush()
 
 
+def _advance(
+    db: Session,
+    order: OutboundOrder
+) -> None:
+    '''
+        Where an order stands after a pick: in progress while something set
+        aside is left to pick or a receipt still brings what it waits for;
+        otherwise completed, or short with what it still waits for.
+
+        Args:
+            db (Session): The database session.
+            order (OutboundOrder): The order, just picked.
+    '''
+    left = any(sum(still_reserved(one) for one in item.reservations) > _EPSILON
+               for item in order.lines)
+    waiting = {item.product_id for item in order.lines if line_figures(item)[2] > _EPSILON}
+    if left or waiting & _on_the_way(db, order):
+        order.status = OutboundStatus.IN_PROGRESS
+    else:
+        order.status = OutboundStatus.SHORT if waiting else OutboundStatus.COMPLETED
+        order.completed_at = get_current_time_gmt()
+    db.flush()
+
+
 def pick(
     db: Session,
     client: str,
@@ -521,6 +602,7 @@ def pick(
     line = next((one for one in order.lines if one.line_number == data.line_number), None)
     if line is None:
         raise RegisterNotFoundError(detail = OutboundError.ORDER_LINE_NOT_FOUND.value)
+    fill_pending(db, client, order.warehouse, [item.product_id for item in order.lines])
     open_base = sum(still_reserved(one) for one in line.reservations)
     wanted = open_base if data.quantity is None else round(data.quantity, 3)
     if wanted > open_base + _EPSILON:
@@ -540,14 +622,7 @@ def pick(
         wanted = round(wanted - take, 3)
     db.flush()
     db.expire(order)
-    done = all(sum(still_reserved(one) for one in item.reservations) <= _EPSILON
-               for item in order.lines)
-    if done:
-        order.status = OutboundStatus.SHORT if has_break(order) else OutboundStatus.COMPLETED
-        order.completed_at = get_current_time_gmt()
-    else:
-        order.status = OutboundStatus.IN_PROGRESS
-    db.flush()
+    _advance(db, order)
     message = f'{user} picked line {line.line_number} of order {order.id}: {order.status.value}.'
     logger.info(message)
     return order_status(db, client, order.id)

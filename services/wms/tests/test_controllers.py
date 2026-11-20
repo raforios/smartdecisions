@@ -59,7 +59,8 @@ from schemas.wms_layout import (
     LayoutOut,
     WarehouseLayoutVersionsResponse
 )
-from schemas.wms_outbound import OutboundAccepted, OutboundListResponse, OutboundStatusOut, PickIn
+from schemas.wms_outbound import INVENTORY_BREAK, OutboundAccepted, OutboundListResponse
+from schemas.wms_outbound import OutboundStatusOut, PickIn
 from schemas.wms_stock import Allocation, MoveIn, MovementsResponse, PlacementIn, PlacementProposal
 from schemas.wms_stock import MovesDone, SuggestionsResponse, SwapIn, VehicleIn, VehicleOut
 from schemas.wms_stock import VehiclesResponse
@@ -336,8 +337,8 @@ def test_the_outbound_endpoints_return_their_models(
         target = (order_id, PickIn(line_number = 1)), **common))
 
     assert isinstance(accepted, OutboundAccepted) and isinstance(status, OutboundStatusOut)
-    assert isinstance(listed, OutboundListResponse) and listed.items[0].inventory_break
-    assert isinstance(picked, OutboundStatusOut)
+    assert isinstance(listed, OutboundListResponse) and not listed.items[0].inventory_break
+    assert isinstance(picked, OutboundStatusOut) and picked.reason == INVENTORY_BREAK
     assert audited[-2:] == [('OutboundOrder', 'CREATE'), ('Pick', 'CREATE')]
 
 

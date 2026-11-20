@@ -42,14 +42,18 @@ function listMarkup(order, stock) {
         ${order.inventory_break ? `<p class="site-problem">Quiebre de inventario: no hay existencias para todo lo
             que pide este pedido. VENDER lo recibe como faltante.</p>` : ''}
         <ul class="pick-list">${order.lines.map((line) => {
-            const left = leftOf(line);
+            // While the order is open, what is not set aside yet still waits for stock.
+            const open = !['COMPLETED', 'SHORT'].includes(order.status);
+            const left = leftOf(line) + (open ? line.shortage : 0);
             const done = left <= 0;
             return `<li class="${done ? 'is-done' : ''}" data-line="${line.line_number}">
                 <div class="pick-head">
                     <strong>${productMarkup(line)}</strong>
                     <span>${line.quantity} u.${line.lot ? ` · lote ${escapeHtml(line.lot)}` : ''}</span>
                     ${line.packages ? `<span class="muted small">${line.packages} paq. + ${line.units} u.</span>` : ''}
-                    ${line.shortage > 0 ? `<span class="badge badge-danger">Faltan ${line.shortage}</span>` : ''}
+                    ${line.shortage > 0 ? (open
+                        ? `<span class="badge badge-warn">Por apartar ${line.shortage}</span>`
+                        : `<span class="badge badge-danger">Faltan ${line.shortage}</span>`) : ''}
                 </div>
                 <ol class="pick-spots">${line.locations.map((spot) => `
                     <li><span class="code">${escapeHtml(spot.code)}</span>
@@ -57,7 +61,8 @@ function listMarkup(order, stock) {
                         ${line.lot && spot.lot !== line.lot ? '<span class="badge badge-warn">otro lote</span>' : ''}
                         · <strong>${spot.quantity} u.</strong>
                         ${spot.picked > 0 ? `<span class="muted">(sacado ${spot.picked})</span>` : ''}</li>`).join('')
-                    || '<li class="muted">Nada apartado: no hay existencias.</li>'}</ol>
+                    || `<li class="muted">${open ? 'Nada apartado todavía: se aparta al ubicar lo que llega.'
+                        : 'Nada apartado: no hay existencias.'}</li>`}</ol>
                 ${done ? `<p class="muted small">${line.picked > 0 ? `Sacado: ${line.picked} u.` : ''}</p>` : `
                 <div class="form-actions">
                     <label class="field"><span>Sacado (u.)</span>

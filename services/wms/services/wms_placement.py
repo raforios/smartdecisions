@@ -5,7 +5,8 @@
 
     Without a location dropped on, the proposal starts with the locations
     that already hold the product (its lot first), as a second receipt of a
-    product fills the spaces beside it. Each placement is a movement; a
+    product fills the spaces beside it. Each placement is a movement, and
+    what is placed is set aside for the open orders waiting for it; a
     receipt is completed when every line is placed whole.
 '''
 import math
@@ -28,6 +29,7 @@ from schemas.wms_stock import (
 )
 from services.wms import code_order
 from services.wms_inbound import find_request, inbound_status, placed_of, units_of
+from services.wms_outbound import fill_pending
 from services.wms_stock import (
     Spot,
     fits,
@@ -295,6 +297,7 @@ def place(
                         quantity = round(allocation.quantity, 3),
                         inbound_line_id = line.id, created_by = user))
         db.flush()
+    fill_pending(db, client, request.warehouse, [line.product_id])
     db.expire(request)
     done = all(_pending(one) <= _EPSILON for one in request.lines)
     request.status = InboundStatus.COMPLETED if done else InboundStatus.IN_PROGRESS

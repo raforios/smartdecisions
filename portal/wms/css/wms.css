@@ -249,7 +249,7 @@
 .pick-list > li.is-done { background: var(--bg-alt); }
 .pick-list > li.is-done .pick-head strong { text-decoration: line-through; }
 .pick-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; }
-.pick-head span { color: var(--muted); font-size: var(--fs-table); }
+.pick-head span:not(.badge) { color: var(--muted); font-size: var(--fs-table); }
 .pick-spots { margin: 0.5rem 0; padding-left: 1.2rem; display: grid; gap: 0.25rem; font-size: var(--fs-table); }
 #orderRows tr[data-id] { cursor: pointer; }
 #orderRows tr.is-selected td { background: var(--bg-alt); font-weight: 700; }
