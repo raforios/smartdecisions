@@ -5,8 +5,8 @@
     The sale is replaced: it is cancelled — its invoice at the SIN, with the
     cancellation that already exists — and a new sale is issued with what the
     buyer leaves with, paid with what the first one paid plus the
-    difference, at once and never in instalments. Without an invoice it is only stock and till. A sale with a
-    part on credit is never exchanged.
+    difference, at once and never in instalments. Without an invoice it is
+    only stock and till. A sale with a part on credit is never exchanged.
 '''
 from enum import Enum
 
