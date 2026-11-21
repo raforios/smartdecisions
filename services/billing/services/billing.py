@@ -199,9 +199,11 @@ def save_settings(
             SettingsResponse: What was stored.
     '''
     existing = find_shop(db, owner)
-    # The record has no expense nor order series: an existing shop keeps its own.
-    kept = ({'expense_series': existing.expense_series, 'order_series': existing.order_series}
-            if existing else {})
+    # The record has no expense nor order series, nor the returns: an existing
+    # shop keeps its own.
+    kept = ({field: getattr(existing, field) for field in (
+        'expense_series', 'order_series', 'returns_enabled', 'exchanges_enabled',
+        'return_window_hours')} if existing else {})
     save_shop(db, owner, ShopIn(
         trade_name = settings.trade_name, sale_series = settings.sale_series,
         purchase_series = settings.purchase_series,

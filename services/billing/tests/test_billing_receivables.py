@@ -34,6 +34,7 @@ from schemas.billing_receivables import (
     ReceivableOut,
     ReceivablesResponse
 )
+from schemas.billing_returns import ReturnError
 from services import (
     billing_bridge,
     billing_cash,
@@ -51,8 +52,6 @@ from tests.test_billing import ( # pylint: disable=unused-import
 )
 from tests.test_billing_returns import ( # pylint: disable=unused-import
     _adjustments,
-    _cancel,
-    _cancellations,
     _return
 )
 from tests.test_billing_sale_invoice import _invoicing_shop, _sent # pylint: disable=unused-import
@@ -249,39 +248,15 @@ def _invoiced_credit_sale(db):
                         InstallmentIn(due_date = _days(45), amount = 75.0)]), CASHIER)
 
 
-def test_a_return_takes_off_the_debt_first_from_the_last_instalment(
+def test_a_sale_on_credit_is_not_returned(
     db,
     sent, # pylint: disable=unused-argument
-    adjustments, # pylint: disable=unused-argument
-    cancellations # pylint: disable=unused-argument
+    adjustments
 ):
-    '''Bs 120 still owed: a return of 100 leaves the till alone and owes 20;
-    cancelling the note gives the debt back.'''
+    '''Owed or collected, nothing goes to the SIN and the account stays as it was.'''
     sale = _invoiced_credit_sale(db)
-    billing_receivables.collect(db, OWNER, sale.receivable_id,
-                                CollectionIn(installment_number = 1, amount = 30.0), CASHIER)
-    note = _return(db, sale.sale_id)
-    assert [(refund.method, refund.amount) for refund in note.refunds] == [(CREDIT, 100.0)]
-    account = billing_receivables.get_receivable(db, OWNER, sale.receivable_id)
-    assert [part.balance for part in account.installments] == [20.0, 0.0]
-    assert account.balance == 20.0
-    _cancel(db, note)
-    assert billing_receivables.get_receivable(db, OWNER, sale.receivable_id).balance == 120.0
-
-
-def test_only_what_exceeds_the_debt_leaves_the_till(
-    db,
-    sent, # pylint: disable=unused-argument
-    adjustments # pylint: disable=unused-argument
-):
-    '''Bs 30 still owed: a return of 100 takes those 30 and gives 70 back in cash.'''
-    sale = _invoiced_credit_sale(db)
-    for number, amount in ((1, 75.0), (2, 45.0)):
-        billing_receivables.collect(db, OWNER, sale.receivable_id,
-                                    CollectionIn(installment_number = number, amount = amount),
-                                    CASHIER)
-    note = _return(db, sale.sale_id)
-    assert [(refund.method, refund.amount) for refund in note.refunds] == \
-        [(CREDIT, 30.0), (CASH, 70.0)]
-    assert billing_receivables.get_receivable(db, OWNER, sale.receivable_id).status is \
-        AccountStatus.PAID
+    with pytest.raises(InvalidInputError) as refused:
+        _return(db, sale.sale_id)
+    assert refused.value.detail == ReturnError.RETURN_ON_CREDIT_SALE.value
+    assert not adjustments
+    assert billing_receivables.get_receivable(db, OWNER, sale.receivable_id).balance == 150.0

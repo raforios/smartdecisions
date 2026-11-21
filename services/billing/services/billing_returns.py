@@ -10,6 +10,9 @@
     the money goes back by the means the buyer paid with; the cash part leaves
     the till of whoever gives it back.
 
+    A shop takes returns only with its switch on and within the hours it
+    chose after the sale; a sale on credit is not returned.
+
     A note can be cancelled at the SIN until the ninth of the next month, as
     an invoice can; that undoes the return the other way round.
 
@@ -18,7 +21,7 @@
 '''
 import gzip
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -73,11 +76,11 @@ from services.billing_cash import (
     require_till_open
 )
 from services.billing_credit_note_xml import as_sold_line, build_credit_note_xml
-from services.billing_receivables import split_refund
+from services.billing_payments import split_refund
 from services.billing_invoicing import cancellation_deadline, invoice_lines, qr_svg
 from services.billing_mail import CreditNoteMail, send_credit_note, send_credit_note_cancellation
 from services.billing_sales import read_sale, sale_out
-from services.billing_shop import take_credit_note_number
+from services.billing_shop import shop_of, take_credit_note_number
 from services.billing_siat import build_cuf, siat_stamp, sin_qr_url
 from services.billing_siat_client import Emitter, InvoiceCancellation, InvoiceSubmission
 from services.billing_siat_codes import current_codes, emitter_for, get_catalog
@@ -308,11 +311,17 @@ def _invoice_details(
             for detail in invoice_lines(line, products.get(line.sku, {}))]
 
 
-def _check_returnable(stored: dict[str, Any] | None) -> SaleInvoice:
+def _check_returnable(
+    db: Session,
+    owner: str,
+    stored: dict[str, Any] | None
+) -> SaleInvoice:
     '''
         The invoice a return adjusts, or why the sale cannot be returned.
 
         Args:
+            db (Session): The database session.
+            owner (str): The shop.
             stored (dict[str, Any] | None): The sale as stored.
 
         Returns:
@@ -320,13 +329,22 @@ def _check_returnable(stored: dict[str, Any] | None) -> SaleInvoice:
 
         Raises:
             RegisterNotFoundError: No such sale in this shop.
-            InvalidInputError: Cancelled, never invoiced, an invoice the SIN
+            InvalidInputError: The shop takes no returns, cancelled, past the
+                shop's window, on credit, never invoiced, an invoice the SIN
                 does not hold as accepted, or eighteen months past it.
     '''
     if stored is None:
         raise RegisterNotFoundError(detail = BillingError.SALE_NOT_FOUND.value)
+    shop = shop_of(db, owner)
+    if not shop.returns_enabled:
+        raise InvalidInputError(detail = ReturnError.RETURNS_DISABLED.value)
     if stored['status'] != SaleStatus.ISSUED.value:
         raise InvalidInputError(detail = ReturnError.SALE_CANCELLED.value)
+    if get_current_time_gmt() > (datetime.fromisoformat(stored['created_at'])
+                                 + timedelta(hours = shop.return_window_hours)):
+        raise InvalidInputError(detail = ReturnError.RETURN_WINDOW_PASSED.value)
+    if any(part['method'] == PaymentMethod.CREDIT.value for part in stored_payments(stored)):
+        raise InvalidInputError(detail = ReturnError.RETURN_ON_CREDIT_SALE.value)
     if not stored.get('invoice'):
         raise InvalidInputError(detail = BillingError.SALE_NOT_INVOICED.value)
     invoice = SaleInvoice(**stored['invoice'])
@@ -481,10 +499,10 @@ def return_sale(
             ServiceUnavailableError: The SIAT is unreachable; nothing changed.
     '''
     stored = read_sale(db, owner, request.sale_id)
-    _check_returnable(stored)
+    _check_returnable(db, owner, stored)
     lines = _returned_lines(stored, request)
     amount = round(sum(line.total for line in lines), MONEY_DECIMALS)
-    refunds = split_refund(db, stored, amount)
+    refunds = split_refund(stored, amount)
     cash = cash_of(refunds)
     # Before the SIN: a return the drawer cannot pay must not reach it.
     session_id = require_sale_session(db, owner, returned_by)

@@ -22,6 +22,9 @@ INSERT INTO billing_parameters (code, value_type, value, description)
 VALUES ('BILLING_VAT_RATE', 'NUMBER', '0.13', 'Tasa del IVA que la nota de crédito-débito aplica a lo devuelto (`montoEfectivoCreditoDebito`)')
 ON CONFLICT (code) DO UPDATE SET value_type = excluded.value_type, value = excluded.value, description = excluded.description;
 INSERT INTO billing_parameters (code, value_type, value, description)
+VALUES ('BILLING_RETURN_WINDOW_HOURS', 'LIST', '24 48', 'Plazos en horas, desde la venta, entre los que cada comercio elige el suyo para cambios y devoluciones; otro plazo es un desarrollo aparte (Rafael, 12-nov)')
+ON CONFLICT (code) DO UPDATE SET value_type = excluded.value_type, value = excluded.value, description = excluded.description;
+INSERT INTO billing_parameters (code, value_type, value, description)
 VALUES ('BILLING_RETURN_DEADLINE_MONTHS', 'NUMBER', '18', 'Meses desde la factura en que todavía se admite una nota de crédito-débito (RND 102100000011, art. 36)')
 ON CONFLICT (code) DO UPDATE SET value_type = excluded.value_type, value = excluded.value, description = excluded.description;
 INSERT INTO billing_parameters (code, value_type, value, description)

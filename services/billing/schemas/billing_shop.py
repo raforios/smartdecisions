@@ -20,6 +20,7 @@ class ShopError(str, Enum):
     BRANCH_ALREADY_EXISTS = 'BRANCH_ALREADY_EXISTS'
     POINT_OF_SALE_NOT_FOUND = 'POINT_OF_SALE_NOT_FOUND'
     POINT_OF_SALE_ALREADY_EXISTS = 'POINT_OF_SALE_ALREADY_EXISTS'
+    RETURN_WINDOW_INVALID = 'RETURN_WINDOW_INVALID'
 
 
 class ShopIn(BaseModel):
@@ -39,6 +40,12 @@ class ShopIn(BaseModel):
     )
     cash_alert_time: time_type | None = Field(
         None, description = 'Local time after which a till still open is flagged.'
+    )
+    returns_enabled: bool = Field(False, description = 'The shop takes returns.')
+    exchanges_enabled: bool = Field(False, description = 'The shop exchanges products.')
+    return_window_hours: int | None = Field(
+        None, description = ('Hours after the sale for both, one of BILLING_RETURN_WINDOW_HOURS; '
+                             'required when either is on.')
     )
 
 

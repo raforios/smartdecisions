@@ -1,11 +1,12 @@
 '''
     The shop, how it invoices, and its branches and points of sale: a shop is
     created with its head office and point of sale 0, its numbering survives
-    a rename, and one shop never reaches another's branches.
+    a rename, returns and exchanges take one of the windows BearSoft offers,
+    and one shop never reaches another's branches.
 '''
 import pytest
 
-from core.exceptions import RegisterAlreadyExistsError, RegisterNotFoundError
+from core.exceptions import InvalidInputError, RegisterAlreadyExistsError, RegisterNotFoundError
 from schemas.billing_shop import (
     BranchEdit,
     BranchIn,
@@ -39,6 +40,28 @@ def test_saving_the_shop_again_changes_it_and_keeps_its_numbering(db):
     saved = billing_shop.save_shop(db, OWNER, ShopIn(trade_name = 'Central'), MANAGER)
     assert (saved.trade_name, saved.next_sale_number) == ('Central', 42)
     assert billing_shop.get_shop(db, OWNER).updated_at is not None
+
+
+@pytest.mark.parametrize(('returns', 'exchanges', 'hours'), [
+    (True, False, None), (False, True, 36)
+])
+def test_returns_and_exchanges_take_an_offered_window(
+    db,
+    returns,
+    exchanges,
+    hours
+):
+    '''Either on without 24 or 48 hours is refused; with 48 both are kept.'''
+    with pytest.raises(InvalidInputError) as refused:
+        billing_shop.save_shop(db, OWNER, ShopIn(
+            trade_name = 'Central', returns_enabled = returns, exchanges_enabled = exchanges,
+            return_window_hours = hours), MANAGER)
+    assert refused.value.detail == ShopError.RETURN_WINDOW_INVALID.value
+    saved = billing_shop.save_shop(db, OWNER, ShopIn(
+        trade_name = 'Central', returns_enabled = returns, exchanges_enabled = exchanges,
+        return_window_hours = 48), MANAGER)
+    assert (saved.returns_enabled, saved.exchanges_enabled, saved.return_window_hours) == (
+        returns, exchanges, 48)
 
 
 def test_a_shop_not_set_up_answers_with_its_code(db):

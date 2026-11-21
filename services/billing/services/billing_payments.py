@@ -183,3 +183,31 @@ def _paid_parts(sale: Any) -> list[tuple[str, float]]:
         return [(part['method'], part['amount']) for part in stored_payments(sale)]
     return [(part.method.value, part.amount) for part in sale.payments] or \
         [(sale.payment_method.value, sale.total)]
+
+
+def split_refund(
+    stored: dict[str, Any],
+    amount: float
+) -> list[Payment]:
+    '''
+        What a return gives back by each means the sale was paid with, in
+        proportion to what each paid, the last taking the rounding. A sale
+        on credit is never returned, so every means here was paid at once.
+
+        Args:
+            stored (dict[str, Any]): The sale as stored.
+            amount (float): What is returned.
+
+        Returns:
+            list[Payment]: One refund per means with something to give back.
+    '''
+    paid = stored_payments(stored)
+    whole = sum(part['amount'] for part in paid)
+    refunds, left = [], amount
+    for index, part in enumerate(paid):
+        share = (round(left, MONEY_DECIMALS) if index == len(paid) - 1
+                 else round(amount * part['amount'] / whole, MONEY_DECIMALS))
+        left -= share
+        if share > 0:
+            refunds.append(Payment(method = part['method'], amount = share))
+    return refunds

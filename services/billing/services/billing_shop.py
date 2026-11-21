@@ -11,9 +11,9 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.exceptions import RegisterAlreadyExistsError, RegisterNotFoundError
+from core.exceptions import InvalidInputError, RegisterAlreadyExistsError, RegisterNotFoundError
 from core.logger_config import custom_logger as logger
-from core.utils import get_current_time_gmt
+from core.utils import get_current_time_gmt, load_parameters
 from models.billing import Branch, InvoiceSettings, PointOfSale, Shop
 from schemas.billing_shop import (
     BranchEdit,
@@ -29,6 +29,11 @@ from schemas.billing_shop import (
     ShopIn,
     ShopOut
 )
+
+# The windows for returns and exchanges a shop chooses from; another is a
+# development of its own.
+RETURN_WINDOWS: list[str] = load_parameters({'BILLING_RETURN_WINDOW_HOURS': list})[
+    'BILLING_RETURN_WINDOW_HOURS']
 
 # The head office and its point of sale, as the SIN numbers them.
 HEAD_OFFICE = 0
@@ -122,7 +127,14 @@ def save_shop(
 
         Returns:
             ShopOut: The shop as stored.
+
+        Raises:
+            InvalidInputError: Returns or exchanges on without one of the
+                windows BearSoft offers.
     '''
+    if (data.returns_enabled or data.exchanges_enabled) and \
+            str(data.return_window_hours) not in RETURN_WINDOWS:
+        raise InvalidInputError(detail = ShopError.RETURN_WINDOW_INVALID.value)
     shop = find_shop(db, owner)
     if shop is None:
         shop = Shop(owner = owner, **data.model_dump())

@@ -10,7 +10,7 @@
 '''
 import asyncio
 import gzip
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -35,9 +35,10 @@ from schemas.billing_returns import (
 from services import (
     billing_cash,
     billing_invoicing,
-    billing_receivables,
+    billing_payments,
     billing_reports,
     billing_returns,
+    billing_shop,
     billing_siat_codes
 )
 from services import billing_sales
@@ -255,11 +256,13 @@ def test_eighteen_months_after_the_invoice_it_is_too_late(
     adjustments,
     monkeypatch: pytest.MonkeyPatch
 ):
-    '''The deadline is the same day eighteen months later, the shorter month's last day.'''
+    '''The deadline is the same day eighteen months later, the shorter month's last day;
+    it holds even for a shop whose window were longer.'''
     assert billing_returns.return_deadline('2026-08-31T10:00:00.000') == date(2028, 2, 29)
     assert billing_returns.return_deadline('2026-01-15T10:00:00.000') == date(2027, 7, 15)
+    billing_shop.shop_of(db, OWNER).return_window_hours = 24 * 365 * 100
     monkeypatch.setattr(billing_returns, 'get_current_time_gmt',
-                        lambda: datetime(2099, 1, 1))
+                        lambda: datetime(2099, 1, 1, tzinfo = timezone.utc))
 
     with pytest.raises(InvalidInputError) as refused:
         _return(db, sale.sale_id)
@@ -268,12 +271,33 @@ def test_eighteen_months_after_the_invoice_it_is_too_late(
     assert not adjustments
 
 
-def test_a_combined_payment_is_refunded_by_each_means(db):
+def test_a_return_needs_the_switch_on_and_the_shops_window(
+    db,
+    sale,
+    adjustments,
+    monkeypatch: pytest.MonkeyPatch
+):
+    '''Switched off, refused; an hour past the 48 the shop chose, refused too.'''
+    shop = billing_shop.shop_of(db, OWNER)
+    shop.returns_enabled = False
+    with pytest.raises(InvalidInputError) as off:
+        _return(db, sale.sale_id)
+    assert off.value.detail == ReturnError.RETURNS_DISABLED.value
+    shop.returns_enabled = True
+    late = datetime.fromisoformat(sale.created_at) + timedelta(hours = 49)
+    monkeypatch.setattr(billing_returns, 'get_current_time_gmt', lambda: late)
+    with pytest.raises(InvalidInputError) as passed:
+        _return(db, sale.sale_id)
+    assert passed.value.detail == ReturnError.RETURN_WINDOW_PASSED.value
+    assert not adjustments
+
+
+def test_a_combined_payment_is_refunded_by_each_means():
     '''Each means gets back its share; the last takes the rounding.'''
     stored = {'total': 300.0, 'payments': [{'method': 'CASH', 'amount': 100.0},
                                            {'method': 'BANK_TRANSFER', 'amount': 200.0}]}
 
-    refunds = billing_receivables.split_refund(db, stored, 100.0)
+    refunds = billing_payments.split_refund(stored, 100.0)
 
     assert [(refund.method.value, refund.amount) for refund in refunds] == [
         ('CASH', 33.33), ('BANK_TRANSFER', 66.67)]

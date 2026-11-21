@@ -47,6 +47,7 @@ from services import (
     billing_customers,
     billing_invoicing,
     billing_sales,
+    billing_shop,
     billing_siat_codes
 )
 from services import billing_siat_client as siat_client
@@ -106,7 +107,8 @@ def _invoicing_shop(
     homologated = True
 ):
     '''
-        A shop that invoices, with one stocked product and its legends synced.
+        A shop that invoices and takes returns within 48 hours, with one
+        stocked product and its legends synced.
 
         Args:
             db: The resource.
@@ -116,6 +118,8 @@ def _invoicing_shop(
         trade_name = 'Consultora Demo', document = '4746720010', municipality = 'La Paz',
         invoicing_enabled = True
     ))
+    shop = billing_shop.shop_of(db, OWNER)
+    shop.returns_enabled, shop.return_window_hours = True, 48
     codes = {'sin_activity_code': ACTIVITY, 'sin_product_code': '83131',
              'sin_unit_code': 58} if homologated else {}
     billing.create_product(db, OWNER, ProductIn(

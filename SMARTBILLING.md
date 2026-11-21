@@ -88,9 +88,10 @@ venta o de la devolución abierta; aviso al comprador por correo.
   (compras con proveedor registrado, órdenes por el mínimo recibidas por
   partes, compra a crédito) y el 7 (egresos con boleta y categoría, la caja
   sin movimientos propios, la compra pagada al contado con su egreso y el
-  pago de cuotas de las cuentas por pagar). Siguen el 7c (correcciones
-  de Rafael a los egresos, 12-nov) y el 5b (cambios y devoluciones). En pausa
-  desde el 12-nov por el WMS. Sin desplegar; al
+  pago de cuotas de las cuentas por pagar) y el 7c (21-nov: la orden de compra
+  con fecha de entrega y plan de pagos, las boletas de pago con sus estados,
+  la apertura de caja bloqueada por lo vencido y los tipos de egreso que
+  exigen factura). Sigue el 5b (cambios y devoluciones). Sin desplegar; al
   desplegarlo se comprueba en vivo que lo ya probado con el SIN sigue igual
   sobre las tablas nuevas.
 

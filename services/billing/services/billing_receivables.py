@@ -10,7 +10,6 @@
     they are. A return takes off what the sale still owes before anything
     leaves a till.
 '''
-from typing import Any
 
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
@@ -32,7 +31,7 @@ from schemas.billing_receivables import (
     ReceivableOut,
     ReceivablesResponse
 )
-from services.billing import MONEY_DECIMALS, stored_payments
+from services.billing import MONEY_DECIMALS
 from services.billing_cash import require_sale_session
 from services.billing_receivable_records import (
     balance_of,
@@ -100,50 +99,6 @@ def check_plan(
         error_msg = f'Instalments add up to {planned} for {amount} on credit.'
         logger.warning(error_msg)
         raise InvalidInputError(detail = ReceivableError.INSTALLMENTS_DO_NOT_ADD_UP.value)
-
-
-def split_refund(
-    db: Session,
-    stored: dict[str, Any],
-    amount: float
-) -> list[Payment]:
-    '''
-        What a return gives back by each means: on a sale
-        on credit, first what it still owes is taken off (a CREDIT refund);
-        the rest goes back by the means paid at once, in proportion to what
-        each paid, the last taking the rounding. A sale paid only on credit
-        and already collected gives the excess back in cash, the way the
-        collections came into the tills.
-
-        Args:
-            db (Session): The database session.
-            stored (dict[str, Any]): The sale as stored.
-            amount (float): What is returned.
-
-        Returns:
-            list[Payment]: One refund per means with something to give back.
-    '''
-    receivable = (db.get(Receivable, int(stored['receivable_id']))
-                  if stored.get('receivable_id') else None)
-    on_credit = round(min(amount, max(balance_of(receivable), 0.0)), MONEY_DECIMALS) \
-        if receivable is not None else 0.0
-    refunds = [Payment(method = PaymentMethod.CREDIT, amount = on_credit)] if on_credit else []
-    rest = round(amount - on_credit, MONEY_DECIMALS)
-    paid = [part for part in stored_payments(stored)
-            if part['method'] != PaymentMethod.CREDIT.value]
-    if rest <= 0:
-        return refunds
-    if not paid:
-        return refunds + [Payment(method = PaymentMethod.CASH, amount = rest)]
-    whole = sum(part['amount'] for part in paid)
-    left = rest
-    for index, part in enumerate(paid):
-        share = (round(left, MONEY_DECIMALS) if index == len(paid) - 1
-                 else round(rest * part['amount'] / whole, MONEY_DECIMALS))
-        left -= share
-        if share > 0:
-            refunds.append(Payment(method = part['method'], amount = share))
-    return refunds
 
 
 def require_no_collections(
