@@ -127,8 +127,7 @@ class InventoryAdjustment(Base):  # pylint: disable=too-few-public-methods
 
 class Transfer(Base):  # pylint: disable=too-few-public-methods
     '''
-        Units sent from one branch to another, out and in at once
-        (Rafael, 4-oct: «no lo compliques»).
+        Units sent from one branch to another, out and in at once (kept simple on purpose).
     '''
     __tablename__ = 'billing_transfers'
     __table_args__ = (CheckConstraint('from_branch_id <> to_branch_id',

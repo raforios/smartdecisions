@@ -67,7 +67,7 @@ CODES = SiatCodesOut(branch = 0, point_of_sale = 0, cuis = 'CUIS1',
                      cuis_valid_until = '2099-01-01T00:00:00-04:00', cufd = 'CUFD1',
                      control_code = 'A19E23EF34124CD', cufd_valid_until = '2099-01-01',
                      address = 'Calle 1')
-# A slice of the SIN's PAYMENT_METHODS, spelled as the pilot sent it on 27-oct.
+# A slice of the SIN's PAYMENT_METHODS, spelled as the pilot sent it.
 PAYMENT_CATALOGUE = [CatalogEntry(code = code, description = description) for code, description in (
     ('1', 'EFECTIVO'), ('2', 'TARJETA'), ('5', 'OTROS'), ('7', 'TRANSFERENCIA BANCARIA'),
     ('10', 'EFECTIVO-TARJETA'), ('13', 'EFECTIVO – TRANSFERENCIA BANCARIA'),
@@ -267,7 +267,7 @@ def test_a_refused_invoice_leaves_the_sale_standing(
     monkeypatch
 ):
     '''
-        The sale is registered before its invoice (Rafael, 10-nov-2026): the
+        The sale is registered before its invoice: the
         SIN's refusal leaves it with its units sold and its invoice REJECTED,
         with the SIN's messages; nothing is mailed.
     '''
@@ -368,7 +368,7 @@ def test_the_cuf_of_the_manuals_worked_example():
 
 def test_the_cuf_the_pilot_expected():
     '''
-        The pilot refused this invoice on 26-oct and said which CUF it wanted:
+        The pilot refused this invoice and said which CUF it wanted:
         the sum modulo 11 is 10, which writes a "1", where multiplying by ten
         first wrote a "0". The manual's example does not tell them apart.
     '''

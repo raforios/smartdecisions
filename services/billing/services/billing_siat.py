@@ -61,8 +61,8 @@ def check_digit(
 
         The SIN calls it with `x10 = false`, so the digit is the plain sum
         modulo 11 and not `((sum * 10) % 11) % 10`. The two agree on many
-        chains, the worked example among them; the pilot rejected a CUF on
-        26-oct where they did not.
+        chains, the worked example among them; the pilot rejected a CUF where
+        they did not.
 
         Args:
             chain (str): Chain of digits to verify.

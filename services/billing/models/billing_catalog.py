@@ -3,7 +3,7 @@
 
     One table of suppliers, with types the shop defines: the laboratory that
     makes a product is a supplier whose type can manufacture, and the one the
-    shop buys from is a supplier too (Rafael, 10-nov-2026). Which supplier
+    shop buys from is a supplier too. Which supplier
     offers which product is kept whether or not it was ever bought.
 '''
 from sqlalchemy import Boolean, Column, DateTime, Integer, String, Text, UniqueConstraint

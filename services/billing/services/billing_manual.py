@@ -6,7 +6,7 @@
     A transcribed invoice is a sale like any other — it takes its units out
     of the shelf and the buyer goes into the customer master — except that it
     takes no till, since its cash was counted when the till closed (a
-    difference is explained in the closing note, Rafael, 30-oct-2026), and
+    difference is explained in the closing note), and
     that it charges what the paper says. Its invoice carries the paper's
     number and moment, the CAFC, and the CUFD in force when the contingency
     began.

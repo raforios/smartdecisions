@@ -30,8 +30,11 @@ class PayablePaymentIn(BaseModel):
     '''
     installment_number: int = Field(..., ge = 1)
     amount: float = Field(..., gt = 0)
+    category_id: int = Field(..., ge = 1, description = 'The type of expense, a supplier payment.')
     payment_method: PaymentMethod = Field(
-        ..., description = "CASH leaves the payer's open till; never CREDIT."
+        PaymentMethod.CASH, description = (
+            "Cash by default, from the payer's open till; any other way needs the till open too. "
+            'Never CREDIT.')
     )
     document_number: str | None = Field(
         None, max_length = 60, description = "The supplier's receipt."

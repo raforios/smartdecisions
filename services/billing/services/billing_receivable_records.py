@@ -7,8 +7,7 @@
     collected. What is owed is never stored: it comes from the instalments
     and their active collections. Reading a till's collections lives here
     too, so the till counts the cash collected without knowing the accounts.
-    A return of a sale on credit is taken off what it still owes first
-    (Rafael, 11-nov-2026).
+    A return of a sale on credit is taken off what it still owes first.
 '''
 from datetime import date
 from typing import Any

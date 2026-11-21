@@ -7,7 +7,7 @@
     This module derives from the canonical boilerplate
     `services/localization/core/utils.py`. The function names, signatures and
     responsibilities are kept identical so every microservice shares the same
-    contract. BILLING runs on PostgreSQL (Rafael, 10-nov-2026):
+    contract. BILLING runs on PostgreSQL:
 
         - `SQLAlchemyError` answers as a database error, as in LOCALIZATION;
           botocore `ClientError` is still handled, for the queue and the mail.
@@ -48,6 +48,7 @@ from core.exceptions import (
 )
 from core.environment import load_and_validate_env_vars
 from core.db_connection import ENGINE
+from models.billing import Parameter
 
 # Loads the environment variables this module needs
 ENV_VARS = load_and_validate_env_vars(
@@ -224,7 +225,7 @@ async def _process_and_send_usage_log(
         log_data_json = json.dumps(
             log_data.model_dump(by_alias = True), cls = CustomJSONEncoder
         )
-        # Awaited, not scheduled (Rafael, 19-oct-2026): Lambda freezes as soon
+        # Awaited, not scheduled: Lambda freezes as soon
         # as the response leaves, and a background task could die unsent.
         await send_usage_log(json.loads(log_data_json), authorization)
     except TypeError as e:
@@ -387,7 +388,7 @@ def _resolve_audit_entity(
         The audit service requires a string entity_id, so '0' is used as a
         neutral fallback for bulk / value-less results. `id_field` names the
         field that identifies the entity (an account's `account_code`); without
-        it, the usual names are tried, as before (Rafael, 22-oct-2026).
+        it, the usual names are tried, as before.
     '''
     candidate_keys = ((id_field,) if id_field else ()) + ('id', 'run_id', 'dataset_id', 'client_id')
 
@@ -466,7 +467,7 @@ def audit_event(
         ):
             result = await func(*args, **kwargs)
             # Awaited before answering: in Lambda a scheduled task can be
-            # frozen with the function and the audit record lost (19-oct-2026).
+            # frozen with the function and the audit record lost.
             await send_audit_event(
                 _audit_payload(result, kwargs, spec),
                 _caller_authorization(kwargs.get('request'))
@@ -497,8 +498,8 @@ def _caller_authorization(request: Request | None) -> str | None:
 def _caller_email(request: Request | None) -> str | None:
     '''
         The e-mail of whoever signed in and made the call: the person a log
-        records, never the company that owns the data (Rafael, 23-oct-2026:
-        by the user we know the company, not the other way round).
+        records, never the company that owns the data (by the user we know the
+        company, not the other way round).
 
         The token was already validated by the route, so its claims are only
         read here, not checked again.
@@ -531,7 +532,7 @@ def _caller_email(request: Request | None) -> str | None:
 #
 # The table is read with the Lambda's own role, once per container, the first
 # time a module asks: no HTTP, no token, no other service. In a service on
-# PostgreSQL (Rafael, 10-nov-2026) the table is the model's, in its own
+# PostgreSQL the table is the model's, in its own
 # database, read through the service's engine. A value changed in
 # the table is used by every container that starts after the change, with no
 # release. Like an environment variable, a missing or malformed value stops
@@ -555,8 +556,6 @@ def _read_service_parameters() -> dict[str, Any]:
     # Read on import, before the service creates its tables on startup: on a
     # first deploy the table is created here, and stays empty until the
     # INSERT of docs/parametros.md is applied.
-    # Imported here: the models import this module for their timestamps.
-    from models.billing import Parameter  # pylint: disable=import-outside-toplevel
     Parameter.__table__.create(ENGINE, checkfirst = True)
     with Session(ENGINE) as db:
         rows = db.execute(select(Parameter.code, Parameter.value)).all()

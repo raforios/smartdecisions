@@ -6,8 +6,7 @@
     The initial inventory is an adjustment INITIAL_LOAD (step 2 of the shop's
     flow): each line creates a lot, its arrival on the card and its balance.
     Any other adjustment moves units of a lot that exists; a transfer takes
-    them out of one branch and puts them in another in the same operation
-    (Rafael, 4-oct: «no lo compliques»).
+    them out of one branch and puts them in another in the same operation (kept simple on purpose).
 '''
 from datetime import datetime, time
 

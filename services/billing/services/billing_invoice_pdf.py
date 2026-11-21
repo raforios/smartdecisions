@@ -5,7 +5,7 @@
     It is the same roll the till prints (`portal/billing/js/pages/TicketPrinter.js`),
     80 mm wide and as long as the invoice, so what the buyer gets by mail and
     on paper read alike. Every word on it is a parameter of
-    `billing_parameters` (Rafael, 28-oct-2026): only the spelling of numbers,
+    `billing_parameters`: only the spelling of numbers,
     which is a conversion and not a choice, lives here.
 
     The PDF's core font covers Latin-1 only. The SIN's catalogues write dashes

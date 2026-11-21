@@ -208,7 +208,7 @@ def issue_invoice(
         Returns:
             IssuedInvoice: The invoice — accepted, issued offline, or REJECTED
                 with the SIN's messages: the sale is registered before its
-                invoice, and a refusal does not undo it (Rafael, 10-nov-2026).
+                invoice, and a refusal does not undo it.
     '''
     emitter = plan.emitter
     number = number or take_invoice_number(db, owner, emitter.branch,

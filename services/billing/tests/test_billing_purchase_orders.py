@@ -40,7 +40,8 @@ from tests.test_billing import ( # pylint: disable=unused-import
     _laboratory,
     _receive,
     _register,
-    _sell
+    _sell,
+    _supplier_payment
 )
 
 orders = billing_purchase_orders
@@ -72,7 +73,7 @@ def _receive_against(
     '''Receives `quantity` units against an order.'''
     return billing_purchases.receive_purchase(db, OWNER, PurchaseNoteIn(
         supplier_id = supplier_id or _laboratory(db), purchase_order_id = order_id,
-        payment_method = PaymentMethod.BANK_TRANSFER,
+        payment_method = PaymentMethod.BANK_TRANSFER, expense_category_id = _supplier_payment(db),
         lines = [PurchaseLineIn(sku = 'PARA500', quantity = quantity, unit_cost = 3.0,
                                 sale_price = 6.0)]), CASHIER)
 

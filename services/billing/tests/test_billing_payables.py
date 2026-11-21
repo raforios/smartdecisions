@@ -32,7 +32,8 @@ from tests.test_billing import ( # pylint: disable=unused-import
     OWNER,
     _database,
     _laboratory,
-    _register
+    _register,
+    _supplier_payment
 )
 from tests.test_controllers import _audited # pylint: disable=unused-import
 
@@ -86,7 +87,8 @@ def _pay(
 ) -> PayableOut:
     '''Pays part of an instalment as the cashier.'''
     return billing_payables.pay_installment(db, OWNER, payable_id, PayablePaymentIn(
-        installment_number = number, amount = amount, payment_method = method), CASHIER)
+        installment_number = number, amount = amount, category_id = _supplier_payment(db),
+        payment_method = method), CASHIER)
 
 
 def test_paying_every_instalment_settles_the_account(db):
@@ -153,7 +155,7 @@ def test_the_payable_controllers_return_their_models(
                                                          **common))
     paid = asyncio.run(controllers.pay_installment_controller(
         target = (purchase.payable_id, PayablePaymentIn(
-            installment_number = 1, amount = 30.0,
+            installment_number = 1, amount = 30.0, category_id = _supplier_payment(db),
             payment_method = PaymentMethod.BANK_TRANSFER)), **common))
     assert isinstance(listed, PayablesResponse) and isinstance(one, PayableOut)
     assert paid.status is AccountStatus.PAID

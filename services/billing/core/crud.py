@@ -1,7 +1,7 @@
 '''
     CRUD service
 
-    Taken from LOCALIZATION and TRADE (Rafael, 10-nov-2026). One change: the
+    Taken from LOCALIZATION and TRADE. One change: the
     owner is part of every query (CLAUDE.md §8). A record is looked up by its
     owner and its own key, never by an id alone, so a record of another
     company answers exactly like one that does not exist.

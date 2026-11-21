@@ -116,7 +116,8 @@ from tests.test_billing import ( # pylint: disable=unused-import
     _laboratory,
     _receive,
     _register,
-    _sell
+    _sell,
+    _supplier_payment
 )
 from tests.test_billing_sale_invoice import ( # pylint: disable=unused-import
     BUYER,
@@ -222,7 +223,8 @@ def test_every_expense_action_is_audited_and_returns_its_model(
                     target = (created.category_id, ExpenseCategoryIn(name = 'Insumos')))
     assert renamed.name == 'Insumos'
     listed = _call(expense_controllers.list_expense_categories_controller, db = db)
-    assert isinstance(listed, ExpenseCategoriesResponse) and len(listed.items) == 1
+    assert isinstance(listed, ExpenseCategoriesResponse)
+    assert 'Insumos' in [one.name for one in listed.items]
 
     spent = _call(expense_controllers.add_expense_controller, db = db,
                   expense = ExpenseIn(category_id = created.category_id,
@@ -402,9 +404,9 @@ def test_the_catalogue_endpoints_return_their_models(
                    edit = ProductEdit(sku = 'PARA500', patch = ProductPatch(min_stock = 5)))
     assert edited.min_stock == 5
 
-    received = _call(billing_controllers.receive_purchase_controller,
+    received = _call(billing_controllers.receive_purchase_controller, current_user = CASHIER,
                      db = db, note = PurchaseNoteIn(
-                         supplier_id = _laboratory(db),
+                         supplier_id = _laboratory(db), expense_category_id = _supplier_payment(db),
                          payment_method = PaymentMethod.BANK_TRANSFER, lines = [PurchaseLineIn(
                              sku = 'PARA500', quantity = 10, unit_cost = 3.0,
                              sale_price = 6.0, expiry_date = LATER)]))

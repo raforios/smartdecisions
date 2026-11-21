@@ -2,18 +2,18 @@
     Billing: the column types every table of the relational model shares, so
     money, quantities, times and states are stored the same way everywhere.
 
-    Money is exact in the database and float in Python, as the services use
-    it. A state is a PostgreSQL ENUM type named after its schema enum
-    (Rafael, 11-nov-2026): adding a value to one already created is a schema
-    change, done with Alembic when it comes.
+    Money is exact in the database and float in Python, as the services use it.
+    A state is a PostgreSQL ENUM type named after its schema enum: adding a
+    value to one already created is a schema change, done with Alembic when it
+    comes.
 '''
 import re
 from datetime import datetime
 from enum import Enum as PyEnum
 
+from core.db_connection import TIMEZONE
 from sqlalchemy import Column, DateTime, Enum, ForeignKey, Integer, Numeric, String, func
 
-from core.utils import get_current_time_gmt
 
 # An AUTH e-mail, or the company (`client`) of the token.
 USER_LENGTH = 120
@@ -47,11 +47,10 @@ def enum_of(kind: type[PyEnum]) -> Enum:
 
 def created_stamp() -> Column:
     '''
-        When the row was written, in the target timezone; the database's own
-        clock when a row comes from SQL applied by hand (the parameters seed).
+        When the row was written, by the database's own clock, in the
+        service's zone (the session's, `core/db_connection.py`).
     '''
-    return Column(DateTime(timezone = True), nullable = False, default = get_current_time_gmt,
-                  server_default = func.now())
+    return Column(DateTime(timezone = True), nullable = False, server_default = func.now())
 
 
 def parent(
@@ -97,5 +96,5 @@ def stored_time(stamp: datetime | None) -> str | None:
     if stamp is None:
         return None
     if stamp.tzinfo is None:
-        stamp = stamp.replace(tzinfo = get_current_time_gmt().tzinfo)
+        stamp = stamp.replace(tzinfo = TIMEZONE)
     return stamp.isoformat()

@@ -1,7 +1,7 @@
 '''
     Billing Models: customers, sales, invoices and credit notes.
 
-    The sale is registered before it is invoiced (Rafael, 10-nov-2026): its
+    The sale is registered before it is invoiced: its
     invoice is a row of its own, 0..1 per sale — it exists only when the
     buyer asks for one — and is born PENDING. Each unit sold points to the
     movement of the stock card it left with, at the price of that moment;

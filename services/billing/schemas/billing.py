@@ -158,9 +158,8 @@ class Payment(BaseModel):
 
 # What each of them is called in the SIN's `codigoMetodoPago` parameter, as a
 # single method; a combination is looked up by these in the synchronised
-# catalogue. The old `QR` travelled as OTROS, which the SIN does not combine
-# with anything — the reason transfer and wallet replaced it (Rafael,
-# 28-oct-2026).
+# catalogue. There is no QR method: it would travel as OTROS, which the SIN
+# does not combine with anything, so transfer and wallet stand for it.
 SIN_PAYMENT_CASH: int = 1
 SIN_PAYMENT_CARD: int = 2
 SIN_PAYMENT_TRANSFER: int = 7
@@ -201,8 +200,7 @@ class TicketWidth(str, Enum):
 class ProductUnit(str, Enum):
     '''
         The units a product is sold in: a closed catalogue, the same codes
-        SmartDecisions keeps, so a product travels to its master as it is
-        (Rafael, 6-nov-2026).
+        SmartDecisions keeps, so a product travels to its master as it is.
     '''
     UNIT = 'UNIT'
     PACK = 'PACK'
@@ -377,8 +375,13 @@ class PurchaseNoteIn(BaseModel):
     '''
     supplier_id: int = Field(..., description = 'A supplier already registered, with its NIT.')
     payment_method: PaymentMethod = Field(
-        ..., description = ('CREDIT with its instalments opens an account payable; any other '
-                            'pays it on the spot with an expense, in cash from the open till.')
+        PaymentMethod.CASH, description = (
+            'Cash by default. CREDIT with its instalments opens an account payable; any other '
+            'pays it on the spot with an expense of `expense_category_id`, in cash from the open '
+            'till. Nothing is received without an open till.')
+    )
+    expense_category_id: int | None = Field(
+        None, ge = 1, description = 'The type of the expense that pays it, unless on credit.'
     )
     purchase_order_id: str | None = Field(
         None, max_length = 20, description = 'The confirmed order it is received against, if any.'
@@ -633,7 +636,7 @@ class BillingSettings(BaseModel):
     # --- SmartDecisions ----------------------------------------------------------
     # Off by default: the products are sold apart and neither depends on the
     # other. On, every sale issued and every product saved also reaches the
-    # shop's SmartDecisions as it happens (Rafael, 6-nov-2026).
+    # shop's SmartDecisions as it happens.
     send_to_smartdecisions: bool = Field(
         False,
         description = 'Send each sale and each product to SmartDecisions as it happens.'

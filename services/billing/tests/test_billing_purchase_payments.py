@@ -20,7 +20,8 @@ from tests.test_billing import ( # pylint: disable=unused-import
     OWNER,
     _database,
     _laboratory,
-    _register
+    _register,
+    _supplier_payment
 )
 from tests.test_billing_payables import _plan
 
@@ -37,7 +38,8 @@ def _buy(
     '''The cashier receives the lines from the laboratory, paid as given.'''
     return billing_purchases.receive_purchase(db, OWNER, PurchaseNoteIn(
         supplier_id = _laboratory(db), payment_method = method, invoice_number = 'F-9',
-        lines = LINES, installments = installments), CASHIER)
+        expense_category_id = _supplier_payment(db), lines = LINES,
+        installments = installments), CASHIER)
 
 
 def _till_with(
@@ -53,7 +55,7 @@ def _till_with(
 
 
 def test_a_purchase_on_the_spot_is_paid_with_its_expense(db):
-    '''By transfer: its expense points to it, carries its invoice, and stays.'''
+    '''By transfer: its expense points to it, carries its type, invoice and till, and stays.'''
     _register(db)
     purchase = _buy(db, PaymentMethod.BANK_TRANSFER)
 
@@ -61,21 +63,23 @@ def test_a_purchase_on_the_spot_is_paid_with_its_expense(db):
     expense = billing_expenses.get_expense(db, OWNER, purchase.expense_id)
     assert (expense.purchase_id, expense.amount, expense.document_number) == (
         purchase.purchase_id, 40.0, 'F-9')
-    assert expense.category_id is None and expense.cash_session_id is None
+    assert expense.category_id == _supplier_payment(db)
+    assert expense.cash_session_id == billing_cash.current_session(db, OWNER, CASHIER).session_id
     with pytest.raises(InvalidInputError) as kept:
         billing_expenses.cancel_expense(db, OWNER, Viewer(CASHIER, True), purchase.expense_id)
     assert kept.value.detail == ExpenseError.EXPENSE_PAYS_PURCHASE.value
 
 
 def test_a_purchase_in_cash_leaves_the_receivers_till(db):
-    '''Bs 100 in the drawer, Bs 40 paid: 60 expected, under no category.'''
+    '''Bs 100 in the drawer, Bs 40 paid: 60 expected, under the supplier-payment type.'''
     _register(db)
     session_id = _till_with(db, 100)
     purchase = _buy(db, PaymentMethod.CASH)
 
     till = billing_cash.get_session(db, OWNER, Viewer(CASHIER, False), session_id)
     assert till.expected_cash == 60
-    assert [(row.category_id, row.total) for row in till.expenses] == [(None, 40.0)]
+    assert [(row.category_id, row.total) for row in till.expenses] == [
+        (_supplier_payment(db), 40.0)]
     assert records.find_purchase(db, OWNER, purchase.purchase_id)['payment_method'] == 'CASH'
 
 
@@ -97,4 +101,22 @@ def test_credit_and_instalments_go_together(db):
     with pytest.raises(InvalidInputError) as no_credit:
         _buy(db, PaymentMethod.BANK_TRANSFER, _plan(40.0))
     assert no_credit.value.detail == ReceivableError.INSTALLMENTS_WITHOUT_CREDIT.value
+    assert not records.shop_purchases(db, OWNER)
+
+
+def test_nothing_is_received_without_an_open_till_nor_paid_without_its_type(db):
+    '''Without a till, not even on credit; on the spot, without a type of expense.'''
+    _register(db)
+    till = billing_cash.current_session(db, OWNER, CASHIER)
+    billing_cash.close_session(db, OWNER, Viewer(CASHIER, False), till.session_id,
+                               CashCloseIn(counted_cash = 0))
+    with pytest.raises(InvalidInputError) as no_till:
+        _buy(db, PaymentMethod.CREDIT, _plan(40.0))
+    assert no_till.value.detail == BillingError.CASH_SESSION_REQUIRED.value
+    billing_cash.open_session(db, OWNER, CASHIER, CashOpenIn(opening_cash = 0))
+    with pytest.raises(InvalidInputError) as no_type:
+        billing_purchases.receive_purchase(db, OWNER, PurchaseNoteIn(
+            supplier_id = _laboratory(db), payment_method = PaymentMethod.BANK_TRANSFER,
+            lines = LINES), CASHIER)
+    assert no_type.value.detail == ExpenseError.EXPENSE_CATEGORY_REQUIRED.value
     assert not records.shop_purchases(db, OWNER)

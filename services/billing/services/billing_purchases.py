@@ -1,12 +1,12 @@
 '''
     Pharmacy billing: the nota de compra (nota de ingreso).
 
-    What a registered supplier delivered (Rafael, 11-nov-2026: no supplier
-    is bought from before it is registered with its NIT). Each line becomes
-    one batch, with the cost it came in at and the price it will sell at —
-    both set by that purchase, because the next delivery of the same product
-    may carry different numbers. The purchase's lines are its lots and its
-    total comes from them (`billing_purchase_records.py`).
+    What a registered supplier delivered (no supplier is bought from before it
+    is registered with its NIT). Each line becomes one batch, with the cost it
+    came in at and the price it will sell at — both set by that purchase,
+    because the next delivery of the same product may carry different numbers.
+    The purchase's lines are its lots and its total comes from them
+    (`billing_purchase_records.py`).
 
     Receiving is the mirror of selling and much simpler: nothing can fail for
     lack of stock, so the note and its batches are written straight through.
@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import InvalidInputError, RegisterNotFoundError
 from core.logger_config import custom_logger as logger
-from models.billing_cash import Payable, PayableInstallment
+from models.billing_cash import ExpenseCategory, Payable, PayableInstallment
 from models.billing_inventory import Purchase
 from models.billing_records import LotItem
 from schemas.billing import (
@@ -35,7 +35,7 @@ from schemas.billing import (
 from schemas.billing_receivables import ReceivableError
 from services.billing_cash import require_cash, require_sale_session
 from services.billing_catalog import supplier_of
-from services.billing_expenses import ExpenseDraft, ExpensePurpose, pay_out
+from services.billing_expenses import ExpenseDraft, ExpensePurpose, active_category, pay_out
 from services.billing_purchase_orders import order_lines_for
 from services.billing_receivables import check_plan
 from services.billing_purchase_records import find_purchase, purchase_record, shop_purchases
@@ -66,16 +66,17 @@ def receive_purchase(
                 not in the catalogue, or no such order.
             InvalidInputError: Against an order not confirmed, of another
                 supplier, that does not ask for a product or less than arrives;
-                on credit without a plan that holds, instalments not on
-                credit, or in cash without an open till that holds the total.
+                no open till; on credit without a plan that holds,
+                instalments not on credit, paid on the spot without an active
+                type of expense, or in cash with not enough in the till.
     '''
     shop = shop_of(db, owner)
     supplier = supplier_of(db, shop, note.supplier_id)
     order_lines = (order_lines_for(db, owner, (note.purchase_order_id, supplier.id), note.lines)
                    if note.purchase_order_id else [None] * len(note.lines))
     # Before anything is received: a payment that does not hold receives nothing.
-    _check_payment(db, owner, note, created_by)
-    branch, _point = working_point(shop)
+    category = _check_payment(db, owner, note, created_by)
+    branch = working_point(shop)[0]
     purchase = Purchase(
         shop_id = shop.id, branch_id = branch.id, supplier_id = supplier.id,
         purchase_order_id = int(note.purchase_order_id) if note.purchase_order_id else None,
@@ -103,7 +104,7 @@ def receive_purchase(
     else:
         paid = pay_out(db, owner, created_by, ExpenseDraft(
             payment_method = note.payment_method, amount = stored['total_cost'],
-            purpose = ExpensePurpose(purchase = purchase),
+            purpose = ExpensePurpose(category = category, purchase = purchase),
             document_number = note.invoice_number, description = stored['number']))
         stored.update(payment_method = note.payment_method.value, expense_id = str(paid.id))
 
@@ -118,11 +119,13 @@ def _check_payment(
     owner: str,
     note: PurchaseNoteIn,
     received_by: str
-) -> None:
+) -> ExpenseCategory | None:
     '''
-        Refuses a purchase whose payment does not hold: on credit it needs
-        its plan, adding up to the total; instalments are only for credit;
-        in cash, the receiver's open till of today must hold the total.
+        Refuses a purchase whose payment does not hold. Nothing is received
+        without the receiver's open till of today. On credit it needs its
+        plan, adding up to the total; instalments are only for credit; paid
+        on the spot it needs the type of its expense and, in cash, the till
+        must hold the total.
 
         Args:
             db (Session): The database session.
@@ -130,21 +133,28 @@ def _check_payment(
             note (PurchaseNoteIn): The purchase as it arrived.
             received_by (str): Who receives and pays it.
 
+        Returns:
+            ExpenseCategory | None: The type of the expense that pays it on
+                the spot; none on credit.
+
         Raises:
-            InvalidInputError: CREDIT_NEEDS_INSTALLMENTS,
-                INSTALLMENTS_WITHOUT_CREDIT, a plan that does not hold, no open
-                till or not enough cash in it.
+            InvalidInputError: No open till, CREDIT_NEEDS_INSTALLMENTS,
+                INSTALLMENTS_WITHOUT_CREDIT, a plan that does not hold, no
+                active type of expense or not enough cash in the till.
     '''
+    session_id = require_sale_session(db, owner, received_by)
     total = sum(line.quantity * line.unit_cost for line in note.lines)
     if note.payment_method is PaymentMethod.CREDIT:
         if not note.installments:
             raise InvalidInputError(detail = ReceivableError.CREDIT_NEEDS_INSTALLMENTS.value)
         check_plan(note.installments, total)
-        return
+        return None
     if note.installments:
         raise InvalidInputError(detail = ReceivableError.INSTALLMENTS_WITHOUT_CREDIT.value)
+    category = active_category(db, shop_of(db, owner), note.expense_category_id)
     if note.payment_method is PaymentMethod.CASH:
-        require_cash(db, owner, require_sale_session(db, owner, received_by), total)
+        require_cash(db, owner, session_id, total)
+    return category
 
 
 def get_purchase(

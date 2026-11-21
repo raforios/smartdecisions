@@ -182,7 +182,7 @@ def issue_sale(
                         if note.installments else None),
         **money
     )
-    # The sale is registered before its invoice (Rafael, 10-nov-2026): a
+    # The sale is registered before its invoice: a
     # refusal of the SIN leaves it standing, with its invoice REJECTED.
     write_item(db, SALES_TABLE, item.__dict__)
     if plan is not None:

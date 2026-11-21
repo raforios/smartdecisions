@@ -226,7 +226,7 @@ def tables_health(
 def tables_health_endpoint() -> TablesHealthResponse:
     '''
         The state of every table this service uses (ADMIN only): the table
-        names stay off the public health check (Rafael, 21-oct-2026).
+        names stay off the public health check.
     '''
     return tables_health(ENGINE, 'billing', MODEL_TABLES + TABLES)
 

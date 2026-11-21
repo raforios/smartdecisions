@@ -4,7 +4,8 @@
     A till keeps no movements of its own: what it should hold at closing comes
     from its opening cash and from the cash sales, instalment collections,
     expenses and refunds that point to it. An expense is recorded whether or
-    not it left a till, with its numbered voucher (boleta de egreso).
+    not it left a till's drawer, always within an open till, with its type
+    and its numbered voucher (boleta de egreso).
 
     A sale on credit opens an account receivable with its plan of
     instalments; a purchase on credit, an account payable, whose instalments
@@ -69,13 +70,11 @@ class ExpenseCategory(Base):  # pylint: disable=too-few-public-methods
 
 class Expense(Base):  # pylint: disable=too-few-public-methods
     '''
-        Money the shop paid, with its voucher number. It pays at most one
-        thing: a purchase on the spot or an instalment of an account payable.
-        Paid with a till's cash, it points to that till.
-
-        A supplier debt needs no category: what it pays already says what it
-        is, and its supplier comes from the purchase. Anything else carries
-        the category the shop chose.
+        Money the shop paid, with its voucher number and the type the shop
+        gave it, a supplier payment included. It pays at most one thing: a
+        purchase on the spot or an instalment of an account payable. It is
+        paid within an open till, whatever the method; only cash leaves it.
+        The supplier of a purchase comes from the purchase.
     '''
     __tablename__ = 'billing_expenses'
     __table_args__ = (
@@ -84,19 +83,16 @@ class Expense(Base):  # pylint: disable=too-few-public-methods
         CheckConstraint('amount > 0', name = 'ck_billing_expense_amount'),
         CheckConstraint('purchase_id IS NULL OR payable_installment_id IS NULL',
                         name = 'ck_billing_expense_pays_one_thing'),
-        CheckConstraint('expense_category_id IS NOT NULL OR purchase_id IS NOT NULL '
-                        'OR payable_installment_id IS NOT NULL',
-                        name = 'ck_billing_expense_says_what'),
     )
 
     id = Column(Integer, primary_key = True, index = True)
     shop_id = parent('billing_shops')
     branch_id = parent('billing_branches')
-    expense_category_id = parent('billing_expense_categories', nullable = True)
+    expense_category_id = parent('billing_expense_categories')
     supplier_id = parent('billing_suppliers', nullable = True)
     purchase_id = parent('billing_purchases', nullable = True)
     payable_installment_id = parent('billing_payable_installments', nullable = True)
-    cash_session_id = parent('billing_cash_sessions', nullable = True)
+    cash_session_id = parent('billing_cash_sessions')
     series = Column(String(10), nullable = False)
     number = Column(Integer, nullable = False)
     payment_method = Column(enum_of(PaymentMethod), nullable = False)
@@ -164,7 +160,7 @@ class Collection(Base):  # pylint: disable=too-few-public-methods
 
     id = Column(Integer, primary_key = True, index = True)
     installment_id = parent('billing_installments')
-    cash_session_id = parent('billing_cash_sessions', nullable = True)
+    cash_session_id = parent('billing_cash_sessions')
     payment_method = Column(enum_of(PaymentMethod), nullable = False)
     amount = Column(money(), nullable = False)
     status = Column(enum_of(MovementStatus), nullable = False, default = MovementStatus.ACTIVE)
@@ -178,11 +174,11 @@ class Collection(Base):  # pylint: disable=too-few-public-methods
 
 class InstallmentAdjustment(Base):  # pylint: disable=too-few-public-methods
     '''
-        What a return took off an instalment of a sale on credit (Rafael,
-        11-nov-2026): the units come back against what is still owed, from
-        the last instalment backwards, and only the excess leaves the till.
-        It counts while its credit note stands: cancelling the note gives the
-        debt back without touching this row.
+        What a return took off an instalment of a sale on credit: the units
+        come back against what is still owed, from the last instalment
+        backwards, and only the excess leaves the till. It counts while its
+        credit note stands: cancelling the note gives the debt back without
+        touching this row.
     '''
     __tablename__ = 'billing_installment_adjustments'
     __table_args__ = (CheckConstraint('amount > 0', name = 'ck_billing_adjustment_amount'),)

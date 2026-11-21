@@ -78,7 +78,7 @@ SERVICE_SYNC = 'sincronizacion'
 SERVICE_ADJUSTMENT = 'ajuste'
 
 # Asked for a CUIS while one is in force, the SIN answers `transaccion` false
-# with this message AND the CUIS in force (checked on the pilot, 26-oct): it is
+# with this message AND the CUIS in force (checked on the pilot): it is
 # the code, not a refusal.
 CUIS_IN_FORCE: Final[int] = 980
 

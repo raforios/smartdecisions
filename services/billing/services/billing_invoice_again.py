@@ -1,7 +1,7 @@
 '''
     Pharmacy billing: issuing again the invoice the SIN refused.
 
-    The sale is registered before its invoice (Rafael, 10-nov-2026), so a
+    The sale is registered before its invoice, so a
     refusal leaves it standing with its invoice REJECTED and the SIN's
     messages. Issuing it again builds the invoice from the stored sale —
     with the buyer corrected when that was the reason — under the same

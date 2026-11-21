@@ -1,5 +1,5 @@
 '''
-    SmartBilling → SmartDecisions, as it happens (Rafael, 6-nov-2026).
+    SmartBilling → SmartDecisions, as it happens.
 
     When a shop turns `send_to_smartdecisions` on, every sale it issues and
     every product it saves also reaches its SmartDecisions: the sale lines go
@@ -7,13 +7,13 @@
     product to its master (`/v1/commercial/products`). A cancellation or a
     return —and undoing either— goes to `/v1/commercial/reversals`: recorded
     apart, with the sale's lines as they now stand, so SmartDecisions counts
-    net sales and still knows what was undone (Rafael, 6-nov-2026). Both are
+    net sales and still knows what was undone. Both are
     built from what BILLING stored, so the state of the sale or the note says
     whether the cancellation or the return still stands.
 
     The request does not go out over HTTP from here: a Lambda freezes as soon
     as it answers, so a call left running after the sale may never leave
-    (seen live on 6-nov). It is queued instead —the path, the body and the
+    (seen live). It is queued instead —the path, the body and the
     cashier's own token, so SmartDecisions files it under the same company— in
     a FIFO queue grouped by shop, which COMMERCIAL drains in order: two sales
     of one shop never rewrite its dataset at the same time. Queuing takes
@@ -93,7 +93,7 @@ def sale_rows(sale: SaleNoteOut) -> list[dict[str, Any]]:
         'date': sale.created_at[:10],
         'order_id': sale.number,
         # The buyer's NIT or CI is the client's code, so SmartDecisions' client
-        # card is the same client BILLING invoices (Rafael, 8-nov-2026).
+        # card is the same client BILLING invoices.
         'pos_id': sale.buyer.document or None,
         'pos_name': sale.buyer.name or None,
         'seller': sale.created_by,
@@ -140,7 +140,7 @@ def product_record(product: ProductOut) -> dict[str, Any]:
     return {
         'sku': product.sku,
         'description': product.description,
-        # The laboratory is who makes the product (Rafael, 8-nov-2026): neither
+        # The laboratory is who makes the product: neither
         # its brand, the name it is sold under, nor its supplier, whom it is
         # bought from on each purchase.
         'manufacturer': product.laboratory,
@@ -365,7 +365,7 @@ def share_product(
 ) -> None:
     '''
         Sends a product just saved to SmartDecisions' master, when the shop
-        wants it. An edit also goes as a correction (Rafael, 8-nov-2026): the
+        wants it. An edit also goes as a correction: the
         master only fills what it lacks on a load, and SmartBilling is where
         the shop's products are kept, so what the shop changed must change
         there too. The load goes first, so a product the master never had is
@@ -476,8 +476,7 @@ def stock_rows(
 ) -> list[dict[str, Any]]:
     '''
         Today's photo of every product on the shelf: units, cost —also without
-        the VAT of invoiced purchases— and the price the next batch sells at
-        (Rafael, 8-nov-2026).
+        the VAT of invoiced purchases— and the price the next batch sells at.
 
         Args:
             db (Session): The database session.

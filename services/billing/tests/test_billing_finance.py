@@ -17,7 +17,8 @@ from tests.test_billing import ( # pylint: disable=unused-import
     _laboratory,
     _receive,
     _register,
-    _sell
+    _sell,
+    _supplier_payment
 )
 from tests.test_billing_bridge import _switch
 from tests.test_billing_returns import ( # pylint: disable=unused-import
@@ -63,11 +64,12 @@ def test_a_month_is_its_accounts_and_its_inventory(db):
 
 def test_an_invoiced_purchase_values_the_shelf_without_its_vat(db):
     '''FINANCE takes the VAT off an invoiced purchase; the inventory must too, or the
-    cost of sales comes out short by that VAT (seen live on 8-nov).'''
+    cost of sales comes out short by that VAT (seen live).'''
     _register(db)
     billing_purchases.receive_purchase(db, OWNER, PurchaseNoteIn(
         supplier_id = _laboratory(db), payment_method = PaymentMethod.BANK_TRANSFER,
-        invoice_number = 'F-1', lines = [PurchaseLineIn(
+        expense_category_id = _supplier_payment(db), invoice_number = 'F-1',
+        lines = [PurchaseLineIn(
             sku = 'PARA500', quantity = 10, unit_cost = 3.0, sale_price = 6.0,
             expiry_date = LATER)]), CASHIER)
     _sell(db, [SaleLineIn(sku = 'PARA500', quantity = 2)])

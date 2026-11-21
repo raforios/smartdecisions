@@ -43,8 +43,7 @@ class ExpenseError(str, Enum):
     EXPENSE_CATEGORY_EXISTS = 'EXPENSE_CATEGORY_EXISTS'
     EXPENSE_ALREADY_CANCELLED = 'EXPENSE_ALREADY_CANCELLED'
     EXPENSE_NOT_YOURS = 'EXPENSE_NOT_YOURS'
-    CASH_EXPENSE_DATED = 'CASH_EXPENSE_DATED'
-    EXPENSE_DATE_AHEAD = 'EXPENSE_DATE_AHEAD'
+    EXPENSE_CATEGORY_REQUIRED = 'EXPENSE_CATEGORY_REQUIRED'
     EXPENSE_PAYS_PURCHASE = 'EXPENSE_PAYS_PURCHASE'
 
 
@@ -102,7 +101,9 @@ class ExpenseIn(BaseModel):
     '''
     category_id: int = Field(..., ge = 1)
     payment_method: PaymentMethod = Field(
-        ..., description = "CASH leaves the payer's open till; never CREDIT."
+        PaymentMethod.CASH, description = (
+            "Cash by default, from the payer's open till; any other way needs the till open too. "
+            'Never CREDIT.')
     )
     amount: float = Field(..., gt = 0)
     supplier_id: int | None = Field(None, ge = 1, description = 'Who was paid, if registered.')
@@ -110,9 +111,6 @@ class ExpenseIn(BaseModel):
         None, max_length = 60, description = 'The receipt or invoice of whoever was paid.'
     )
     description: str | None = Field(None, max_length = 300)
-    expense_date: date | None = Field(
-        None, description = 'Today when not given; a cash expense is always today.'
-    )
 
 
 class ExpenseQuery(BaseModel):

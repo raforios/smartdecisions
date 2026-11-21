@@ -28,8 +28,9 @@ from schemas.billing_payables import (
 )
 from services.billing import MONEY_DECIMALS
 from services.billing_cash_sessions import expense_out
-from services.billing_expenses import ExpenseDraft, ExpensePurpose, pay_out
+from services.billing_expenses import ExpenseDraft, ExpensePurpose, active_category, pay_out
 from services.billing_purchase_records import purchase_record
+from services.billing_shop import shop_of
 
 
 def list_payables(
@@ -107,8 +108,8 @@ def pay_installment(
         Raises:
             RegisterNotFoundError: No such account or instalment.
             InvalidInputError: The account is not open, more than the
-                instalment owes, a payment on credit, no open till or not
-                enough cash in it.
+                instalment owes, an inactive type of expense, a payment on
+                credit, no open till or not enough cash in it.
     '''
     payable = _payable(db, owner, payable_id, lock = True)
     if payable.status is not AccountStatus.OPEN:
@@ -123,7 +124,9 @@ def pay_installment(
     purchase = purchase_record(db, payable.purchase)
     pay_out(db, owner, paid_by, ExpenseDraft(
         payment_method = payment.payment_method, amount = payment.amount,
-        purpose = ExpensePurpose(installment = installment),
+        purpose = ExpensePurpose(category = active_category(db, shop_of(db, owner),
+                                                            payment.category_id),
+                                 installment = installment),
         document_number = payment.document_number,
         description = f'{purchase["number"]} #{installment.number}'))
     db.refresh(installment)

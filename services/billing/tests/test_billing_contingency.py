@@ -310,7 +310,7 @@ def test_a_warning_in_a_validated_package_keeps_the_invoice_valid(
 ):
     '''
         The pilot validated a package (908) with a warning for an offline NIT
-        it could not find (27-oct): the invoice is valid and the warning kept.
+        it could not find: the invoice is valid and the warning kept.
     '''
     note = _sell(offline)
     monkeypatch.setattr(packages, 'validate_package', lambda *_: PackageReceipt(
@@ -413,7 +413,7 @@ def test_a_ci_with_letters_is_refused_before_stock_moves(offline):
 
 def test_a_package_is_a_tar_of_the_xmls_gzipped():
     '''
-        The format the pilot accepted on 27-oct.
+        The format the pilot accepted.
     '''
     archive = packages.pack_invoices([('1.xml', '<a/>'), ('2.xml', '<b/>')])
 

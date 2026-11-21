@@ -1,5 +1,5 @@
 '''
-    A movement of the shelf, told to SmartDecisions (Rafael, 8-nov-2026).
+    A movement of the shelf, told to SmartDecisions.
 
     Every sale, cancellation, return and purchase moves the shelf and the
     money of its month: the financial analysis gets the month again and the

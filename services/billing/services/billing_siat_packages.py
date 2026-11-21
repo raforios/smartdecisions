@@ -7,7 +7,7 @@
     checking that the SIN answers again, registering the significant event and
     sending the invoices issued offline in packages.
 
-    Two facts the documentation does not state and the pilot does (27-oct):
+    Two facts the documentation does not state and the pilot does:
     the package is a TAR of the invoice XMLs, GZIPped; and the event cannot
     start before its CUFD was issued, or the SIN answers 984.
 
@@ -82,7 +82,7 @@ def verify_communication() -> bool:
         Whether the invoicing service of the SIN answers.
 
         The documentation promises the code 926; the pilot answers
-        `transaccion` true and no message at all (27-oct). Either is an answer.
+        `transaccion` true and no message at all. Either is an answer.
 
         Returns:
             bool: True when the SIN answered; an outage is False, not an error.

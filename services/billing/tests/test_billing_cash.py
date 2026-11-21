@@ -129,10 +129,10 @@ def _expense(
         Returns:
             CashSessionOut: The till after the expense.
     '''
-    categories = billing_expenses.list_categories(resource, OWNER).items
-    category_id = (categories[0].category_id if categories else
-                   billing_expenses.create_category(
-                       resource, OWNER, ExpenseCategoryIn(name = 'Servicios')).category_id)
+    services = [one.category_id for one in billing_expenses.list_categories(resource, OWNER).items
+                if one.name == 'Servicios']
+    category_id = services[0] if services else billing_expenses.create_category(
+        resource, OWNER, ExpenseCategoryIn(name = 'Servicios')).category_id
     billing_expenses.add_expense(resource, OWNER, user, ExpenseIn(
         category_id = category_id, payment_method = PaymentMethod.CASH, amount = amount,
         description = 'Luz del mes'))

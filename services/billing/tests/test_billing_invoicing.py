@@ -498,7 +498,7 @@ def test_the_token_travels_with_the_scheme_the_siat_expects(monkeypatch):
     '''
         The pilot answers "API KEY NO VALIDO" to the bare token and
         "COMUNICACION EXITOSA" to `TokenApi <token>` (checked against
-        FacturacionCodigos on 04-oct). Built from the real WSDL on disk.
+        FacturacionCodigos). Built from the real WSDL on disk.
     '''
     monkeypatch.setattr(siat_client, '_clients', {})
 

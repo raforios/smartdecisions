@@ -6,7 +6,7 @@
     the owner of the token first (`shop_of`), and every query goes through
     it. Creating a shop also creates its head office (branch 0), the point of
     sale 0 of it and its invoicing settings, switched off: the shop can sell
-    from the first moment (Rafael, 11-nov-2026).
+    from the first moment.
 '''
 from sqlalchemy import select
 from sqlalchemy.orm import Session

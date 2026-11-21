@@ -181,6 +181,57 @@ El orden de trabajo vive en el plan único,
      de emergencia que no se encontró, el servicio que al final no se
      pagó). Con el pago hecho y la factura o el comprobante del gasto, no
      se anula (Rafael, 12-nov-2026).
+  5. **Cómo se leen 3 y 4 juntas** (propuesta mía, confirmada por Rafael el
+     20-nov-2026): el egreso se registra al sacar el dinero, con su boleta;
+     el comprobante de quien recibió el pago se adjunta cuando lo hay, aunque
+     sea después. Sin comprobante se puede anular (el gasto no se hizo y se
+     devuelve el dinero); con su comprobante ya no. La compra y el egreso
+     que la paga nunca se anulan. **Una caja se cierra sólo cuando todo
+     cuadró**: ningún egreso suyo sin comprobante (Rafael, 20-nov-2026).
+  6. **El comprobante es un dato, no un archivo** (Rafael, 21-nov-2026): la
+     boleta de egreso es un registro simple con el motivo, el proveedor si
+     corresponde y el número de la factura o el comprobante que entregan.
+     Nada más.
+  7. **Compras y egresos no son lo mismo** (Rafael, 21-nov-2026):
+     - **Las compras son recurrentes y programadas.** El administrador ve en
+       su tablero lo que hay que comprar para mantener el inventario y arma
+       una orden de compra por proveedor registrado (su lista de compras de
+       ese proveedor). Después de los acuerdos fuera del sistema (llamadas,
+       pedidos), completa la orden con la fecha de entrega, los montos y si
+       es al contado o a crédito: a crédito, el número de cuotas y el
+       vencimiento de cada una. De ahí salen las boletas de pago.
+     - **La orden se cierra con la entrega.** Al contado, el ciclo se cierra
+       ahí: pasa de ABIERTA a PAGADA en el mismo flujo, el caso más simple.
+       A crédito, las boletas entran en vigencia con la recepción y el
+       cierre de la orden, y se cierran cuando corresponda.
+     - **Estados de la boleta de pago:** cada día, al abrir la caja, se
+       verifican los vencimientos y se da la alerta; una boleta vencida
+       **por pagar** impide abrir la caja. El administrador puede abrirla
+       pasando esas boletas a un **estado intermedio** (pago externo o
+       similar): deja el efectivo o paga por su cuenta por otro medio. Si
+       la boleta no se cierra ese día con el número de factura o recibo,
+       vuelve a **por pagar** y al día siguiente es otra vez impedimento,
+       hasta que se paga y se cierra, cumpliendo el ciclo de la orden.
+     - **El regreso a por pagar lo controla el cierre de caja**, no la
+       fecha (Rafael, 21-nov-2026): es el punto de control. Al cerrar, una
+       alerta avisa qué boletas movidas en la mañana no se pagaron y que
+       vuelven al estado inicial; es un recordatorio, y el administrador aún
+       puede pagarlas en ese momento por QR o transferencia.
+     - **La orden de compra es flexible al crearse** (Rafael, 21-nov-2026):
+       se arma con lo que está en el mínimo o cerca, pero se puede incluir
+       cualquier producto del catálogo aunque no esté en el mínimo, y
+       excluir los que se quiera.
+     - **Lo vencido y lo adeudado:** el administrador debe estar siempre al
+       tanto de lo adeudado y de las cuentas por pagar.
+     - **Los egresos de caja no tienen que ver con los proveedores:** son
+       los pagos recurrentes que permiten operar el local (servicios,
+       insumos de operación como papel, repuestos, transporte, técnicos).
+       Se registran con un formulario. Cada **tipo** de egreso es
+       configurable: los que requieren factura (luz, agua, gas, internet,
+       telefonía; supermercado, librería, comida) y los que no la tienen
+       (tienda de barrio, ambulante, transporte, técnicos), que llevan
+       recibo o una justificación. El formulario exige los datos según el
+       tipo.
 
 - **Lo mínimo del modelo** (Rafael, 10-nov-2026): el comercio con sus datos
   propios y parametrizables; facturas con sus datos parametrizables;

@@ -2,17 +2,17 @@
     Pharmacy billing: the shop's expenses and their categories.
 
     An expense is money the shop paid, with its numbered voucher (boleta de
-    egreso). In cash it leaves the payer's open till of today, which must
-    hold it; by transfer, QR or card it leaves no till. It is never deleted:
-    a cancellation records who and when, and the expense stops counting —
-    in its till, and in the account payable whose instalment it paid.
+    egreso) and its type, the category the shop gave it. Nothing is paid
+    without the payer's open till of today, whatever the method: cash is the
+    default and leaves that till, which must hold it; by transfer, QR or card
+    it leaves the drawer untouched. It is never deleted: a cancellation
+    records who and when, and the expense stops counting — in its till, and
+    in the account payable whose instalment it paid.
 
     The supplier debts (a purchase on the spot, an instalment of an account
-    payable) are expenses too; they need no category because what they pay
-    already says what they are.
+    payable) are expenses too, and carry their type like any other.
 '''
 from dataclasses import dataclass
-from datetime import date
 
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
@@ -45,16 +45,16 @@ from services.billing import MONEY_DECIMALS
 from services.billing_cash import Viewer, require_cash, require_sale_session
 from services.billing_cash_sessions import expense_out, find_session
 from services.billing_catalog import supplier_of
-from services.billing_shop import shop_of, take_expense_number, working_point
+from services.billing_shop import shop_of, take_expense_number
 
 
 @dataclass(frozen = True)
 class ExpensePurpose:
     '''
-        What an expense is about: a category of the shop, or the supplier
-        debt it pays.
+        What an expense is about: its type, and the supplier debt it pays,
+        if any.
     '''
-    category: ExpenseCategory | None = None
+    category: ExpenseCategory
     purchase: Purchase | None = None
     installment: PayableInstallment | None = None
     supplier_id: int | None = None
@@ -70,7 +70,6 @@ class ExpenseDraft:
     purpose: ExpensePurpose
     document_number: str | None = None
     description: str | None = None
-    expense_date: date | None = None
 
 
 # --- categories ----------------------------------------------------------------
@@ -176,21 +175,17 @@ def add_expense(
 
         Raises:
             RegisterNotFoundError: No such category or supplier in this shop.
-            InvalidInputError: An inactive category, a payment on credit, a
-                date ahead of today, a cash expense not of today, no open till
-                or not enough cash in it.
+            InvalidInputError: An inactive category, a payment on credit, no
+                open till or not enough cash in it.
     '''
     shop = shop_of(db, owner)
-    category = _category(db, shop, expense.category_id)
-    if not category.is_active:
-        raise InvalidInputError(detail = ExpenseError.EXPENSE_CATEGORY_INACTIVE.value)
+    category = active_category(db, shop, expense.category_id)
     if expense.supplier_id:
         supplier_of(db, shop, expense.supplier_id)
     row = pay_out(db, owner, paid_by, ExpenseDraft(
         payment_method = expense.payment_method, amount = expense.amount,
         purpose = ExpensePurpose(category = category, supplier_id = expense.supplier_id),
-        document_number = expense.document_number, description = expense.description,
-        expense_date = expense.expense_date))
+        document_number = expense.document_number, description = expense.description))
     return expense_out(row)
 
 
@@ -201,8 +196,8 @@ def pay_out(
     draft: ExpenseDraft
 ) -> Expense:
     '''
-        Writes one expense with the next voucher number. In cash, it leaves
-        the payer's open till of today, which must hold it.
+        Writes one expense with the next voucher number, in the payer's open
+        till of today; in cash it leaves that till, which must hold it.
 
         Args:
             db (Session): The database session.
@@ -214,34 +209,27 @@ def pay_out(
             Expense: The expense written.
 
         Raises:
-            InvalidInputError: A payment on credit, a date ahead of today, a
-                cash expense not of today, no open till or not enough cash.
+            InvalidInputError: A payment on credit, no open till or not
+                enough cash in it.
     '''
     if draft.payment_method is PaymentMethod.CREDIT:
         raise InvalidInputError(detail = ExpenseError.EXPENSE_ON_CREDIT.value)
-    today = get_current_time_gmt().date()
-    paid_on = draft.expense_date or today
-    if paid_on > today:
-        raise InvalidInputError(detail = ExpenseError.EXPENSE_DATE_AHEAD.value)
     shop = shop_of(db, owner)
-    session_id, branch_id = None, working_point(shop)[0].id
+    session_id = require_sale_session(db, owner, paid_by)
     if draft.payment_method is PaymentMethod.CASH:
-        if paid_on != today:
-            raise InvalidInputError(detail = ExpenseError.CASH_EXPENSE_DATED.value)
-        session_id = require_sale_session(db, owner, paid_by)
         require_cash(db, owner, session_id, draft.amount)
-        branch_id = db.get(PointOfSale, find_session(db, owner, session_id).point_of_sale_id
-                           ).branch_id
+    branch_id = db.get(PointOfSale, find_session(db, owner, session_id).point_of_sale_id
+                       ).branch_id
 
     purpose = draft.purpose
     row = Expense(
         shop_id = shop.id, branch_id = branch_id, category = purpose.category,
         supplier_id = purpose.supplier_id, purchase = purpose.purchase,
         payable_installment = purpose.installment,
-        cash_session_id = int(session_id) if session_id else None,
+        cash_session_id = int(session_id),
         series = shop.expense_series, number = take_expense_number(db, owner),
         payment_method = draft.payment_method, amount = round(draft.amount, MONEY_DECIMALS),
-        expense_date = paid_on, document_number = draft.document_number,
+        expense_date = get_current_time_gmt().date(), document_number = draft.document_number,
         description = draft.description, created_by = paid_by)
     db.add(row)
     db.flush()
@@ -395,6 +383,34 @@ def _expense(
     if row is None:
         raise RegisterNotFoundError(detail = BillingError.EXPENSE_NOT_FOUND.value)
     return row
+
+
+def active_category(
+    db: Session,
+    shop: Shop,
+    category_id: int | None
+) -> ExpenseCategory:
+    '''
+        The type a new expense takes: a category of the shop still in use.
+
+        Args:
+            db (Session): The database session.
+            shop (Shop): The shop.
+            category_id (int | None): The category; none is refused.
+
+        Returns:
+            ExpenseCategory: The category.
+
+        Raises:
+            InvalidInputError: EXPENSE_CATEGORY_REQUIRED or EXPENSE_CATEGORY_INACTIVE.
+            RegisterNotFoundError: EXPENSE_CATEGORY_NOT_FOUND.
+    '''
+    if category_id is None:
+        raise InvalidInputError(detail = ExpenseError.EXPENSE_CATEGORY_REQUIRED.value)
+    category = _category(db, shop, category_id)
+    if not category.is_active:
+        raise InvalidInputError(detail = ExpenseError.EXPENSE_CATEGORY_INACTIVE.value)
+    return category
 
 
 def _category(

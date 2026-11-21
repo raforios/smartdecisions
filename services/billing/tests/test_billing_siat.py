@@ -230,7 +230,7 @@ def test_a_refused_cuis_is_an_error_and_never_a_code(monkeypatch):
 def test_a_cuis_already_in_force_is_the_code_and_not_a_refusal(monkeypatch):
     '''
         Asked again, the SIN answers `transaccion` false with message 980 and
-        the CUIS in force (pilot, 26-oct). Refusing it would leave a shop
+        the CUIS in force (on the pilot). Refusing it would leave a shop
         unable to recover its own code.
     '''
     _stub_invoke(monkeypatch, _Answer(

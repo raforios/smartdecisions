@@ -1,8 +1,8 @@
 '''
     Database Connection
 
-    Taken from LOCALIZATION and TRADE, tested there with MySQL and PostgreSQL
-    (Rafael, 10-nov-2026), with three changes for this platform:
+    Taken from LOCALIZATION and TRADE, tested there with MySQL and PostgreSQL,
+    with four changes for this platform:
 
         - Lambda: every concurrent execution is its own process with its own
           pool, so the pool size comes from the .env (one connection per
@@ -11,8 +11,12 @@
           mode comes from the .env so a MySQL service is not forced into it.
         - SQLite (the tests): no pool sizes, and one connection shared by
           every session so an in-memory database lives for the whole run.
+        - Time zone: a PostgreSQL session runs in the service's zone
+          (TARGET_TIMEZONE), so the database stamps a row's creation and
+          every time comes back with that zone's offset.
 '''
 from collections.abc import Callable, Generator
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import URL, create_engine
 from sqlalchemy.engine.base import Engine
@@ -31,7 +35,8 @@ ENV_VARS = load_and_validate_env_vars(
         'DB_DIALECT': str,
         'DB_POOL_SIZE': int,
         'DB_MAX_OVERFLOW': int,
-        'DB_SSLMODE': str
+        'DB_SSLMODE': str,
+        'TARGET_TIMEZONE': str
     }
 )
 
@@ -72,7 +77,8 @@ def get_database_engine(db_dialect: str) -> Engine:
             database = ENV_VARS['DATABASE'],
             port = ENV_VARS['DB_PORT']
         )
-        connect_args = ({'sslmode': ENV_VARS['DB_SSLMODE']}
+        connect_args = ({'sslmode': ENV_VARS['DB_SSLMODE'],
+                         'options': f"-c timezone={ENV_VARS['TARGET_TIMEZONE']}"}
                         if db_dialect.startswith('postgresql') else {})
         return create_engine(
             url_database,
@@ -158,3 +164,7 @@ def get_db_transaction(engine: Engine) -> Callable[[], Generator[Session, None, 
 
 
 GET_DB_TRANSACTION: Callable = get_db_transaction(ENGINE)  # pylint: disable=invalid-name
+
+# The service's zone, for a time the database hands back without one: SQLite,
+# the tests' database, keeps none.
+TIMEZONE = ZoneInfo(ENV_VARS['TARGET_TIMEZONE'])

@@ -238,8 +238,9 @@ def _summary(
     '''
     income = method_totals(_session_sales(db, owner, stored))
     movements = session_expenses(db, stored['session_id'])
-    expenses = _expense_totals([row for row in movements
-                                if row.status is MovementStatus.ACTIVE])
+    # Only what was paid in cash left the drawer; the rest is on the list.
+    expenses = _expense_totals([row for row in movements if row.status is MovementStatus.ACTIVE
+                                and row.payment_method is PaymentMethod.CASH])
     collections = _collection_totals(session_collections(db, stored['session_id']))
     cash_in = sum(row.total for row in income + collections
                   if row.payment_method is PaymentMethod.CASH)
@@ -272,8 +273,7 @@ def _summary(
 
 def _expense_totals(active: list[Expense]) -> list[ExpenseTotal]:
     '''
-        What each category took out of the drawer; the supplier debts paid
-        in cash, which carry none, go together.
+        What each type of expense took out of the drawer.
 
         Args:
             active (list[Expense]): The till's active expenses.

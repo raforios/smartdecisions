@@ -1,5 +1,5 @@
 '''
-    SmartBilling → SmartDecisions' financial analysis (Rafael, 6-nov-2026).
+    SmartBilling → SmartDecisions' financial analysis.
 
     FINANCE keeps one amount per account and period, and a load of the same
     account and period replaces it; it also refuses to mix periodicities in
@@ -21,7 +21,7 @@
     stand. It needs no photo taken on the last day, and a past month reads
     exactly as it closed. It is valued as FINANCE values the purchases: a lot
     bought with an invoice is worth its cost without the VAT, which is a tax
-    credit and not merchandise (seen live on 8-nov: the cost of sales came
+    credit and not merchandise (seen live: the cost of sales came
     out short by exactly that VAT).
 '''
 from typing import Any

@@ -2,17 +2,17 @@
     The mail the buyer receives: the invoice, with its PDF and its XML, and
     the notice when it is cancelled; and the same for a Nota de
     Crédito-Débito, which reaches the buyer by the same means as the invoice
-    it adjusts (Rafael, 3-nov-2026). A reverted cancellation is told too: the
+    it adjusts. A reverted cancellation is told too: the
     SIN requires every reversal to be notified to the buyer.
 
     It goes out through Amazon SES from BearSoft's own domain, because
-    SmartBilling is BearSoft's service and not the shop's mail (Rafael,
-    27-oct-2026). A failure to send never undoes the sale: the invoice is
-    valid whether or not the mail arrived, so the failure is logged and the
-    sale says it was not sent, to be sent again.
+    SmartBilling is BearSoft's service and not the shop's mail. A failure to
+    send never undoes the sale: the invoice is valid whether or not the mail
+    arrived, so the failure is logged and the sale says it was not sent, to be
+    sent again.
 
     Bounces and complaints are left to SES's account-level suppression list
-    for now (Rafael, 28-oct-2026).
+    for now.
 '''
 from dataclasses import dataclass
 from email.message import EmailMessage

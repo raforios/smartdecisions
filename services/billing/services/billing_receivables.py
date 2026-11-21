@@ -108,7 +108,7 @@ def split_refund(
     amount: float
 ) -> list[Payment]:
     '''
-        What a return gives back by each means (Rafael, 11-nov-2026): on a sale
+        What a return gives back by each means: on a sale
         on credit, first what it still owes is taken off (a CREDIT refund);
         the rest goes back by the means paid at once, in proportion to what
         each paid, the last taking the rounding. A sale paid only on credit

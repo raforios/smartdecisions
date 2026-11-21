@@ -2,10 +2,10 @@
     Pharmacy billing: the catalogue's masters — supplier types, suppliers,
     categories and who offers each product — and how a product reads.
 
-    One table of suppliers with types the shop defines (Rafael, 10-nov-2026):
+    One table of suppliers with types the shop defines:
     the laboratory of a product is a supplier whose type can manufacture, and
     every supplier is registered before with its NIT — a product or an order
-    only points to one (Rafael, 11-nov-2026). The category is named by name
+    only points to one. The category is named by name
     and created when the shop does not have it.
 '''
 from typing import Any
