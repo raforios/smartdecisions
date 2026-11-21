@@ -47,11 +47,13 @@ class PurchaseOrderOrigin(str, Enum):
 
 class PurchaseOrderStatus(str, Enum):
     '''
-        A draft is adjusted and confirmed; what was received comes from its
-        lots, so it is not a state.
+        A draft is adjusted and confirmed with its delivery and payment plan,
+        and closes once everything it asked for arrived. What each line
+        received comes from its lots.
     '''
     DRAFT = 'DRAFT'
     CONFIRMED = 'CONFIRMED'
+    CLOSED = 'CLOSED'
     CANCELLED = 'CANCELLED'
 
 

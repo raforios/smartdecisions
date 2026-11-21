@@ -73,12 +73,14 @@ from services.billing import (
     sale_number,
     now_iso,
     products_by_sku,
+    stored_payments
+)
+from services.billing_store import (
+    get_item,
     read_partition,
     SortBounds,
-    stored_payments,
     write_item
 )
-from services.billing_store import get_item
 from services.billing_siat_codes import get_catalog
 from services.billing_stock import StockMove, allocate, draw_down, give_back, shop_lots
 
@@ -183,14 +185,15 @@ def issue_sale(
         **money
     )
     # The sale is registered before its invoice: a
-    # refusal of the SIN leaves it standing, with its invoice REJECTED.
+    # refusal of the SIN leaves it standing, with its invoice REJECTED. Its
+    # own fields go, not a copy: storing it writes the sale's id back in them.
     write_item(db, SALES_TABLE, item.__dict__)
     if plan is not None:
         _attach_invoice(db, plan, item, paper.issue if paper else None)
         write_item(db, SALES_TABLE, item.__dict__)
         remember_customer(db, owner, note.buyer, created_by)
         # The buyer of a paper invoice already holds it; a refused one is not sent.
-        if paper is None and item.invoice['state'] != InvoiceState.REJECTED.value:
+        if paper is None and (item.invoice or {}).get('state') != InvoiceState.REJECTED.value:
             mail_invoice(db, item.__dict__, settings)
 
     message = (f'Sale {item.number} issued by {created_by} for {owner}: '

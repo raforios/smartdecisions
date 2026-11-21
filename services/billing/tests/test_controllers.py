@@ -116,8 +116,7 @@ from tests.test_billing import ( # pylint: disable=unused-import
     _laboratory,
     _receive,
     _register,
-    _sell,
-    _supplier_payment
+    _sell
 )
 from tests.test_billing_sale_invoice import ( # pylint: disable=unused-import
     BUYER,
@@ -228,7 +227,8 @@ def test_every_expense_action_is_audited_and_returns_its_model(
 
     spent = _call(expense_controllers.add_expense_controller, db = db,
                   expense = ExpenseIn(category_id = created.category_id,
-                                      payment_method = PaymentMethod.CASH, amount = 20))
+                                      payment_method = PaymentMethod.CASH, amount = 20,
+                                      document_number = 'R-1'))
     assert isinstance(spent, ExpenseOut) and spent.cash_session_id
     one = _call(expense_controllers.get_expense_controller, db = db,
                 expense_id = spent.expense_id)
@@ -406,7 +406,7 @@ def test_the_catalogue_endpoints_return_their_models(
 
     received = _call(billing_controllers.receive_purchase_controller, current_user = CASHIER,
                      db = db, note = PurchaseNoteIn(
-                         supplier_id = _laboratory(db), expense_category_id = _supplier_payment(db),
+                         supplier_id = _laboratory(db), receipt_number = 'R-1',
                          payment_method = PaymentMethod.BANK_TRANSFER, lines = [PurchaseLineIn(
                              sku = 'PARA500', quantity = 10, unit_cost = 3.0,
                              sale_price = 6.0, expiry_date = LATER)]))

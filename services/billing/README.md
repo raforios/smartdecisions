@@ -12,7 +12,7 @@ The **Billing-Service** is a shop's counter system. Its key features:
   * **FEFO Sales:** First expiring, first out; a batch with no date sells last. A line can span two batches and each charges its own price: the line keeps which units came from which batch.
   * **Voiding:** A voided note returns its units exactly to the batches they came from, with their cost and expiry.
   * **Purchases:** Supplier delivery notes, which create or top up batches.
-  * **Till:** One till per user and day; no sale without today's open till; its expected cash comes from its sales, collections, cash expenses and cash refunds; on closing it stores the expected, the counted and the difference.
+  * **Till:** One till per user and day; no sale without today's open till; its expected cash comes from its sales, collections, cash expenses, cash supplier payments and cash refunds; on closing it stores the expected, the counted and the difference. No till opens while a payment voucher due today or earlier is `DUE`; closing the last open till puts the `EXTERNAL` ones not paid back to `DUE`.
   * **Dashboard:** Sold, cost, margin, average ticket, capital on the shelf, batches about to expire and expired, products below minimum and best sellers by amount.
   * **No Overselling:** The stock decrement is one conditioned UPDATE per batch on what is left in it, inside the operation's transaction; if two tills sell the last unit, one gets `INSUFFICIENT_STOCK` before printing.
 
@@ -78,12 +78,20 @@ The API **endpoints**, grouped by feature. All of them require `Authorization: B
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `POST` | `/v1/billing/purchases` | Records a supplier **delivery note**: paid on the spot with an expense (in cash, out of the receiver's open till) or on credit with its instalments. |
+| `POST` | `/v1/billing/purchases` | Records a supplier **delivery note**. Against an order it is paid as the order planned: on the spot its voucher is paid (in cash, out of the receiver's open till) with the supplier's invoice or receipt; on credit its vouchers come into force when the order closes. Without an order it brings its own plan. |
 | `GET` | `/v1/billing/purchases` | The **delivery notes** of a period. |
 | `GET` | `/v1/billing/purchases/{purchase_id}` | One **delivery note**. |
+| `GET` | `/v1/billing/purchase-orders` | The shop's **purchase orders**, by status. |
+| `GET` | `/v1/billing/purchase-orders/{order_id}` | One **purchase order**, each line with what it received, and its vouchers. |
+| `POST` | `/v1/billing/purchase-orders` | A **purchase order** by hand, as a draft, with any product of the catalogue. |
+| `PUT` | `/v1/billing/purchase-orders/{order_id}` | Adjusts a **draft**: supplier, lines, delivery date and payment plan (on the spot or instalments on credit). |
+| `POST` | `/v1/billing/purchase-orders/{order_id}/confirm` | Confirms a **draft** with its supplier, delivery date and a plan that holds. |
+| `POST` | `/v1/billing/purchase-orders/{order_id}/cancel` | Cancels an **order** and what it had planned; not one on credit with goods received. |
 | `GET` | `/v1/billing/payables` | The **accounts payable**; by supplier, what is owed to it (managers). |
-| `GET` | `/v1/billing/payables/{payable_id}` | One **account payable**, with each instalment's payments (managers). |
-| `POST` | `/v1/billing/payables/{payable_id}/payments` | Pays an **instalment** with an expense (managers). |
+| `GET` | `/v1/billing/payables/due` | The **payment vouchers** due today or earlier and not paid, and whether they keep the tills from opening. |
+| `GET` | `/v1/billing/payables/{payable_id}` | One **account payable**, with its vouchers (managers). |
+| `POST` | `/v1/billing/payables/{payable_id}/vouchers/{number}/take-out` | Takes a `DUE` **voucher** out of `DUE` for the day (`EXTERNAL`), so the tills open (managers). |
+| `POST` | `/v1/billing/payables/{payable_id}/vouchers/{number}/pay` | Pays a **voucher** whole from the caller's open till and closes it with the supplier's invoice or receipt. |
 
 ### Sales
 
@@ -121,9 +129,9 @@ The API **endpoints**, grouped by feature. All of them require `Authorization: B
 | `GET` | `/v1/billing/cash/sessions/{session_id}` | One **till** and its count. |
 | `POST` | `/v1/billing/cash/sessions/{session_id}/close` | Closes a **till** against the cash counted. |
 | `GET` | `/v1/billing/expense-categories` | The shop's **categories of spending**. |
-| `POST` | `/v1/billing/expense-categories` | Adds a **category** (managers). |
+| `POST` | `/v1/billing/expense-categories` | Adds a **category**, saying whether its expenses require the invoice (managers). |
 | `PUT` | `/v1/billing/expense-categories/{category_id}` | Renames a **category** or switches it off (managers). |
-| `POST` | `/v1/billing/expenses` | Records an **expense** with its voucher; in cash, out of the caller's open till. |
+| `POST` | `/v1/billing/expenses` | Records an **expense** with its voucher; in cash, out of the caller's open till. Its type asks for the invoice number, or else a receipt number or a written reason. |
 | `GET` | `/v1/billing/expenses` | The shop's **expenses** (managers). |
 | `GET` | `/v1/billing/expenses/{expense_id}` | One **expense** (managers). |
 | `POST` | `/v1/billing/expenses/{expense_id}/cancel` | Cancels an **expense**: its payer or a manager; in cash, while its till is open. |
@@ -173,7 +181,7 @@ Every table is partitioned by **owner** (the shop, taken from the token); the ow
 | `billing_settings` | `owner` | `setting_key` |
 | `billing_parameters` | `code` | — |
 
-**A till:** `user_email`, `status` (`OPEN`, `CLOSED`), `business_day`, `opened_at`, `opening_cash` and, on closing, `closed_at`, `closed_by`, `counted_cash`, `expected_cash`, `difference`, `note`. **An expense** (`billing_expenses`): its voucher (`series`, `number`), a category of the shop or the supplier debt it pays (a purchase on the spot or an instalment of an account payable), `payment_method` (never `CREDIT`), `amount`, `expense_date`, the till it left when in cash, the supplier's receipt, `status` (`ACTIVE`, `CANCELLED`) and who paid or cancelled it and when. A cash refund is not an expense: it counts against its till while its credit note stands. Payment methods: `CASH` (SIN 1), `BANK_TRANSFER` (bank to bank, SIN 7), `MOBILE_WALLET` (an app to the shop's account or back, SIN 32), `DEBIT_CARD` and `CREDIT_CARD` (both SIN 2). Till rules: one test per rule in `tests/test_billing_cash.py`.
+**A till:** `user_email`, `status` (`OPEN`, `CLOSED`), `business_day`, `opened_at`, `opening_cash` and, on closing, `closed_at`, `closed_by`, `counted_cash`, `expected_cash`, `difference`, `note`. **An expense** (`billing_expenses`), what the shop pays to keep running: its voucher (`series`, `number`), a category of the shop, `payment_method` (never `CREDIT`), `amount`, `expense_date`, the till it left when in cash, the supplier's receipt, `status` (`ACTIVE`, `CANCELLED`) and who paid or cancelled it and when. A cash refund is not an expense: it counts against its till while its credit note stands. **An account payable** (`billing_payables`) hangs from its purchase order or, without one, from its delivery; its **payment vouchers** (`billing_payable_installments`) are `SCHEDULED` until the goods arrive, `DUE` once in force, `EXTERNAL` when a manager takes them out of `DUE` for the day, `PAID` with the payment method, the till, the supplier's document and who paid, or `CANCELLED` with their order. Payment methods: `CASH` (SIN 1), `BANK_TRANSFER` (bank to bank, SIN 7), `MOBILE_WALLET` (an app to the shop's account or back, SIN 32), `DEBIT_CARD` and `CREDIT_CARD` (both SIN 2). Till rules: one test per rule in `tests/test_billing_cash.py`.
 
 **SIAT codes and catalogues** live in `billing_settings`: `siat#codes#<branch>#<point_of_sale>` (CUIS, CUFD, control code, validity) and `siat#catalog#<catalogue>` (rows with `code`, `description`, `activity_code`).
 

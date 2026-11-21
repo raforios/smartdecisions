@@ -11,18 +11,23 @@
     Receiving is the mirror of selling and much simpler: nothing can fail for
     lack of stock, so the note and its batches are written straight through.
 
-    A purchase is paid on the spot or on credit (docs/billing/
-    modelo_datos_tecnico.md, row 10): on the spot, with an expense pointing
-    to it, in cash out of the receiver's open till; on credit, with its
-    account payable in instalments, each paid later with an expense. How it
-    is paid is checked before anything is received.
+    A purchase is paid with the vouchers of its account payable
+    (`billing_payables.py`). Against an order, the order's plan rules: on
+    the spot, the delivery pays its voucher, in cash out of the receiver's
+    open till, closed with the supplier's invoice; on credit, its vouchers
+    come into force once the order closes with everything received. Without
+    an order, the delivery brings its plan: paid on the spot the same way,
+    or on credit with its instalments in force at once. How it is paid is
+    checked before anything is received.
 '''
+from datetime import date
+
 from sqlalchemy.orm import Session
 
 from core.exceptions import InvalidInputError, RegisterNotFoundError
 from core.logger_config import custom_logger as logger
-from models.billing_cash import ExpenseCategory, Payable, PayableInstallment
-from models.billing_inventory import Purchase
+from models.billing_cash import Payable, PayableInstallment
+from models.billing_inventory import Purchase, PurchaseOrder
 from models.billing_records import LotItem
 from schemas.billing import (
     BillingError,
@@ -32,11 +37,15 @@ from schemas.billing import (
     PurchaseNoteOut,
     PurchaseNotesResponse
 )
+from schemas.billing_cash import AccountStatus, VoucherStatus
+from schemas.billing_payables import PayableError
+from schemas.billing_purchase_orders import PurchaseOrderError
 from schemas.billing_receivables import ReceivableError
-from services.billing_cash import require_cash, require_sale_session
+from services.billing import MONEY_DECIMALS
+from services.billing_cash import now, require_cash, require_sale_session
 from services.billing_catalog import supplier_of
-from services.billing_expenses import ExpenseDraft, ExpensePurpose, active_category, pay_out
-from services.billing_purchase_orders import order_lines_for
+from services.billing_payables import bring_into_force, close_voucher, plan_vouchers
+from services.billing_purchase_orders import close_if_received, order_lines_for, order_of
 from services.billing_receivables import check_plan
 from services.billing_purchase_records import find_purchase, purchase_record, shop_purchases
 from services.billing_shop import shop_of, take_purchase_number, working_point
@@ -65,17 +74,19 @@ def receive_purchase(
             RegisterNotFoundError: The supplier is not registered, a SKU is
                 not in the catalogue, or no such order.
             InvalidInputError: Against an order not confirmed, of another
-                supplier, that does not ask for a product or less than arrives;
+                supplier, that does not ask for a product or less than arrives,
+                paid otherwise than planned or with instalments of its own;
                 no open till; on credit without a plan that holds,
-                instalments not on credit, paid on the spot without an active
-                type of expense, or in cash with not enough in the till.
+                instalments not on credit, paid on the spot without the
+                supplier's invoice, or in cash with not enough in the till.
     '''
     shop = shop_of(db, owner)
     supplier = supplier_of(db, shop, note.supplier_id)
+    order = order_of(db, owner, note.purchase_order_id) if note.purchase_order_id else None
     order_lines = (order_lines_for(db, owner, (note.purchase_order_id, supplier.id), note.lines)
-                   if note.purchase_order_id else [None] * len(note.lines))
+                   if order else [None] * len(note.lines))
     # Before anything is received: a payment that does not hold receives nothing.
-    category = _check_payment(db, owner, note, created_by)
+    _check_payment(db, owner, (note, order), created_by)
     branch = working_point(shop)[0]
     purchase = Purchase(
         shop_id = shop.id, branch_id = branch.id, supplier_id = supplier.id,
@@ -94,19 +105,8 @@ def receive_purchase(
             purchase_id = str(purchase.id), purchase_order_line_id = order_line
         ), created_by)
     db.refresh(purchase)
+    _settle(db, owner, (note, order, purchase), created_by)
     stored = purchase_record(db, purchase)
-    if note.installments:
-        purchase.payable = Payable(installments = [
-            PayableInstallment(number = number, due_date = part.due_date, amount = part.amount)
-            for number, part in enumerate(note.installments, start = 1)])
-        db.flush()
-        stored['payable_id'] = str(purchase.payable.id)
-    else:
-        paid = pay_out(db, owner, created_by, ExpenseDraft(
-            payment_method = note.payment_method, amount = stored['total_cost'],
-            purpose = ExpensePurpose(category = category, purchase = purchase),
-            document_number = note.invoice_number, description = stored['number']))
-        stored.update(payment_method = note.payment_method.value, expense_id = str(paid.id))
 
     message = (f'Purchase {stored["number"]} received by {created_by} for {owner}: '
                f'{len(stored["lines"])} batch(es), cost {stored["total_cost"]}.')
@@ -117,44 +117,102 @@ def receive_purchase(
 def _check_payment(
     db: Session,
     owner: str,
-    note: PurchaseNoteIn,
+    receipt: tuple[PurchaseNoteIn, PurchaseOrder | None],
     received_by: str
-) -> ExpenseCategory | None:
+) -> None:
     '''
         Refuses a purchase whose payment does not hold. Nothing is received
-        without the receiver's open till of today. On credit it needs its
-        plan, adding up to the total; instalments are only for credit; paid
-        on the spot it needs the type of its expense and, in cash, the till
-        must hold the total.
+        without the receiver's open till of today. Against an order it is
+        paid as the order planned, without a plan of its own; without one,
+        on credit it needs its plan, adding up to the total, and instalments
+        are only for credit. Paid on the spot it needs the supplier's invoice
+        or receipt and, in cash, the till must hold the total.
 
         Args:
             db (Session): The database session.
             owner (str): The shop.
-            note (PurchaseNoteIn): The purchase as it arrived.
+            receipt (tuple[PurchaseNoteIn, PurchaseOrder | None]): The
+                purchase as it arrived, and its order.
             received_by (str): Who receives and pays it.
 
-        Returns:
-            ExpenseCategory | None: The type of the expense that pays it on
-                the spot; none on credit.
-
         Raises:
-            InvalidInputError: No open till, CREDIT_NEEDS_INSTALLMENTS,
-                INSTALLMENTS_WITHOUT_CREDIT, a plan that does not hold, no
-                active type of expense or not enough cash in the till.
+            InvalidInputError: No open till, ORDER_HAS_ITS_PLAN,
+                ORDER_PAYMENT_MISMATCH, CREDIT_NEEDS_INSTALLMENTS,
+                INSTALLMENTS_WITHOUT_CREDIT, a plan that does not hold,
+                VOUCHER_NEEDS_DOCUMENT or not enough cash in the till.
     '''
+    note, order = receipt
     session_id = require_sale_session(db, owner, received_by)
     total = sum(line.quantity * line.unit_cost for line in note.lines)
-    if note.payment_method is PaymentMethod.CREDIT:
+    on_credit = note.payment_method is PaymentMethod.CREDIT
+    if order is not None:
+        if note.installments:
+            raise InvalidInputError(detail = PurchaseOrderError.ORDER_HAS_ITS_PLAN.value)
+        if order.payable.on_credit != on_credit:
+            raise InvalidInputError(detail = PurchaseOrderError.ORDER_PAYMENT_MISMATCH.value)
+    elif on_credit:
         if not note.installments:
             raise InvalidInputError(detail = ReceivableError.CREDIT_NEEDS_INSTALLMENTS.value)
         check_plan(note.installments, total)
-        return None
-    if note.installments:
+    elif note.installments:
         raise InvalidInputError(detail = ReceivableError.INSTALLMENTS_WITHOUT_CREDIT.value)
-    category = active_category(db, shop_of(db, owner), note.expense_category_id)
+    if on_credit:
+        return
+    if not (note.invoice_number or note.receipt_number):
+        raise InvalidInputError(detail = PayableError.VOUCHER_NEEDS_DOCUMENT.value)
     if note.payment_method is PaymentMethod.CASH:
         require_cash(db, owner, session_id, total)
-    return category
+
+
+def _settle(
+    db: Session,
+    owner: str,
+    receipt: tuple[PurchaseNoteIn, PurchaseOrder | None, Purchase],
+    received_by: str
+) -> None:
+    '''
+        Pays or plans a delivery just received. Against an order, the order
+        closes once everything arrived; on credit its vouchers come into
+        force then, and on the spot the delivery pays its planned voucher (a
+        later delivery of the same order, a voucher of its own). Without an
+        order, the delivery opens its own account: its instalments in force,
+        or its voucher paid.
+
+        Args:
+            db (Session): The database session.
+            owner (str): The shop.
+            receipt (tuple[PurchaseNoteIn, PurchaseOrder | None, Purchase]):
+                The purchase as it arrived, its order and the delivery written.
+            received_by (str): Who receives and pays it.
+    '''
+    note, order, purchase = receipt
+    today: date = now().date()
+    if order is not None:
+        payable = order.payable
+        if close_if_received(db, order) and payable.on_credit:
+            bring_into_force(payable)
+        if payable.on_credit:
+            return
+        voucher = next((row for row in sorted(payable.installments, key = lambda row: row.number)
+                        if row.status is VoucherStatus.SCHEDULED), None)
+    else:
+        payable = Payable(purchase = purchase,
+                          on_credit = note.payment_method is PaymentMethod.CREDIT)
+        db.add(payable)
+        if payable.on_credit:
+            plan_vouchers(db, payable, note.installments, VoucherStatus.DUE)
+            db.flush()
+            return
+        voucher = None
+    if voucher is None:
+        voucher = PayableInstallment(number = len(payable.installments) + 1, due_date = today)
+        payable.installments.append(voucher)
+    payable.status = AccountStatus.OPEN
+    voucher.amount = round(sum(line.quantity * line.unit_cost for line in note.lines),
+                           MONEY_DECIMALS)
+    voucher.purchase = purchase
+    close_voucher(db, owner, voucher,
+                  (note.payment_method, note.invoice_number or note.receipt_number), received_by)
 
 
 def get_purchase(

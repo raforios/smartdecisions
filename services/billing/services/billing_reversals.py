@@ -32,7 +32,8 @@ from schemas.billing_reversals import ReversalError
 from schemas.billing_siat import InvoiceState, SaleInvoice
 from schemas.billing_inventory import MovementType
 from services import billing_siat_client as siat_client
-from services.billing import buyer_email, get_settings, now_iso, write_item
+from services.billing import buyer_email, get_settings, now_iso
+from services.billing_store import write_item
 from services.billing_cash import require_cash, require_till_open
 from services.billing_invoicing import cancellation_deadline
 from services.billing_mail import ReversalMail, send_reversal

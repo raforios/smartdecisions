@@ -146,8 +146,9 @@ class Transfer(Base):  # pylint: disable=too-few-public-methods
 class PurchaseOrder(Base):  # pylint: disable=too-few-public-methods
     '''
         A purchase order: born as a draft when stock falls below the minimum
-        (or by hand), adjusted and confirmed, and received in parts. Its
-        supplier may be missing while it is a draft.
+        (or by hand), adjusted, confirmed with its delivery date and payment
+        plan (its account payable), received in parts and closed once all
+        arrived. Its supplier may be missing while it is a draft.
     '''
     __tablename__ = 'billing_purchase_orders'
     __table_args__ = (UniqueConstraint('shop_id', 'series', 'number'),)
@@ -162,6 +163,7 @@ class PurchaseOrder(Base):  # pylint: disable=too-few-public-methods
     status = Column(enum_of(PurchaseOrderStatus), nullable = False,
                     default = PurchaseOrderStatus.DRAFT)
     notes = Column(Text, nullable = True)
+    delivery_date = Column(Date, nullable = True)
     created_by = user()
     created_at = created_stamp()
     confirmed_at = Column(DateTime(timezone = True), nullable = True)
@@ -170,6 +172,8 @@ class PurchaseOrder(Base):  # pylint: disable=too-few-public-methods
     lines = relationship('PurchaseOrderLine', back_populates = 'purchase_order',
                          cascade = 'all, delete-orphan')
     purchases = relationship('Purchase', back_populates = 'purchase_order')
+    supplier = relationship('Supplier')
+    payable = relationship('Payable', back_populates = 'purchase_order', uselist = False)
 
 
 class PurchaseOrderLine(Base):  # pylint: disable=too-few-public-methods
@@ -218,4 +222,3 @@ class Purchase(Base):  # pylint: disable=too-few-public-methods
     purchase_order = relationship('PurchaseOrder', back_populates = 'purchases')
     lots = relationship('Lot', back_populates = 'purchase')
     payable = relationship('Payable', back_populates = 'purchase', uselist = False)
-    expenses = relationship('Expense', back_populates = 'purchase')

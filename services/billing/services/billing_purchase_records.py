@@ -16,7 +16,7 @@ from models.billing import Shop
 from models.billing_columns import stored_time
 from models.billing_inventory import InventoryMovement, Lot, Purchase
 from schemas.billing import PaymentMethod
-from schemas.billing_cash import MovementStatus
+from schemas.billing_cash import VoucherStatus
 from schemas.billing_inventory import MovementType
 
 # The decimals of every amount the shop records.
@@ -101,7 +101,6 @@ def purchase_record(
         'purchase_id': str(purchase.id), 'number': f'{purchase.series}-{purchase.number:06d}',
         'purchase_order_id': (str(purchase.purchase_order_id)
                               if purchase.purchase_order_id else None),
-        'payable_id': str(purchase.payable.id) if purchase.payable else None,
         **_payment(purchase),
         'supplier_id': supplier.id, 'supplier_name': supplier.name,
         'supplier_document': supplier.document,
@@ -116,21 +115,29 @@ def purchase_record(
 
 def _payment(purchase: Purchase) -> dict[str, Any]:
     '''
-        How a purchase was paid: on credit with its account, or on the spot
-        with the expense that points to it.
+        How a purchase was paid: on credit with the account of its order or
+        its own, or on the spot with the voucher that paid it.
 
         Args:
             purchase (Purchase): The purchase.
 
         Returns:
-            dict[str, Any]: `payment_method` and `expense_id`, empty on a
-                purchase recorded before it was paid on receipt.
+            dict[str, Any]: `payable_id`, `payment_method` and
+                `voucher_number`, empty on a purchase recorded before it was
+                paid on receipt.
     '''
-    if purchase.payable:
-        return {'payment_method': PaymentMethod.CREDIT.value, 'expense_id': None}
-    paid = next((row for row in purchase.expenses if row.status is MovementStatus.ACTIVE), None)
-    return {'payment_method': paid.payment_method.value if paid else None,
-            'expense_id': str(paid.id) if paid else None}
+    order = purchase.purchase_order
+    payable = purchase.payable or (order.payable if order else None)
+    if payable is None:
+        return {'payable_id': None, 'payment_method': None, 'voucher_number': None}
+    if payable.on_credit:
+        return {'payable_id': str(payable.id), 'payment_method': PaymentMethod.CREDIT.value,
+                'voucher_number': None}
+    paid = next((row for row in payable.installments if row.purchase_id == purchase.id
+                 and row.status is VoucherStatus.PAID), None)
+    return {'payable_id': str(payable.id),
+            'payment_method': paid.payment_method.value if paid else None,
+            'voucher_number': paid.number if paid else None}
 
 
 def _line(

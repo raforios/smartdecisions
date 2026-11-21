@@ -15,7 +15,7 @@ from sqlalchemy.schema import CreateTable
 from core.db_connection import ENGINE, Base
 from models import MODEL_TABLES
 from models.billing import Branch, PointOfSale, Shop
-from models.billing_cash import Expense, ExpenseCategory
+from models.billing_cash import Expense, Payable
 from models.billing_catalog import Product, Supplier, SupplierType
 from models.billing_inventory import InventoryMovement, Lot, Stock, Transfer
 from models.billing_sales import Sale, SaleAllocation, SaleLine
@@ -160,17 +160,9 @@ def test_a_transfer_goes_between_two_branches(db):
         db.flush()
 
 
-def test_an_expense_pays_one_thing_at_most(db):
-    '''A purchase on the spot or an instalment payable, never both.'''
-    shop = _shop(db)
-    category = ExpenseCategory(shop_id = shop.id, name = 'Pago a proveedor')
-    db.add(category)
-    db.flush()
-    db.add(Expense(shop_id = shop.id, branch_id = shop.branches[0].id,
-                   expense_category_id = category.id, purchase_id = 1,
-                   payable_installment_id = 1, series = 'E', number = 1,
-                   payment_method = PaymentMethod.CASH, amount = 10,
-                   expense_date = date(2026, 11, 11)))
+def test_an_account_payable_hangs_from_an_order_or_a_delivery(db):
+    '''Never from both, never from neither.'''
+    db.add(Payable(on_credit = True))
     with pytest.raises(IntegrityError):
         db.flush()
 

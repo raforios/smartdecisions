@@ -8,11 +8,9 @@
     the sale and purchase identifiers start with their timestamp, so a date
     window is a range on that key and not a filter over the table.
 '''
-# The records mirror the stored documents field by field until the services
-# move to the relational model, when this module goes away.
-# pylint: disable=too-many-instance-attributes
-from dataclasses import dataclass, field
 from typing import Any
+
+from pydantic import BaseModel, Field
 
 from models.billing_sales import Sale
 from models.billing_tables import SettingRow
@@ -34,8 +32,7 @@ SALE_COUNTER_KEY = 'counter#sale'
 PURCHASE_COUNTER_KEY = 'counter#purchase'
 
 
-@dataclass
-class LotItem:
+class LotItem(BaseModel):
     '''
         One batch of one SKU, with the cost it came in at and the price it
         sells at. Both belong to the batch: the laboratory sets them per
@@ -52,8 +49,7 @@ class LotItem:
 
 
 
-@dataclass
-class SaleItem:
+class SaleItem(BaseModel):
     '''
         A sale note. The lines carry their allocations — which lot each unit
         left — so cancelling the note returns exactly those units to exactly
@@ -71,7 +67,7 @@ class SaleItem:
     cost: float
     created_by: str
     created_at: str
-    buyer: dict[str, Any] = field(default_factory = dict)
+    buyer: dict[str, Any] = Field(default_factory = dict)
     notes: str | None = None
     # Already masked when it gets here. The full number is never written: the
     # norm requires the middle digits zeroed, and a number we do not hold is a
@@ -87,9 +83,9 @@ class SaleItem:
     # The invoice's XML, as it went to the SIN or waits for its package.
     invoice_xml: str | None = None
     # The parts of a combined payment; one part for the whole total otherwise.
-    payments: list[dict[str, Any]] = field(default_factory = list)
+    payments: list[dict[str, Any]] = Field(default_factory = list)
     # The Notas de Crédito-Débito that returned part of it, each with its XML
     # (`billing_returns.py`).
-    credit_notes: list[dict[str, Any]] = field(default_factory = list)
+    credit_notes: list[dict[str, Any]] = Field(default_factory = list)
     # The instalments of the part on credit, as the sale came with them.
     installments: list[dict[str, Any]] | None = None

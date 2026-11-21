@@ -43,14 +43,6 @@ from services.billing_shop import (
     shop_of,
     working_point
 )
-from services.billing_store import (  # pylint: disable=unused-import
-    SortBounds,
-    delete_item,
-    ensure_item,
-    get_item,
-    read_partition,
-    write_item
-)
 
 # The decimals of every amount the shop records or shows: sales, till,
 # purchases, returns and the dashboard read this one value.

@@ -6,10 +6,16 @@
     takes nothing more until somebody closes it.
 
     The expected cash is never stored while the till is open: it is computed
-    every time from the sales, the collections, the expenses paid from it and
-    the cash refunds of its credit notes, so a cancelled sale, expense or note
-    cannot leave a stale figure behind. Closing freezes it next to the count.
-    The expenses themselves live in `billing_expenses.py`.
+    every time from the sales, the collections, the expenses and supplier
+    payments paid from it and the cash refunds of its credit notes, so a
+    cancelled sale, expense or note cannot leave a stale figure behind.
+    Closing freezes it next to the count. The expenses themselves live in
+    `billing_expenses.py`, the supplier payments in `billing_payables.py`.
+
+    The payment vouchers due are the day's checkpoint: while one due today
+    or earlier is still DUE no till opens, so the manager knows and decides;
+    the ones taken out of DUE for the day and not paid are DUE again when the
+    last open till closes.
 '''
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -28,6 +34,7 @@ from models.billing_cash import Expense
 from models.billing_records import SALE_SORT_KEY, SALES_TABLE
 from schemas.billing import BillingError, PaymentMethod, SaleStatus
 from schemas.billing_reports import MethodTotal
+from schemas.billing_payables import PayableError
 from schemas.billing_returns import ReturnError
 from schemas.billing_cash import (
     CashAlert,
@@ -38,16 +45,15 @@ from schemas.billing_cash import (
     CashSessionsResponse,
     CashSessionStatus,
     ExpenseTotal,
-    MovementStatus
+    MovementStatus,
+    VoucherStatus
 )
-from services.billing import (
-    MONEY_DECIMALS,
-    get_settings,
-    read_partition,
-    SortBounds
-)
+from services.billing import MONEY_DECIMALS, get_settings
+from services.billing_store import read_partition, SortBounds
 from services.billing_cash_sessions import (
+    back_to_due,
     close,
+    due_vouchers,
     expense_out,
     find_session,
     new_session,
@@ -55,7 +61,9 @@ from services.billing_cash_sessions import (
     session_expenses,
     session_record,
     session_refunds,
-    sessions_between
+    session_vouchers,
+    sessions_between,
+    voucher_out
 )
 from services.billing_payments import method_totals
 from services.billing_receivable_records import session_collections
@@ -246,8 +254,12 @@ def _summary(
                   if row.payment_method is PaymentMethod.CASH)
     expenses_total = _money(sum(row.total for row in expenses))
     refunds_total = _money(session_refunds(db, stored['session_id']))
+    vouchers = session_vouchers(db, stored['session_id'])
+    supplier_total = _money(sum(float(row.amount) for row in vouchers
+                                if row.payment_method is PaymentMethod.CASH))
     # Neither stored: what the till should hold comes from what points to it.
-    expected = _money(stored['opening_cash'] + cash_in - expenses_total - refunds_total)
+    expected = _money(stored['opening_cash'] + cash_in - expenses_total - supplier_total
+                      - refunds_total)
     counted = stored.get('counted_cash')
 
     return CashSessionOut(
@@ -266,6 +278,8 @@ def _summary(
         expenses = expenses,
         expenses_total = expenses_total,
         refunds_total = refunds_total,
+        supplier_payments = [voucher_out(row) for row in vouchers],
+        supplier_payments_total = supplier_total,
         expected_cash = expected,
         movements = [expense_out(row) for row in movements]
     )
@@ -331,7 +345,8 @@ def open_session(
 
         Raises:
             RegisterAlreadyExistsError: The user already has a till open today.
-            InvalidInputError: The user left a till open on an earlier day.
+            InvalidInputError: The user left a till open on an earlier day,
+                or a payment voucher due is still DUE (PAYMENTS_DUE).
     '''
     for stored in _open_sessions(db, owner):
         if stored['user_email'] != user_email:
@@ -339,6 +354,8 @@ def open_session(
         if _is_expired(stored):
             raise InvalidInputError(detail = BillingError.CASH_SESSION_EXPIRED.value)
         raise RegisterAlreadyExistsError(detail = BillingError.CASH_SESSION_ALREADY_OPEN.value)
+    if any(row.status is VoucherStatus.DUE for row in due_vouchers(db, owner)):
+        raise InvalidInputError(detail = PayableError.PAYMENTS_DUE.value)
 
     stored = new_session(db, owner, user_email, _money(opening.opening_cash))
     message = f'Till opened by {user_email} for {owner} with {stored["opening_cash"]}.'
@@ -499,7 +516,9 @@ def close_session(
 ) -> CashSessionOut:
     '''
         Closes a till against the cash counted. Its user closes it, or a
-        manager with a note saying why.
+        manager with a note saying why. Closing the last open till puts back
+        to DUE the vouchers taken out of it for the day and not paid, and
+        tells which.
 
         Args:
             db (Session): The database session.
@@ -527,10 +546,14 @@ def close_session(
         'closed_at': _stamp(), 'closed_by': viewer.email,
         'counted_cash': _money(closing.counted_cash), 'note': note})
 
+    back = back_to_due(db, owner) if not _open_sessions(db, owner) else []
+
     message = (f'Till {session_id} of {stored["user_email"]} closed by {viewer.email}: '
-               f'expected {expected}, counted {stored["counted_cash"]}.')
+               f'expected {expected}, counted {stored["counted_cash"]}; '
+               f'{len(back)} voucher(s) DUE again.')
     logger.info(message)
-    return _summary(db, owner, stored)
+    return _summary(db, owner, stored).model_copy(
+        update = {'vouchers_back_due': [voucher_out(row) for row in back]})
 
 
 def list_sessions(

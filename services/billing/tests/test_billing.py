@@ -33,13 +33,12 @@ from schemas.billing import (
     SaleNoteIn,
     SaleStatus
 )
-from schemas.billing_cash import CashOpenIn, ExpenseCategoryIn
+from schemas.billing_cash import CashOpenIn
 from schemas.billing_catalog import SupplierIn, SupplierTypeIn
 from services import (
     billing,
     billing_catalog,
     billing_cash,
-    billing_expenses,
     billing_purchases,
     billing_reports,
     billing_sales,
@@ -50,7 +49,6 @@ OWNER = 'farmacia.demo@bearsoft.com.bo'
 OTHER_OWNER = 'otra.farmacia@bearsoft.com.bo'
 CASHIER = 'cajera@farmacia.bo'
 LAB_NIT = '1020304050'
-SUPPLIER_PAYMENT = 'EGRESO - PAGO PROVEEDOR'
 
 TODAY = date(2026, 9, 22)
 SOON = TODAY + timedelta(days = 30)
@@ -61,8 +59,7 @@ LATER = TODAY + timedelta(days = 400)
 def _database():
     '''
         A session on empty tables, one pharmacy set up with its laboratory
-        and its supplier-payment type of expense, and the cashier's till
-        open: there is no selling nor receiving without one. Dropped after
+        and the cashier's till open: there is no selling nor receiving without one. Dropped after
         the test.
 
         Returns:
@@ -80,7 +77,6 @@ def _database():
         name = 'Laboratorio', is_manufacturer = True))
     billing_catalog.create_supplier(session, OWNER, SupplierIn(
         supplier_type_id = laboratory.id, name = 'Lab Demo', document = LAB_NIT))
-    billing_expenses.create_category(session, OWNER, ExpenseCategoryIn(name = SUPPLIER_PAYMENT))
     yield session
     session.rollback()
     source.close()
@@ -101,21 +97,6 @@ def _laboratory(db) -> int:
     '''
     return next(supplier.id for supplier in billing_catalog.list_suppliers(db, OWNER).items
                 if supplier.document == LAB_NIT)
-
-
-def _supplier_payment(db) -> int:
-    '''
-        The demo shop's type of expense for what it pays its suppliers.
-
-        Args:
-            db (Session): The database session.
-
-        Returns:
-            int: Its id.
-    '''
-    return next(category.category_id
-                for category in billing_expenses.list_categories(db, OWNER).items
-                if category.name == SUPPLIER_PAYMENT)
 
 
 def _register(
@@ -156,7 +137,7 @@ def _receive(
     return billing_purchases.receive_purchase(
         db, OWNER, PurchaseNoteIn(supplier_id = _laboratory(db), lines = lines,
                                  payment_method = PaymentMethod.BANK_TRANSFER,
-                                 expense_category_id = _supplier_payment(db)), CASHIER
+                                 receipt_number = 'R-1'), CASHIER
     )
 
 

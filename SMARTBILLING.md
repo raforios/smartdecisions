@@ -212,6 +212,10 @@ El orden de trabajo vive en el plan único,
        la boleta no se cierra ese día con el número de factura o recibo,
        vuelve a **por pagar** y al día siguiente es otra vez impedimento,
        hasta que se paga y se cierra, cumpliendo el ciclo de la orden.
+     - **Quién pasa una boleta al estado intermedio** (Rafael,
+       21-nov-2026): MANAGER y ADMIN. MANAGER administra cada cliente (el
+       comercio); ADMIN es el administrador de la plataforma que habilita a
+       los clientes.
      - **El regreso a por pagar lo controla el cierre de caja**, no la
        fecha (Rafael, 21-nov-2026): es el punto de control. Al cerrar, una
        alerta avisa qué boletas movidas en la mañana no se pagaron y que

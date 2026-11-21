@@ -3,14 +3,21 @@
     services.
 
     Same contract as `controllers/billing.py`: every controller carries
-    `@handle_service_errors`, and paying an instalment carries `@audit_event`.
+    `@handle_service_errors`; taking a voucher out of DUE and paying it
+    carry `@audit_event`.
 '''
 from sqlalchemy.orm import Session
 from fastapi import Request
 
 from core.utils import audit_event, handle_service_errors
 from schemas.billing_cash import AccountStatus
-from schemas.billing_payables import PayableOut, PayablePaymentIn, PayablesResponse
+from schemas.billing_payables import (
+    DueVouchersResponse,
+    PayableOut,
+    PayablesResponse,
+    VoucherPayment,
+    VoucherRef
+)
 from services import billing_payables
 
 SERVICE = 'BILLING'
@@ -46,16 +53,43 @@ async def get_payable_controller(
 
 
 @handle_service_errors(SERVICE)
-@audit_event(SERVICE, 'Payable', 'PAY', id_field = 'payable_id')
-async def pay_installment_controller(
+async def list_due_controller(
     db: Session,
     owner: str,
-    target: tuple[str, PayablePaymentIn],
+    request: Request, # pylint: disable=unused-argument
+    current_user: str # pylint: disable=unused-argument
+) -> DueVouchersResponse:
+    '''
+        The vouchers due today or earlier and not paid.
+    '''
+    return billing_payables.list_due(db, owner)
+
+
+@handle_service_errors(SERVICE)
+@audit_event(SERVICE, 'Payable', 'TAKE_OUT', id_field = 'payable_id')
+async def take_out_controller(
+    db: Session,
+    owner: str,
+    voucher: VoucherRef,
     request: Request, # pylint: disable=unused-argument
     current_user: str
 ) -> PayableOut:
     '''
-        Pays an instalment of an account payable with an expense.
+        Takes a DUE voucher out of DUE for the day.
     '''
-    payable_id, payment = target
-    return billing_payables.pay_installment(db, owner, payable_id, payment, current_user)
+    return billing_payables.take_out_for_day(db, owner, voucher, current_user)
+
+
+@handle_service_errors(SERVICE)
+@audit_event(SERVICE, 'Payable', 'PAY', id_field = 'payable_id')
+async def pay_voucher_controller(
+    db: Session,
+    owner: str,
+    paying: VoucherPayment,
+    request: Request, # pylint: disable=unused-argument
+    current_user: str
+) -> PayableOut:
+    '''
+        Pays a voucher and closes it with the supplier's document.
+    '''
+    return billing_payables.pay_voucher(db, owner, paying, current_user)

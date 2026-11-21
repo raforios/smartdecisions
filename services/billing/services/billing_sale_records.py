@@ -40,6 +40,7 @@ from models.billing_siat import Cafc, ManualContingency, SiatPackage
 from schemas.billing import Buyer, PaymentMethod, SaleStatus
 from schemas.billing_manual import ManualContingencyStatus
 from schemas.billing_siat import InvoiceState, SiatMessageKind
+from services.billing_customers import customer_row, remember_customer
 from services.billing_receivable_records import follow_sale, take_off
 from services.billing_shop import shop_of, working_point
 from services.billing_siat import sin_qr_url
@@ -254,11 +255,6 @@ def _customer_id(
     buyer = Buyer(**(record.get('buyer') or {}))
     if not (buyer.document or '').strip():
         return None
-    # Imported here: the customers module reads sales through this one.
-    from services.billing_customers import (  # pylint: disable=import-outside-toplevel
-        customer_row,
-        remember_customer
-    )
     remember_customer(db, shop.owner, buyer, record['created_by'])
     return customer_row(db, shop, buyer.document).id
 

@@ -3,13 +3,13 @@
 
     A till keeps no movements of its own: what it should hold at closing comes
     from its opening cash and from the cash sales, instalment collections,
-    expenses and refunds that point to it. An expense is recorded whether or
-    not it left a till's drawer, always within an open till, with its type
-    and its numbered voucher (boleta de egreso).
+    expenses, supplier payments and refunds that point to it. An expense is
+    what the shop pays to keep running, always within an open till, with its
+    type and its numbered voucher (boleta de egreso).
 
     A sale on credit opens an account receivable with its plan of
-    instalments; a purchase on credit, an account payable, whose instalments
-    are paid with expenses.
+    instalments. A purchase opens an account payable with its payment
+    vouchers: one on the spot, or one per instalment on credit.
 '''
 from sqlalchemy import (
     Boolean,
@@ -28,7 +28,7 @@ from sqlalchemy.orm import relationship
 from core.db_connection import Base
 from models.billing_columns import USER_LENGTH, created_stamp, enum_of, money, parent, user
 from schemas.billing import PaymentMethod
-from schemas.billing_cash import AccountStatus, CashSessionStatus, MovementStatus
+from schemas.billing_cash import AccountStatus, CashSessionStatus, MovementStatus, VoucherStatus
 
 
 class CashSession(Base):  # pylint: disable=too-few-public-methods
@@ -64,25 +64,22 @@ class ExpenseCategory(Base):  # pylint: disable=too-few-public-methods
     id = Column(Integer, primary_key = True, index = True)
     shop_id = parent('billing_shops')
     name = Column(String(80), nullable = False)
+    requires_invoice = Column(Boolean, nullable = False, default = False)
     is_active = Column(Boolean, nullable = False, default = True)
     created_at = created_stamp()
 
 
 class Expense(Base):  # pylint: disable=too-few-public-methods
     '''
-        Money the shop paid, with its voucher number and the type the shop
-        gave it, a supplier payment included. It pays at most one thing: a
-        purchase on the spot or an instalment of an account payable. It is
-        paid within an open till, whatever the method; only cash leaves it.
-        The supplier of a purchase comes from the purchase.
+        Money the shop paid to keep running, with its voucher number and the
+        type the shop gave it. It is paid within an open till, whatever the
+        method; only cash leaves it.
     '''
     __tablename__ = 'billing_expenses'
     __table_args__ = (
         UniqueConstraint('shop_id', 'series', 'number'),
         Index('ix_billing_expenses_shop_date', 'shop_id', 'expense_date'),
         CheckConstraint('amount > 0', name = 'ck_billing_expense_amount'),
-        CheckConstraint('purchase_id IS NULL OR payable_installment_id IS NULL',
-                        name = 'ck_billing_expense_pays_one_thing'),
     )
 
     id = Column(Integer, primary_key = True, index = True)
@@ -90,8 +87,6 @@ class Expense(Base):  # pylint: disable=too-few-public-methods
     branch_id = parent('billing_branches')
     expense_category_id = parent('billing_expense_categories')
     supplier_id = parent('billing_suppliers', nullable = True)
-    purchase_id = parent('billing_purchases', nullable = True)
-    payable_installment_id = parent('billing_payable_installments', nullable = True)
     cash_session_id = parent('billing_cash_sessions')
     series = Column(String(10), nullable = False)
     number = Column(Integer, nullable = False)
@@ -107,8 +102,6 @@ class Expense(Base):  # pylint: disable=too-few-public-methods
     cancelled_by = user()
 
     category = relationship('ExpenseCategory')
-    purchase = relationship('Purchase', back_populates = 'expenses')
-    payable_installment = relationship('PayableInstallment', back_populates = 'expenses')
 
 
 class Receivable(Base):  # pylint: disable=too-few-public-methods
@@ -195,16 +188,23 @@ class InstallmentAdjustment(Base):  # pylint: disable=too-few-public-methods
 
 class Payable(Base):  # pylint: disable=too-few-public-methods
     '''
-        A purchase on credit: what the shop owes its supplier, in
-        instalments. The purchase's total comes from its lots.
+        What a purchase owes its supplier, in payment vouchers: planned with
+        its order, or brought by a delivery without one. The supplier comes
+        from the order or the delivery.
     '''
     __tablename__ = 'billing_payables'
+    __table_args__ = (CheckConstraint(
+        '(purchase_order_id IS NULL) <> (purchase_id IS NULL)',
+        name = 'ck_billing_payable_order_or_purchase'),)
 
     id = Column(Integer, primary_key = True, index = True)
-    purchase_id = parent('billing_purchases', unique = True)
+    purchase_order_id = parent('billing_purchase_orders', nullable = True, unique = True)
+    purchase_id = parent('billing_purchases', nullable = True, unique = True)
+    on_credit = Column(Boolean, nullable = False)
     status = Column(enum_of(AccountStatus), nullable = False, default = AccountStatus.OPEN)
     created_at = created_stamp()
 
+    purchase_order = relationship('PurchaseOrder', back_populates = 'payable')
     purchase = relationship('Purchase', back_populates = 'payable')
     installments = relationship('PayableInstallment', back_populates = 'payable',
                                 cascade = 'all, delete-orphan')
@@ -212,8 +212,9 @@ class Payable(Base):  # pylint: disable=too-few-public-methods
 
 class PayableInstallment(Base):  # pylint: disable=too-few-public-methods
     '''
-        One instalment of a purchase on credit; each payment of it is an
-        expense.
+        A payment voucher: one instalment on credit, or the payment of a
+        delivery on the spot. It is paid whole, within the payer's open
+        till, and closed with the supplier's invoice or receipt number.
     '''
     __tablename__ = 'billing_payable_installments'
     __table_args__ = (UniqueConstraint('payable_id', 'number'),
@@ -225,7 +226,14 @@ class PayableInstallment(Base):  # pylint: disable=too-few-public-methods
     number = Column(Integer, nullable = False)
     due_date = Column(Date, nullable = False)
     amount = Column(money(), nullable = False)
+    status = Column(enum_of(VoucherStatus), nullable = False, default = VoucherStatus.SCHEDULED)
+    purchase_id = parent('billing_purchases', nullable = True)
+    payment_method = Column(enum_of(PaymentMethod), nullable = True)
+    document_number = Column(String(60), nullable = True)
+    cash_session_id = parent('billing_cash_sessions', nullable = True)
+    paid_by = user()
+    paid_at = Column(DateTime(timezone = True), nullable = True)
     created_at = created_stamp()
 
     payable = relationship('Payable', back_populates = 'installments')
-    expenses = relationship('Expense', back_populates = 'payable_installment')
+    purchase = relationship('Purchase')

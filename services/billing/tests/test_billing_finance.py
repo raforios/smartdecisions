@@ -17,8 +17,7 @@ from tests.test_billing import ( # pylint: disable=unused-import
     _laboratory,
     _receive,
     _register,
-    _sell,
-    _supplier_payment
+    _sell
 )
 from tests.test_billing_bridge import _switch
 from tests.test_billing_returns import ( # pylint: disable=unused-import
@@ -68,7 +67,7 @@ def test_an_invoiced_purchase_values_the_shelf_without_its_vat(db):
     _register(db)
     billing_purchases.receive_purchase(db, OWNER, PurchaseNoteIn(
         supplier_id = _laboratory(db), payment_method = PaymentMethod.BANK_TRANSFER,
-        expense_category_id = _supplier_payment(db), invoice_number = 'F-1',
+        invoice_number = 'F-1',
         lines = [PurchaseLineIn(
             sku = 'PARA500', quantity = 10, unit_cost = 3.0, sale_price = 6.0,
             expiry_date = LATER)]), CASHIER)

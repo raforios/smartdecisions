@@ -1,7 +1,7 @@
 '''
-    Tests for the shop's expenses and their categories: one per rule. The
-    till side (a cash expense lowers what the till should hold) is in
-    `test_billing_cash.py`.
+    Tests for the shop's expenses and their categories: one per rule, the
+    document each type asks for among them. The till side (a cash expense
+    lowers what the till should hold) is in `test_billing_cash.py`.
 '''
 import pytest
 
@@ -68,6 +68,7 @@ def _pay(
             ExpenseOut: The expense.
     '''
     category_id = fields.pop('category_id', None) or _category(db)
+    fields.setdefault('document_number', 'R-1')
     return billing_expenses.add_expense(db, OWNER, CASHIER, ExpenseIn(
         category_id = category_id, payment_method = method, amount = 50, **fields))
 
@@ -99,6 +100,24 @@ def test_a_transfer_is_paid_within_the_till_without_touching_its_drawer(db):
     assert till.expenses_total == 0 and [one.number for one in till.movements] == ['E-000001']
 
 
+def test_each_type_asks_for_its_document(db):
+    '''With the invoice required, its number; otherwise a receipt number or a reason.'''
+    utilities = billing_expenses.create_category(db, OWNER, ExpenseCategoryIn(
+        name = 'Luz y agua', requires_invoice = True))
+    assert utilities.requires_invoice is True
+    errands = _category(db, 'Gastos varios')
+
+    assert _refused(lambda: _pay(db, category_id = utilities.category_id, document_number = None,
+                                 description = 'Luz')
+                    ) == ExpenseError.EXPENSE_NEEDS_INVOICE.value
+    assert _refused(lambda: _pay(db, category_id = errands, document_number = ' ')
+                    ) == ExpenseError.EXPENSE_NEEDS_RECEIPT_OR_REASON.value
+    assert _pay(db, category_id = errands, document_number = None,
+                description = 'Botellón de agua').description == 'Botellón de agua'
+    assert _pay(db, category_id = utilities.category_id, document_number = 'F-12'
+                ).document_number == 'F-12'
+
+
 def test_nothing_is_paid_on_credit_nor_without_an_open_till(db):
     '''Credit is not a way of paying; without a till, not even by transfer; cash by default.'''
     category_id = _category(db)
@@ -106,7 +125,8 @@ def test_nothing_is_paid_on_credit_nor_without_an_open_till(db):
     assert _refused(lambda: _pay(db, PaymentMethod.CREDIT, category_id = category_id)
                     ) == ExpenseError.EXPENSE_ON_CREDIT.value
     assert _refused(lambda: billing_expenses.add_expense(db, OWNER, MANAGER, ExpenseIn(
-        category_id = category_id, payment_method = PaymentMethod.BANK_TRANSFER, amount = 50))
+        category_id = category_id, payment_method = PaymentMethod.BANK_TRANSFER, amount = 50,
+        document_number = 'R-1'))
                     ) == BillingError.CASH_SESSION_REQUIRED.value
     assert ExpenseIn(category_id = category_id, amount = 50).payment_method is PaymentMethod.CASH
 

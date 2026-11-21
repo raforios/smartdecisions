@@ -4,11 +4,13 @@
     When a sale leaves a product below its minimum stock in the branch, it
     goes into the branch's automatic draft with the quantity that brings it
     back to its minimum, unless an open order already asks for it. A draft,
-    automatic or by hand, is adjusted (supplier, products, quantities) and
-    confirmed with a registered supplier; a confirmed order is received in
-    parts, each purchase pointing to it and each lot to its line. What was
-    received comes from those lots' arrival on the stock card, so it is
-    never stored.
+    automatic or by hand with any product of the catalogue, is adjusted
+    (supplier, products, quantities, delivery date and payment plan) and
+    confirmed with a registered supplier, its plan holding: its planned
+    payments are the SCHEDULED vouchers of its account payable. A confirmed
+    order is received in parts, each purchase pointing to it and each lot to
+    its line, and closes once everything arrived. What was received comes
+    from those lots' arrival on the stock card, so it is never stored.
 '''
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
@@ -17,6 +19,7 @@ from core.exceptions import InvalidInputError, RegisterNotFoundError
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt
 from models.billing import Shop
+from models.billing_cash import Payable
 from models.billing_catalog import Product
 from models.billing_inventory import (
     InventoryMovement,
@@ -26,6 +29,7 @@ from models.billing_inventory import (
     Stock
 )
 from schemas.billing import BillingError, PurchaseLineIn
+from schemas.billing_cash import VoucherStatus
 from schemas.billing_inventory import MovementType, PurchaseOrderOrigin, PurchaseOrderStatus
 from schemas.billing_purchase_orders import (
     OrderLineOut,
@@ -34,7 +38,10 @@ from schemas.billing_purchase_orders import (
     PurchaseOrderOut,
     PurchaseOrdersResponse
 )
+from schemas.billing_receivables import ReceivableError
+from services.billing_cash_sessions import voucher_out
 from services.billing_catalog import find_product, supplier_of
+from services.billing_payables import cancel_plan, plan_vouchers
 from services.billing_shop import shop_of, take_order_number, working_point
 
 # The orders still expecting goods.
@@ -128,7 +135,7 @@ def update_order(
             InvalidInputError: Not a draft, or a product repeated.
     '''
     shop = shop_of(db, owner)
-    row = _order(db, owner, order_id)
+    row = order_of(db, owner, order_id)
     if row.status is not PurchaseOrderStatus.DRAFT:
         raise InvalidInputError(detail = PurchaseOrderError.ORDER_NOT_DRAFT.value)
     row.lines.clear()
@@ -144,7 +151,8 @@ def confirm_order(
     confirmed_by: str
 ) -> PurchaseOrderOut:
     '''
-        Confirms a draft: from now on it is received.
+        Confirms a draft agreed with its supplier: from now on it is
+        received, and its plan is the vouchers it will pay.
 
         Args:
             db (Session): The database session.
@@ -157,13 +165,15 @@ def confirm_order(
 
         Raises:
             RegisterNotFoundError: No such order.
-            InvalidInputError: Not a draft, or without a supplier.
+            InvalidInputError: Not a draft, without a supplier, or a
+                delivery date and plan that do not hold.
     '''
-    row = _order(db, owner, order_id)
+    row = order_of(db, owner, order_id)
     if row.status is not PurchaseOrderStatus.DRAFT:
         raise InvalidInputError(detail = PurchaseOrderError.ORDER_NOT_DRAFT.value)
     if row.supplier_id is None:
         raise InvalidInputError(detail = PurchaseOrderError.ORDER_NEEDS_SUPPLIER.value)
+    _check_plan(row)
     row.status = PurchaseOrderStatus.CONFIRMED
     row.confirmed_at, row.confirmed_by = get_current_time_gmt(), confirmed_by
     db.flush()
@@ -179,8 +189,10 @@ def cancel_order(
     order_id: str
 ) -> PurchaseOrderOut:
     '''
-        Cancels an order: nothing more is expected from it. What it already
-        received stays received.
+        Cancels an order: nothing more is expected from it, nor paid for
+        it. What it already received stays received, and paid; one on credit
+        that received part of its goods is not cancelled, or what arrived
+        would owe nothing.
 
         Args:
             db (Session): The database session.
@@ -192,11 +204,19 @@ def cancel_order(
 
         Raises:
             RegisterNotFoundError: No such order.
-            InvalidInputError: Already cancelled.
+            InvalidInputError: Already cancelled or closed, or on credit with
+                part of its goods received.
     '''
-    row = _order(db, owner, order_id)
+    row = order_of(db, owner, order_id)
     if row.status is PurchaseOrderStatus.CANCELLED:
         raise InvalidInputError(detail = PurchaseOrderError.ORDER_ALREADY_CANCELLED.value)
+    if row.status is PurchaseOrderStatus.CLOSED:
+        raise InvalidInputError(detail = PurchaseOrderError.ORDER_NOT_CONFIRMED.value)
+    if row.payable is not None:
+        if row.payable.on_credit and row.purchases:
+            raise InvalidInputError(
+                detail = PurchaseOrderError.ORDER_PARTLY_RECEIVED_ON_CREDIT.value)
+        cancel_plan(row.payable)
     row.status = PurchaseOrderStatus.CANCELLED
     db.flush()
     return _order_out(db, row)
@@ -221,7 +241,7 @@ def get_order(
         Raises:
             RegisterNotFoundError: No such order in this shop.
     '''
-    return _order_out(db, _order(db, owner, order_id))
+    return _order_out(db, order_of(db, owner, order_id))
 
 
 def list_orders(
@@ -271,7 +291,7 @@ def order_lines_for(
                 supplier, does not ask for a product, or less than arrives.
     '''
     order_id, supplier_id = receipt
-    row = _order(db, owner, order_id)
+    row = order_of(db, owner, order_id)
     if row.status is not PurchaseOrderStatus.CONFIRMED:
         raise InvalidInputError(detail = PurchaseOrderError.ORDER_NOT_CONFIRMED.value)
     if row.supplier_id != supplier_id:
@@ -289,6 +309,28 @@ def order_lines_for(
     return ids
 
 
+def close_if_received(
+    db: Session,
+    order: PurchaseOrder
+) -> bool:
+    '''
+        Closes an order once every line received what it asked for.
+
+        Args:
+            db (Session): The database session.
+            order (PurchaseOrder): The order, just received against.
+
+        Returns:
+            bool: True when it closed.
+    '''
+    if any(float(line.quantity) > _received(db, line.id) for line in order.lines):
+        return False
+    order.status = PurchaseOrderStatus.CLOSED
+    db.flush()
+    return True
+
+
+
 def _fill(
     db: Session,
     shop: Shop,
@@ -296,13 +338,14 @@ def _fill(
     order: PurchaseOrderIn
 ) -> None:
     '''
-        Sets a draft's supplier, notes and lines from what was sent.
+        Sets a draft's supplier, notes, lines, delivery date and plan from
+        what was sent; without payments it has no plan yet.
 
         Args:
             db (Session): The database session.
             shop (Shop): The shop.
             row (PurchaseOrder): The draft.
-            order (PurchaseOrderIn): Its supplier, notes and lines.
+            order (PurchaseOrderIn): Its supplier, notes, lines and plan.
     '''
     skus = [line.sku for line in order.lines]
     if len(set(skus)) != len(skus):
@@ -315,7 +358,46 @@ def _fill(
             raise RegisterNotFoundError(detail = BillingError.PRODUCT_NOT_FOUND.value)
         row.lines.append(PurchaseOrderLine(product_id = product.id, quantity = line.quantity,
                                            expected_unit_cost = line.expected_unit_cost))
+    row.delivery_date = order.delivery_date
+    if order.payments:
+        row.payable = row.payable or Payable(on_credit = order.on_credit)
+        row.payable.on_credit = order.on_credit
+        plan_vouchers(db, row.payable, order.payments, VoucherStatus.SCHEDULED)
+    elif row.payable is not None:
+        db.delete(row.payable)
+        row.payable = None
     db.flush()
+
+
+def _check_plan(row: PurchaseOrder) -> None:
+    '''
+        Refuses to confirm an order without its delivery date and a plan
+        that holds: on the spot, one payment due on delivery; on credit, its
+        instalments in order and none before delivery.
+
+        Args:
+            row (PurchaseOrder): The draft.
+
+        Raises:
+            InvalidInputError: ORDER_NEEDS_DELIVERY_DATE, ORDER_NEEDS_PAYMENTS,
+                ORDER_SINGLE_PAYMENT_ON_DELIVERY, INSTALLMENTS_OUT_OF_ORDER or
+                ORDER_PAYMENT_BEFORE_DELIVERY.
+    '''
+    if row.delivery_date is None:
+        raise InvalidInputError(detail = PurchaseOrderError.ORDER_NEEDS_DELIVERY_DATE.value)
+    if row.payable is None:
+        raise InvalidInputError(detail = PurchaseOrderError.ORDER_NEEDS_PAYMENTS.value)
+    dates = [part.due_date for part in sorted(row.payable.installments,
+                                              key = lambda part: part.number)]
+    if not row.payable.on_credit:
+        if dates != [row.delivery_date]:
+            raise InvalidInputError(
+                detail = PurchaseOrderError.ORDER_SINGLE_PAYMENT_ON_DELIVERY.value)
+        return
+    if dates != sorted(set(dates)):
+        raise InvalidInputError(detail = ReceivableError.INSTALLMENTS_OUT_OF_ORDER.value)
+    if dates[0] < row.delivery_date:
+        raise InvalidInputError(detail = PurchaseOrderError.ORDER_PAYMENT_BEFORE_DELIVERY.value)
 
 
 def _available(
@@ -426,7 +508,7 @@ def _of_shop(owner: str) -> Select:
             .where(Shop.owner == owner))
 
 
-def _order(
+def order_of(
     db: Session,
     owner: str,
     order_id: str
@@ -483,5 +565,11 @@ def _order_out(
         supplier_name = supplier.name if supplier else None, origin = row.origin,
         status = row.status, notes = row.notes, lines = lines,
         fully_received = bool(lines) and all(line.pending == 0 for line in lines),
+        delivery_date = row.delivery_date,
+        on_credit = row.payable.on_credit if row.payable else False,
+        payable_id = str(row.payable.id) if row.payable else None,
+        vouchers = [voucher_out(part) for part in
+                    sorted(row.payable.installments, key = lambda part: part.number)]
+        if row.payable else [],
         created_by = row.created_by, created_at = row.created_at,
         confirmed_by = row.confirmed_by, confirmed_at = row.confirmed_at)

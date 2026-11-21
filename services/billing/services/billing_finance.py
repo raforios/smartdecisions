@@ -35,12 +35,11 @@ from models.billing_records import SALES_TABLE, SALE_SORT_KEY
 from schemas.billing import ProductUnit, SaleStatus
 from services.billing import (
     MONEY_DECIMALS,
-    SortBounds,
     accepted_notes,
     date_window,
-    products_by_sku,
-    read_partition
+    products_by_sku
 )
+from services.billing_store import read_partition, SortBounds
 from services.billing_purchase_records import shop_purchases
 from services.billing_stock import shop_lots
 from services.billing_bridge import lot_shares, merchandise_share, share_if_wanted

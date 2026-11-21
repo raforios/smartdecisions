@@ -4,7 +4,10 @@
 
     A till is one user's shift at a point of sale for one business day. What
     it should hold at closing and the difference with what was counted are not
-    stored: they come from its opening cash and from what points to it.
+    stored: they come from its opening cash and from what points to it. The
+    payment vouchers of the purchases are read here too: those paid from a
+    till, those due that keep a till from opening, and those taken out of DUE
+    for the day that go back to it when the last till closes.
 '''
 from datetime import date, datetime
 from typing import Any
@@ -14,11 +17,12 @@ from sqlalchemy.orm import Session
 
 from core.utils import get_current_time_gmt
 from models.billing import Branch, PointOfSale, Shop
-from models.billing_cash import CashSession, Expense
+from models.billing_cash import CashSession, Expense, Payable, PayableInstallment
 from models.billing_columns import stored_time
+from models.billing_inventory import Purchase, PurchaseOrder
 from models.billing_sales import CreditNote, CreditNoteRefund
 from schemas.billing import PaymentMethod
-from schemas.billing_cash import CashSessionStatus, ExpenseOut
+from schemas.billing_cash import CashSessionStatus, ExpenseOut, VoucherOut, VoucherStatus
 from schemas.billing_siat import InvoiceState
 from services.billing_shop import shop_of, working_point
 
@@ -228,14 +232,9 @@ def expense_out(row: Expense) -> ExpenseOut:
         Returns:
             ExpenseOut: The expense, with what it paid.
     '''
-    installment = row.payable_installment
     return ExpenseOut(
         expense_id = str(row.id), number = f'{row.series}-{row.number:06d}',
-        category_id = row.expense_category_id,
-        category_name = row.category.name if row.category else None,
-        purchase_id = str(row.purchase_id) if row.purchase_id else None,
-        payable_id = str(installment.payable_id) if installment else None,
-        installment_number = installment.number if installment else None,
+        category_id = row.expense_category_id, category_name = row.category.name,
         supplier_id = row.supplier_id, payment_method = row.payment_method,
         amount = float(row.amount), expense_date = row.expense_date,
         cash_session_id = str(row.cash_session_id) if row.cash_session_id else None,
@@ -243,3 +242,112 @@ def expense_out(row: Expense) -> ExpenseOut:
         status = row.status, created_by = row.created_by,
         created_at = stored_time(row.created_at), cancelled_by = row.cancelled_by,
         cancelled_at = stored_time(row.cancelled_at))
+
+
+# --- payment vouchers -------------------------------------------------------
+
+def vouchers_of_shop(owner: str) -> Select:
+    '''
+        The payment vouchers of one shop, through the order or the delivery
+        their account hangs from: the owner is part of the query.
+
+        Args:
+            owner (str): The shop.
+
+        Returns:
+            Select: The query, to narrow further.
+    '''
+    return (select(PayableInstallment).join(Payable)
+            .outerjoin(PurchaseOrder, Payable.purchase_order_id == PurchaseOrder.id)
+            .outerjoin(Purchase, Payable.purchase_id == Purchase.id)
+            .join(Shop, Shop.id == func.coalesce(PurchaseOrder.shop_id, Purchase.shop_id))
+            .where(Shop.owner == owner))
+
+
+def due_vouchers(
+    db: Session,
+    owner: str
+) -> list[PayableInstallment]:
+    '''
+        The vouchers in force due today or earlier and not paid, the oldest
+        first.
+
+        Args:
+            db (Session): The database session.
+            owner (str): The shop.
+
+        Returns:
+            list[PayableInstallment]: DUE and EXTERNAL ones.
+    '''
+    return list(db.execute(vouchers_of_shop(owner).where(
+        PayableInstallment.status.in_((VoucherStatus.DUE, VoucherStatus.EXTERNAL)),
+        PayableInstallment.due_date <= get_current_time_gmt().date())
+        .order_by(PayableInstallment.due_date, PayableInstallment.id)).scalars())
+
+
+def session_vouchers(
+    db: Session,
+    session_id: str
+) -> list[PayableInstallment]:
+    '''
+        The vouchers paid from a till.
+
+        Args:
+            db (Session): The database session.
+            session_id (str): The till.
+
+        Returns:
+            list[PayableInstallment]: In the order they were made.
+    '''
+    return list(db.execute(select(PayableInstallment).where(
+        PayableInstallment.cash_session_id == int(session_id),
+        PayableInstallment.status == VoucherStatus.PAID)
+        .order_by(PayableInstallment.id)).scalars())
+
+
+def back_to_due(
+    db: Session,
+    owner: str
+) -> list[PayableInstallment]:
+    '''
+        Puts back to DUE the vouchers taken out of it for the day and not
+        paid, so they stop the next opening again.
+
+        Args:
+            db (Session): The database session.
+            owner (str): The shop.
+
+        Returns:
+            list[PayableInstallment]: The vouchers DUE again.
+    '''
+    rows = list(db.execute(vouchers_of_shop(owner).where(
+        PayableInstallment.status == VoucherStatus.EXTERNAL)
+        .order_by(PayableInstallment.due_date, PayableInstallment.id)).scalars())
+    for row in rows:
+        row.status = VoucherStatus.DUE
+    db.flush()
+    return rows
+
+
+def voucher_out(row: PayableInstallment) -> VoucherOut:
+    '''
+        A payment voucher as the API returns it.
+
+        Args:
+            row (PayableInstallment): The voucher.
+
+        Returns:
+            VoucherOut: The voucher, with its supplier and how it was paid.
+    '''
+    payable = row.payable
+    supplier = (payable.purchase_order or payable.purchase).supplier
+    pending = row.status in (VoucherStatus.DUE, VoucherStatus.EXTERNAL)
+    return VoucherOut(
+        payable_id = str(payable.id), number = row.number,
+        supplier_id = supplier.id if supplier else None,
+        supplier_name = supplier.name if supplier else None, due_date = row.due_date,
+        amount = float(row.amount), status = row.status,
+        overdue = pending and row.due_date < get_current_time_gmt().date(),
+        payment_method = row.payment_method, document_number = row.document_number,
+        cash_session_id = str(row.cash_session_id) if row.cash_session_id else None,
+        paid_by = row.paid_by, paid_at = stored_time(row.paid_at))

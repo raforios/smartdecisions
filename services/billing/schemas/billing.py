@@ -376,22 +376,22 @@ class PurchaseNoteIn(BaseModel):
     supplier_id: int = Field(..., description = 'A supplier already registered, with its NIT.')
     payment_method: PaymentMethod = Field(
         PaymentMethod.CASH, description = (
-            'Cash by default. CREDIT with its instalments opens an account payable; any other '
-            'pays it on the spot with an expense of `expense_category_id`, in cash from the open '
-            'till. Nothing is received without an open till.')
-    )
-    expense_category_id: int | None = Field(
-        None, ge = 1, description = 'The type of the expense that pays it, unless on credit.'
+            'Cash by default. CREDIT on an order planned on credit, or with its instalments '
+            'without an order; any other pays it on the spot with its voucher, in cash from the '
+            'open till, closed with `invoice_number` or `receipt_number`. Nothing is received '
+            'without an open till.')
     )
     purchase_order_id: str | None = Field(
         None, max_length = 20, description = 'The confirmed order it is received against, if any.'
     )
     invoice_number: str | None = Field(None, max_length = 40)
     invoice_date: date | None = None
+    receipt_number: str | None = Field(
+        None, max_length = 60, description = "The supplier's receipt, when it gives no invoice.")
     notes: str | None = Field(None, max_length = 500)
     lines: list[PurchaseLineIn] = Field(..., min_length = 1)
-    # Given, the purchase is on credit: an account payable whose instalments
-    # add up to its total.
+    # Given, a purchase without an order is on credit: an account payable
+    # whose instalments add up to its total. An order brings its own plan.
     installments: list[InstallmentIn] | None = Field(None, min_length = 1)
 
 
@@ -410,11 +410,11 @@ class PurchaseNoteOut(BaseModel):
     purchase_id: str
     number: str
     purchase_order_id: str | None = None
-    payable_id: str | None = Field(None, description = 'The account payable, when on credit.')
+    payable_id: str | None = Field(None, description = 'The account payable that pays it.')
     payment_method: PaymentMethod | None = Field(
         None, description = 'Empty on a purchase recorded before it was paid on receipt.'
     )
-    expense_id: str | None = Field(None, description = 'The expense that paid it on the spot.')
+    voucher_number: int | None = Field(None, description = 'The voucher that paid it on the spot.')
     supplier_id: int
     supplier_name: str
     supplier_document: str

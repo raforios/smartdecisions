@@ -64,9 +64,9 @@ from services.billing import (
     new_id,
     now_iso,
     products_by_sku,
-    stored_payments,
-    write_item
+    stored_payments
 )
+from services.billing_store import write_item
 from services.billing_cash import (
     require_cash,
     require_sale_session,

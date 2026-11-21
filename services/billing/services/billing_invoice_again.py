@@ -22,7 +22,8 @@ from schemas.billing import (
     SaleStatus
 )
 from schemas.billing_siat import InvoiceState
-from services.billing import get_settings, products_by_sku, stored_payments, write_item
+from services.billing import get_settings, products_by_sku, stored_payments
+from services.billing_store import write_item
 from services.billing_invoicing import InvoiceDraft, issue_invoice, prepare_invoice
 from services.billing_sales import mail_invoice, read_sale, sale_out
 

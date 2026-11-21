@@ -9,12 +9,11 @@
     Only cash is counted. Transfers, mobile wallets and cards are not money
     in the drawer: their totals are shown to reconcile them with the bank and the card terminal.
 
-    An expense is money the shop paid, with its numbered voucher (boleta de
-    egreso), whether or not it left a till: in cash it leaves the payer's open
-    till; by transfer, QR or card, no till. What it is about is a category the
-    shop defines (services, rent, petty cash...) or the supplier debt it pays:
-    a purchase on the spot or an instalment of an account payable, whose
-    nature needs no category.
+    An expense is money the shop paid to keep running (services, supplies
+    of its own, transport, technicians), with its numbered voucher (boleta de
+    egreso) and the type the shop gave it; in cash it leaves the payer's open
+    till. What the shop owes its suppliers is paid with the payment vouchers
+    of its purchases, not with expenses.
 '''
 from datetime import date, time as time_type
 from enum import Enum
@@ -43,8 +42,8 @@ class ExpenseError(str, Enum):
     EXPENSE_CATEGORY_EXISTS = 'EXPENSE_CATEGORY_EXISTS'
     EXPENSE_ALREADY_CANCELLED = 'EXPENSE_ALREADY_CANCELLED'
     EXPENSE_NOT_YOURS = 'EXPENSE_NOT_YOURS'
-    EXPENSE_CATEGORY_REQUIRED = 'EXPENSE_CATEGORY_REQUIRED'
-    EXPENSE_PAYS_PURCHASE = 'EXPENSE_PAYS_PURCHASE'
+    EXPENSE_NEEDS_INVOICE = 'EXPENSE_NEEDS_INVOICE'
+    EXPENSE_NEEDS_RECEIPT_OR_REASON = 'EXPENSE_NEEDS_RECEIPT_OR_REASON'
 
 
 class AccountStatus(str, Enum):
@@ -52,6 +51,21 @@ class AccountStatus(str, Enum):
         Where an account receivable or payable stands.
     '''
     OPEN = 'OPEN'
+    PAID = 'PAID'
+    CANCELLED = 'CANCELLED'
+
+
+class VoucherStatus(str, Enum):
+    '''
+        Where a payment voucher of a purchase stands. SCHEDULED until the
+        goods arrive; DUE once in force; EXTERNAL when a manager takes it
+        out of DUE for the day, to leave the cash or pay it another way, and
+        back to DUE when the last till closes without it paid; PAID with the
+        supplier's invoice or receipt number.
+    '''
+    SCHEDULED = 'SCHEDULED'
+    DUE = 'DUE'
+    EXTERNAL = 'EXTERNAL'
     PAID = 'PAID'
     CANCELLED = 'CANCELLED'
 
@@ -76,6 +90,10 @@ class ExpenseCategoryIn(BaseModel):
         A category of the shop's spending, new or renamed.
     '''
     name: str = Field(..., min_length = 1, max_length = 80)
+    requires_invoice: bool = Field(
+        False, description = ('Its expenses carry the invoice number (utilities, supermarket); '
+                              'otherwise a receipt number or a written reason.')
+    )
     is_active: bool = True
 
 
@@ -85,6 +103,7 @@ class ExpenseCategoryOut(BaseModel):
     '''
     category_id: int
     name: str
+    requires_invoice: bool
     is_active: bool
 
 
@@ -97,7 +116,8 @@ class ExpenseCategoriesResponse(BaseModel):
 
 class ExpenseIn(BaseModel):
     '''
-        Money the shop paid for something other than a supplier debt.
+        Money the shop paid to keep running. Its type says what it must
+        carry: the invoice number, or else a receipt number or a reason.
     '''
     category_id: int = Field(..., ge = 1)
     payment_method: PaymentMethod = Field(
@@ -108,9 +128,11 @@ class ExpenseIn(BaseModel):
     amount: float = Field(..., gt = 0)
     supplier_id: int | None = Field(None, ge = 1, description = 'Who was paid, if registered.')
     document_number: str | None = Field(
-        None, max_length = 60, description = 'The receipt or invoice of whoever was paid.'
+        None, max_length = 60, description = 'The invoice or receipt of whoever was paid.'
     )
-    description: str | None = Field(None, max_length = 300)
+    description: str | None = Field(
+        None, max_length = 300, description = 'What it was; the reason when there is no receipt.'
+    )
 
 
 class ExpenseQuery(BaseModel):
@@ -141,11 +163,8 @@ class ExpenseOut(BaseModel):
     '''
     expense_id: str
     number: str = Field(..., description = 'The voucher: series and number.')
-    category_id: int | None = None
-    category_name: str | None = None
-    purchase_id: str | None = Field(None, description = 'The purchase paid on the spot.')
-    payable_id: str | None = Field(None, description = 'The account whose instalment it paid.')
-    installment_number: int | None = None
+    category_id: int
+    category_name: str
     supplier_id: int | None = None
     payment_method: PaymentMethod
     amount: float
@@ -171,13 +190,32 @@ class ExpensesResponse(BaseModel):
 
 class ExpenseTotal(BaseModel):
     '''
-        What one category took out of the drawer; no category is the
-        supplier debts paid in cash.
+        What one category took out of the drawer.
     '''
-    category_id: int | None = None
-    category_name: str | None = None
+    category_id: int
+    category_name: str
     count: int
     total: float
+
+
+class VoucherOut(BaseModel):
+    '''
+        One payment voucher of a purchase: an instalment, or the single
+        payment of a purchase on the spot.
+    '''
+    payable_id: str
+    number: int
+    supplier_id: int | None = Field(None, description = 'Empty while its order has none.')
+    supplier_name: str | None = None
+    due_date: date
+    amount: float
+    status: VoucherStatus
+    overdue: bool = Field(..., description = 'Due before today and not paid.')
+    payment_method: PaymentMethod | None = None
+    document_number: str | None = Field(None, description = "The supplier's invoice or receipt.")
+    cash_session_id: str | None = Field(None, description = 'The till that paid it.')
+    paid_by: str | None = None
+    paid_at: str | None = None
 
 
 class CashSessionOut(BaseModel):
@@ -204,11 +242,20 @@ class CashSessionOut(BaseModel):
     refunds_total: float = Field(
         0.0, description = 'Cash given back with the credit notes that stand.'
     )
+    supplier_payments: list[VoucherOut] = Field(
+        default_factory = list, description = 'The payment vouchers paid from the till.'
+    )
+    supplier_payments_total: float = Field(0.0, description = 'What of them left in cash.')
     expected_cash: float = Field(
         ..., description = ('Opening cash plus cash sales and collections minus active '
-                            'cash expenses and refunds.')
+                            'cash expenses, supplier payments and refunds.')
     )
     movements: list[ExpenseOut] = Field(..., description = 'The expenses paid from the till.')
+    vouchers_back_due: list[VoucherOut] = Field(
+        default_factory = list, description = (
+            'On closing the last open till: the vouchers taken out of DUE for the day and not '
+            'paid, which are DUE again.')
+    )
     closed_at: str | None = None
     closed_by: str | None = None
     counted_cash: float | None = None

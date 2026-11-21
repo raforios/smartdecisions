@@ -42,11 +42,11 @@ from schemas.billing_siat import (
 )
 from services import billing_siat_client as siat_client
 from services import billing_siat_packages as packages
-from services.billing import (
-    SortBounds,
-    date_window,
+from services.billing import date_window
+from services.billing_store import (
     get_item,
     read_partition,
+    SortBounds,
     write_item
 )
 from services.billing_contingency_records import (

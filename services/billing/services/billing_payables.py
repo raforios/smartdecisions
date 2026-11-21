@@ -1,12 +1,16 @@
 '''
-    Pharmacy billing: the accounts payable.
+    Pharmacy billing: the accounts payable and their payment vouchers.
 
-    A purchase received on credit opens its account with its instalments
-    (`billing_purchases.py`). Each payment of an instalment is an expense
-    pointing to it (`billing_expenses.py`): in cash it leaves the payer's open
-    till. What is owed comes from the instalments and their active expenses,
-    so it is never stored; the account is PAID once nothing is owed, and a
-    cancelled payment opens it again.
+    A purchase order carries its plan (`billing_purchase_orders.py`): each
+    planned payment is a voucher, SCHEDULED until the goods arrive. On the
+    spot, the delivery pays it (`billing_purchases.py`); on credit, its
+    vouchers come into force (DUE) when the order closes, and a delivery
+    without an order brings its own plan. A DUE voucher due today or earlier
+    keeps every till from opening until a manager takes it out of DUE for the
+    day (EXTERNAL): to leave the cash for whoever attends, or to pay it
+    another way. Paid whole within the payer's open till, it is closed with
+    the supplier's invoice or receipt number; an EXTERNAL one not paid goes
+    back to DUE when the last till closes. Paid, it is never cancelled.
 '''
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
@@ -17,20 +21,23 @@ from core.utils import get_current_time_gmt
 from models.billing import Shop
 from models.billing_cash import Payable, PayableInstallment
 from models.billing_columns import stored_time
-from models.billing_inventory import Purchase
-from schemas.billing_cash import AccountStatus, MovementStatus
+from models.billing_inventory import Purchase, PurchaseOrder
+from schemas.billing import InstallmentIn, PaymentMethod
+from schemas.billing_cash import AccountStatus, VoucherStatus
 from schemas.billing_payables import (
+    DueVouchersResponse,
     PayableError,
-    PayableInstallmentOut,
     PayableOut,
-    PayablePaymentIn,
-    PayablesResponse
+    PayablesResponse,
+    VoucherPayment,
+    VoucherRef
 )
 from services.billing import MONEY_DECIMALS
-from services.billing_cash_sessions import expense_out
-from services.billing_expenses import ExpenseDraft, ExpensePurpose, active_category, pay_out
-from services.billing_purchase_records import purchase_record
-from services.billing_shop import shop_of
+from services.billing_cash import require_cash, require_sale_session
+from services.billing_cash_sessions import due_vouchers, voucher_out
+
+# The vouchers that still owe: in force and not paid.
+PENDING = (VoucherStatus.DUE, VoucherStatus.EXTERNAL)
 
 
 def list_payables(
@@ -53,11 +60,11 @@ def list_payables(
             PayablesResponse: The accounts and what they still owe.
     '''
     query = _of_shop(owner).order_by(Payable.id.desc())
-    if supplier_id:
-        query = query.where(Purchase.supplier_id == supplier_id)
     if status:
         query = query.where(Payable.status == status)
-    items = [_payable_out(db, row) for row in db.execute(query).scalars()]
+    items = [_payable_out(row) for row in db.execute(query).scalars()]
+    if supplier_id:
+        items = [item for item in items if item.supplier_id == supplier_id]
     return PayablesResponse(items = items, total = len(items),
                             balance = round(sum(item.balance for item in items),
                                             MONEY_DECIMALS))
@@ -82,77 +89,216 @@ def get_payable(
         Raises:
             RegisterNotFoundError: No such account in this shop.
     '''
-    return _payable_out(db, _payable(db, owner, payable_id))
+    return _payable_out(_payable(db, owner, payable_id))
 
 
-def pay_installment(
+def list_due(
     db: Session,
-    owner: str,
-    payable_id: str,
-    payment: PayablePaymentIn,
-    paid_by: str
-) -> PayableOut:
+    owner: str
+) -> DueVouchersResponse:
     '''
-        Pays one instalment, or part of it, with an expense.
+        What is to be paid today: the vouchers in force due today or earlier
+        and not paid. Any of them still DUE keeps the tills from opening.
 
         Args:
             db (Session): The database session.
             owner (str): The shop.
-            payable_id (str): The account.
-            payment (PayablePaymentIn): The instalment, the amount and how.
+
+        Returns:
+            DueVouchersResponse: The vouchers, their total and whether they block.
+    '''
+    rows = due_vouchers(db, owner)
+    return DueVouchersResponse(
+        items = [voucher_out(row) for row in rows],
+        total = round(sum(float(row.amount) for row in rows), MONEY_DECIMALS),
+        blocking = any(row.status is VoucherStatus.DUE for row in rows),
+        as_of = get_current_time_gmt().date())
+
+
+def take_out_for_day(
+    db: Session,
+    owner: str,
+    voucher: VoucherRef,
+    manager: str
+) -> PayableOut:
+    '''
+        Takes a DUE voucher out of DUE for the day, so the tills open: the
+        manager leaves its cash or pays it another way.
+
+        Args:
+            db (Session): The database session.
+            owner (str): The shop.
+            voucher (VoucherRef): The voucher.
+            manager (str): Who takes it out.
+
+        Returns:
+            PayableOut: The account.
+
+        Raises:
+            RegisterNotFoundError: No such account or voucher.
+            InvalidInputError: VOUCHER_NOT_DUE.
+    '''
+    payable = _payable(db, owner, voucher.payable_id, lock = True)
+    row = _voucher(payable, voucher.number)
+    if row.status is not VoucherStatus.DUE:
+        raise InvalidInputError(detail = PayableError.VOUCHER_NOT_DUE.value)
+    row.status = VoucherStatus.EXTERNAL
+    db.flush()
+
+    message = f'Voucher {payable.id}-{row.number} of {owner} taken out of DUE by {manager}.'
+    logger.info(message)
+    return _payable_out(payable)
+
+
+def pay_voucher(
+    db: Session,
+    owner: str,
+    paying: VoucherPayment,
+    paid_by: str
+) -> PayableOut:
+    '''
+        Pays a voucher in force whole and closes it with the supplier's
+        document; the account is PAID once every voucher is.
+
+        Args:
+            db (Session): The database session.
+            owner (str): The shop.
+            paying (VoucherPayment): The voucher, how it is paid and the document.
             paid_by (str): Who pays; in cash, from their open till.
 
         Returns:
             PayableOut: The account after the payment.
 
         Raises:
-            RegisterNotFoundError: No such account or instalment.
-            InvalidInputError: The account is not open, more than the
-                instalment owes, an inactive type of expense, a payment on
+            RegisterNotFoundError: No such account or voucher.
+            InvalidInputError: Not in force or already paid, a payment on
                 credit, no open till or not enough cash in it.
     '''
-    payable = _payable(db, owner, payable_id, lock = True)
-    if payable.status is not AccountStatus.OPEN:
-        raise InvalidInputError(detail = PayableError.PAYABLE_NOT_OPEN.value)
-    installment = next((row for row in payable.installments
-                        if row.number == payment.installment_number), None)
-    if installment is None:
-        raise RegisterNotFoundError(detail = PayableError.INSTALLMENT_NOT_FOUND.value)
-    owed = round(float(installment.amount) - paid_of(installment), MONEY_DECIMALS)
-    if round(payment.amount, MONEY_DECIMALS) > owed:
-        raise InvalidInputError(detail = PayableError.PAYMENT_EXCEEDS_BALANCE.value)
-    purchase = purchase_record(db, payable.purchase)
-    pay_out(db, owner, paid_by, ExpenseDraft(
-        payment_method = payment.payment_method, amount = payment.amount,
-        purpose = ExpensePurpose(category = active_category(db, shop_of(db, owner),
-                                                            payment.category_id),
-                                 installment = installment),
-        document_number = payment.document_number,
-        description = f'{purchase["number"]} #{installment.number}'))
-    db.refresh(installment)
-    if all(round(float(row.amount) - paid_of(row), MONEY_DECIMALS) <= 0
-           for row in payable.installments):
+    payable = _payable(db, owner, paying.voucher.payable_id, lock = True)
+    row = _voucher(payable, paying.voucher.number)
+    if row.status not in PENDING:
+        raise InvalidInputError(detail = PayableError.VOUCHER_NOT_DUE.value)
+    close_voucher(db, owner, row, (paying.payment.payment_method, paying.payment.document_number),
+                  paid_by)
+
+    message = (f'Voucher {payable.id}-{row.number} of {owner} paid by {paid_by}: '
+               f'{row.amount} ({row.payment_method.value}).')
+    logger.info(message)
+    return _payable_out(payable)
+
+
+def close_voucher(
+    db: Session,
+    owner: str,
+    row: PayableInstallment,
+    payment: tuple[PaymentMethod, str | None],
+    paid_by: str
+) -> None:
+    '''
+        Records the payment of a voucher within the payer's open till; in
+        cash the till must hold it. Its account is PAID once every voucher
+        not cancelled is.
+
+        Args:
+            db (Session): The database session.
+            owner (str): The shop.
+            row (PayableInstallment): The voucher, with its final amount.
+            payment (tuple[PaymentMethod, str | None]): How, and the
+                supplier's invoice or receipt.
+            paid_by (str): Who pays.
+
+        Raises:
+            InvalidInputError: A payment on credit, no open till or not
+                enough cash in it.
+    '''
+    method, document_number = payment
+    if method is PaymentMethod.CREDIT:
+        raise InvalidInputError(detail = PayableError.VOUCHER_ON_CREDIT.value)
+    session_id = require_sale_session(db, owner, paid_by)
+    if method is PaymentMethod.CASH:
+        require_cash(db, owner, session_id, float(row.amount))
+    row.status, row.payment_method = VoucherStatus.PAID, method
+    row.document_number = document_number
+    row.cash_session_id, row.paid_by = int(session_id), paid_by
+    row.paid_at = get_current_time_gmt()
+    payable = row.payable
+    if all(one.status in (VoucherStatus.PAID, VoucherStatus.CANCELLED)
+           for one in payable.installments):
         payable.status = AccountStatus.PAID
     db.flush()
 
-    message = (f'Instalment {installment.number} of account {payable.id} paid by {paid_by} '
-               f'for {owner}: {payment.amount}.')
-    logger.info(message)
-    return _payable_out(db, payable)
 
-
-def paid_of(installment: PayableInstallment) -> float:
+def plan_vouchers(
+    db: Session,
+    payable: Payable,
+    plan: list[InstallmentIn],
+    status: VoucherStatus
+) -> None:
     '''
-        What the active expenses paid of an instalment.
+        Replaces an account's vouchers with a plan, numbered in order.
 
         Args:
-            installment (PayableInstallment): The instalment.
+            db (Session): The database session.
+            payable (Payable): The account.
+            plan (list[InstallmentIn]): The payments, in order.
+            status (VoucherStatus): SCHEDULED while planned, DUE once in force.
+    '''
+    payable.installments.clear()
+    # The old numbers go before the new ones take them.
+    db.flush()
+    payable.installments.extend(
+        PayableInstallment(number = number, due_date = part.due_date,
+                           amount = round(part.amount, MONEY_DECIMALS), status = status)
+        for number, part in enumerate(plan, start = 1))
+
+
+def bring_into_force(payable: Payable) -> None:
+    '''
+        Puts an account's planned vouchers in force: its goods arrived.
+
+        Args:
+            payable (Payable): The account.
+    '''
+    for row in payable.installments:
+        if row.status is VoucherStatus.SCHEDULED:
+            row.status = VoucherStatus.DUE
+
+
+def cancel_plan(payable: Payable) -> None:
+    '''
+        Cancels what an account still had planned: its order will not come.
+
+        Args:
+            payable (Payable): The account.
+    '''
+    for row in payable.installments:
+        if row.status is VoucherStatus.SCHEDULED:
+            row.status = VoucherStatus.CANCELLED
+    if all(row.status is VoucherStatus.CANCELLED for row in payable.installments):
+        payable.status = AccountStatus.CANCELLED
+    elif all(row.status in (VoucherStatus.PAID, VoucherStatus.CANCELLED)
+             for row in payable.installments):
+        payable.status = AccountStatus.PAID
+
+
+def _voucher(
+    payable: Payable,
+    number: int
+) -> PayableInstallment:
+    '''
+        One voucher of an account, or VOUCHER_NOT_FOUND.
+
+        Args:
+            payable (Payable): The account.
+            number (int): Its number in the account.
 
         Returns:
-            float: Bolivianos paid.
+            PayableInstallment: The voucher.
     '''
-    return sum(float(expense.amount) for expense in installment.expenses
-               if expense.status is MovementStatus.ACTIVE)
+    row = next((one for one in payable.installments if one.number == number), None)
+    if row is None:
+        raise RegisterNotFoundError(detail = PayableError.VOUCHER_NOT_FOUND.value)
+    return row
 
 
 def _payable(
@@ -186,7 +332,8 @@ def _payable(
 
 def _of_shop(owner: str) -> Select:
     '''
-        The accounts payable of one shop: the owner is part of the query.
+        The accounts payable of one shop, through their order or delivery:
+        the owner is part of the query.
 
         Args:
             owner (str): The shop.
@@ -194,41 +341,36 @@ def _of_shop(owner: str) -> Select:
         Returns:
             Select: The query.
     '''
-    return (select(Payable).join(Purchase, Payable.purchase_id == Purchase.id)
-            .join(Shop, Purchase.shop_id == Shop.id).where(Shop.owner == owner))
+    orders = select(PurchaseOrder.id).join(Shop).where(Shop.owner == owner)
+    purchases = select(Purchase.id).join(Shop).where(Shop.owner == owner)
+    return select(Payable).where(Payable.purchase_order_id.in_(orders)
+                                 | Payable.purchase_id.in_(purchases))
 
 
-def _payable_out(
-    db: Session,
-    payable: Payable
-) -> PayableOut:
+def _payable_out(payable: Payable) -> PayableOut:
     '''
-        An account as the API returns it, with what each instalment owes.
+        An account as the API returns it, with its vouchers.
 
         Args:
-            db (Session): The database session.
             payable (Payable): The account.
 
         Returns:
             PayableOut: The account.
     '''
-    today = get_current_time_gmt().date()
-    parts = []
-    for installment in sorted(payable.installments, key = lambda row: row.number):
-        paid = round(paid_of(installment), MONEY_DECIMALS)
-        balance = round(float(installment.amount) - paid, MONEY_DECIMALS)
-        parts.append(PayableInstallmentOut(
-            number = installment.number, due_date = installment.due_date,
-            amount = float(installment.amount), paid = paid, balance = balance,
-            overdue = balance > 0 and installment.due_date < today,
-            payments = [expense_out(row) for row in
-                        sorted(installment.expenses, key = lambda row: row.id)]))
-    purchase = purchase_record(db, payable.purchase)
-    amount = round(sum(part.amount for part in parts), MONEY_DECIMALS)
-    paid = round(sum(part.paid for part in parts), MONEY_DECIMALS)
+    vouchers = [voucher_out(row) for row in sorted(payable.installments,
+                                                   key = lambda row: row.number)]
+    counted = [row for row in vouchers if row.status is not VoucherStatus.CANCELLED]
+    supplier = (payable.purchase_order or payable.purchase).supplier
     return PayableOut(
-        payable_id = str(payable.id), purchase_id = purchase['purchase_id'],
-        purchase_number = purchase['number'], supplier_id = purchase['supplier_id'],
-        supplier_name = purchase['supplier_name'], status = payable.status, amount = amount,
-        paid = paid, balance = round(amount - paid, MONEY_DECIMALS), installments = parts,
-        created_at = stored_time(payable.created_at))
+        payable_id = str(payable.id),
+        purchase_order_id = str(payable.purchase_order_id) if payable.purchase_order_id else None,
+        purchase_id = str(payable.purchase_id) if payable.purchase_id else None,
+        supplier_id = supplier.id if supplier else None,
+        supplier_name = supplier.name if supplier else None, on_credit = payable.on_credit,
+        status = payable.status,
+        amount = round(sum(row.amount for row in counted), MONEY_DECIMALS),
+        paid = round(sum(row.amount for row in counted if row.status is VoucherStatus.PAID),
+                     MONEY_DECIMALS),
+        balance = round(sum(row.amount for row in counted if row.status in PENDING),
+                        MONEY_DECIMALS),
+        vouchers = vouchers, created_at = stored_time(payable.created_at))
