@@ -12,6 +12,12 @@
     only stock and till. The shop allows it with its switch and within its
     window; a sale with a part on credit is never exchanged.
 
+    A sale without an invoice may also be replaced by less: it is the
+    partial return of an internal note, a simple matter of stock and till,
+    allowed with the shop's switch for returns; the difference goes back by
+    the means it was paid with, the cash out of the caller's till. An
+    invoice is never replaced by less.
+
     The money the first sale brought stays in its till: the till counts the
     sale it replaced, and the new sale only for the difference, so a till
     already closed keeps what it counted.
@@ -28,7 +34,10 @@ from core.utils import get_current_time_gmt
 from models.billing_sales import Sale
 from schemas.billing import Buyer, Payment, PaymentMethod, SaleNoteIn, SaleNoteOut
 from schemas.billing_exchanges import ExchangeError, SaleExchange
+from schemas.billing_returns import ReturnError
 from services.billing import MONEY_DECIMALS, get_settings, stored_payments
+from services.billing_cash import require_cash, require_sale_session
+from services.billing_payments import split_refund
 from services.billing_sale_pricing import price_lines, sale_totals
 from services.billing_sales import (
     cancel_invoice_of,
@@ -65,16 +74,13 @@ def exchange_sale(
         Raises:
             RegisterNotFoundError: No such sale in this shop.
             InvalidInputError: The sale cannot be cancelled, the shop takes
-                no exchanges, its window passed, a part on credit, the
-                difference on credit, less than the sale was worth, or
-                whatever refuses a sale or the cancellation of its invoice.
+                no exchanges (or no returns, for less), its window passed, a
+                part on credit, the difference on credit, an invoice for
+                less, a till without the cash to give back, or whatever
+                refuses a sale or the cancellation of its invoice.
             ServiceUnavailableError: The SIAT is unreachable.
     '''
     stored = cancellable_sale(db, owner, exchange.sale_id)
-    shop = shop_of(db, owner)
-    check_shop_policy(stored, (shop.exchanges_enabled, shop.return_window_hours),
-                      (ExchangeError.EXCHANGES_DISABLED, ExchangeError.EXCHANGE_WINDOW_PASSED,
-                       ExchangeError.EXCHANGE_ON_CREDIT_SALE))
     body = exchange.body
     if body.payment_method is PaymentMethod.CREDIT:
         raise InvalidInputError(detail = ExchangeError.EXCHANGE_DIFFERENCE_ON_CREDIT.value)
@@ -86,11 +92,23 @@ def exchange_sale(
     total = sale_totals(price_lines(db, owner, note,
                                     get_settings(db, owner).discounts_enabled).lines)['total']
     difference = round(total - stored['total'], MONEY_DECIMALS)
-    # Before the SIN: an exchange for less cancels nothing.
-    if difference < 0:
+    # Before the SIN: an invoice replaced by less cancels nothing.
+    if difference < 0 and stored.get('invoice'):
         raise InvalidInputError(detail = ExchangeError.EXCHANGE_FOR_LESS.value)
-    note = note.model_copy(update = {
-        'payments': _payments(stored, (body.payment_method, difference))})
+    shop = shop_of(db, owner)
+    switch = ((shop.returns_enabled, ReturnError.RETURNS_DISABLED) if difference < 0
+              else (shop.exchanges_enabled, ExchangeError.EXCHANGES_DISABLED))
+    check_shop_policy(stored, (switch[0], shop.return_window_hours),
+                      (switch[1], ExchangeError.EXCHANGE_WINDOW_PASSED,
+                       ExchangeError.EXCHANGE_ON_CREDIT_SALE))
+    if difference < 0:
+        refunds = split_refund(stored, -difference)
+        require_cash(db, owner, require_sale_session(db, owner, exchanged_by),
+                     sum(part.amount for part in refunds if part.method is PaymentMethod.CASH))
+        payments = _less(stored, refunds)
+    else:
+        payments = _payments(stored, (body.payment_method, difference))
+    note = note.model_copy(update = {'payments': payments})
     cancel_invoice_of(db, owner, stored, body.reason_code)
     close_cancelled(db, owner, stored, exchanged_by)
     issued = issue_sale(db, owner, note, exchanged_by)
@@ -155,3 +173,25 @@ def _payments(
     if amount > 0:
         paid[method] = round(paid.get(method, 0.0) + amount, MONEY_DECIMALS)
     return [Payment(method = method, amount = amount) for method, amount in paid.items()]
+
+
+def _less(
+    stored: dict[str, Any],
+    refunds: list[Payment]
+) -> list[Payment]:
+    '''
+        What pays a note replaced by less: every means the first one was
+        paid with, less what goes back by it.
+
+        Args:
+            stored (dict[str, Any]): The note replaced.
+            refunds (list[Payment]): What goes back, per means.
+
+        Returns:
+            list[Payment]: One part per means still paying something.
+    '''
+    paid = {PaymentMethod(part['method']): part['amount'] for part in stored_payments(stored)}
+    for refund in refunds:
+        paid[refund.method] = round(paid[refund.method] - refund.amount, MONEY_DECIMALS)
+    return [Payment(method = method, amount = amount)
+            for method, amount in paid.items() if amount > 0]

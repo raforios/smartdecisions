@@ -219,18 +219,18 @@ def till_payments(
 ) -> list[dict[str, Any]]:
     '''
         What a sale brought into its till: everything, or for a sale that
-        replaced another only what it added, since the first sale's money
-        stayed where it came in.
+        replaced another only what it added — or, negative, what went back —
+        since the first sale's money stayed where it came in.
 
         Args:
             sale (dict[str, Any]): The sale as stored.
             replaced (dict[str, Any] | None): The sale it replaced, if any.
 
         Returns:
-            list[dict[str, Any]]: `{method, amount}` per means, none left at zero.
+            list[dict[str, Any]]: `{method, amount}` per means, none at zero.
     '''
     paid = {part['method']: part['amount'] for part in stored_payments(sale)}
     for part in stored_payments(replaced) if replaced else []:
         paid[part['method']] = round(paid.get(part['method'], 0.0) - part['amount'],
                                      MONEY_DECIMALS)
-    return [{'method': method, 'amount': amount} for method, amount in paid.items() if amount > 0]
+    return [{'method': method, 'amount': amount} for method, amount in paid.items() if amount]

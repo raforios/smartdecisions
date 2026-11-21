@@ -1,5 +1,5 @@
 '''
-    Exchanges of a sale.
+    Exchanges of a sale, and the partial return of an internal note.
 
     What they protect: an exchange replaces the sale with what the buyer
     leaves with, worth the same or more, paid with what the first sale paid
@@ -7,7 +7,8 @@
     it came in, and the new sale only for the difference, even when the
     first till is closed; an invoice replaced is cancelled at the SIN and the
     new sale gets its own; the shop's switch and window rule, a sale on
-    credit is never exchanged, and an exchange for less cancels nothing.
+    credit is never exchanged, and an exchange for less cancels nothing,
+    except an internal note, whose difference goes back out of the till.
 '''
 import asyncio
 from datetime import datetime, timedelta
@@ -26,6 +27,7 @@ from schemas.billing import (
 )
 from schemas.billing_cash import CashCloseIn, CashOpenIn
 from schemas.billing_exchanges import ExchangeError, SaleExchange, SaleExchangeIn
+from schemas.billing_returns import ReturnError
 from schemas.billing_siat import InvoiceState
 from services import (
     billing,
@@ -141,11 +143,14 @@ def test_an_invoice_replaced_is_cancelled_at_the_sin_and_the_new_sale_invoiced(
     sent,
     cancelled_at_sin
 ):
-    '''The first invoice cancelled with its reason, the new sale with an invoice of its own.'''
+    '''Never for less; the first invoice cancelled with its reason, the new sale invoiced.'''
     _invoicing_shop(db)
     _switch_on(db)
     sale = _sell_invoiced(db)
 
+    assert _refused(lambda: _exchange(db, sale.sale_id, [SaleLineIn(sku = 'CONS1', quantity = 1)],
+                                      reason_code = 4)
+                    ) == ExchangeError.EXCHANGE_FOR_LESS.value
     new = _exchange(db, sale.sale_id, [SaleLineIn(sku = 'CONS1', quantity = 3)],
                     reason_code = 4)
 
@@ -159,8 +164,8 @@ def test_the_shops_rules_refuse_an_exchange(
     db,
     monkeypatch: pytest.MonkeyPatch
 ):
-    '''Switched off, past the window, for less or the difference on credit: refused,
-    and the sale still stands.'''
+    '''Switched off, past the window, for less without returns or the difference on credit:
+    refused, and the sale still stands.'''
     _shop(db)
     sale = _sell(db, [SaleLineIn(sku = 'PARA500', quantity = 2)])
     lines = [SaleLineIn(sku = 'IBU400', quantity = 2)]
@@ -176,11 +181,25 @@ def test_the_shops_rules_refuse_an_exchange(
         assert _refused(lambda: _exchange(db, sale.sale_id, lines)
                         ) == ExchangeError.EXCHANGE_WINDOW_PASSED.value
     assert _refused(lambda: _exchange(db, sale.sale_id, [SaleLineIn(sku = 'IBU400', quantity = 1)])
-                    ) == ExchangeError.EXCHANGE_FOR_LESS.value
+                    ) == ReturnError.RETURNS_DISABLED.value
     assert _refused(lambda: _exchange(db, sale.sale_id, [SaleLineIn(sku = 'IBU400', quantity = 3)],
                                       payment_method = PaymentMethod.CREDIT)
                     ) == ExchangeError.EXCHANGE_DIFFERENCE_ON_CREDIT.value
     assert billing_sales.get_sale(db, OWNER, sale.sale_id).status is SaleStatus.ISSUED
+
+
+def test_part_of_an_internal_note_is_returned_out_of_the_till(db):
+    '''One of three units back: Bs 6 leave the caller's till, which holds the cash.'''
+    _shop(db)
+    sale = _sell(db, [SaleLineIn(sku = 'PARA500', quantity = 3)])
+    billing_shop.shop_of(db, OWNER).returns_enabled = True
+
+    new = _exchange(db, sale.sale_id, [SaleLineIn(sku = 'PARA500', quantity = 2)])
+
+    assert (new.total, [(part.method, part.amount) for part in new.payments]) == (
+        12.0, [(PaymentMethod.CASH, 12.0)])
+    assert _available(db, 'PARA500') == 8
+    assert billing_cash.current_session(db, OWNER, CASHIER).expected_cash == 12.0
 
 
 def test_a_sale_on_credit_is_never_exchanged(db):
