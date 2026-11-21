@@ -1,8 +1,9 @@
 '''
     The inventory on the stock card: the initial inventory creates lots and
     their balance, every sale and its cancellation leave their movement, an
-    adjustment never takes what a branch does not hold, and a transfer moves
-    units between branches at once.
+    adjustment never takes what a branch does not hold, a faulty product is
+    exchanged with an adjustment and nothing else, and a transfer moves units
+    between branches at once.
 '''
 import pytest
 
@@ -89,6 +90,21 @@ def test_an_adjustment_moves_an_existing_lot_and_never_below_zero(db):
             branch_id = branch_id, reason = AdjustmentReason.COUNT,
             lines = [AdjustmentLineIn(sku = 'PARA500', quantity = 1)]), MANAGER)
     assert without_lot.value.detail == InventoryError.ADJUSTMENT_LINE_WITHOUT_LOT.value
+
+
+def test_a_faulty_product_is_exchanged_with_an_adjustment(db):
+    '''The faulty unit comes back and is written off, the new one leaves: one unit less.'''
+    _register(db)
+    lot_id = _initial(db).movements[0].lot_id
+    _sell(db, [SaleLineIn(sku = 'PARA500', quantity = 1)])
+    exchange = billing_inventory.adjust_inventory(db, OWNER, AdjustmentIn(
+        branch_id = _head_office(db), reason = AdjustmentReason.DEFECT,
+        note = 'Blíster roto', lines = [
+            AdjustmentLineIn(sku = 'PARA500', lot_id = lot_id, quantity = 1),
+            AdjustmentLineIn(sku = 'PARA500', lot_id = lot_id, quantity = -1),
+            AdjustmentLineIn(sku = 'PARA500', lot_id = lot_id, quantity = -1)]), MANAGER)
+    assert (exchange.reason, len(exchange.movements)) == (AdjustmentReason.DEFECT, 3)
+    assert billing_stock.get_product(db, OWNER, 'PARA500').available_quantity == 8
 
 
 def test_a_transfer_moves_units_from_one_branch_to_another(db):

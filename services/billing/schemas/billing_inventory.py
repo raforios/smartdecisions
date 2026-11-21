@@ -28,12 +28,16 @@ class MovementType(str, Enum):
 
 class AdjustmentReason(str, Enum):
     '''
-        Why stock was adjusted by hand.
+        Why stock was adjusted by hand. DEFECT is the exchange the shop owes
+        for a faulty product: no document goes to the SIN and no money
+        moves; the faulty unit comes back and is written off, and the new one
+        leaves.
     '''
     INITIAL_LOAD = 'INITIAL_LOAD'
     COUNT = 'COUNT'
     DAMAGE = 'DAMAGE'
     EXPIRED = 'EXPIRED'
+    DEFECT = 'DEFECT'
     OTHER = 'OTHER'
 
 
