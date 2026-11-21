@@ -147,8 +147,9 @@ El orden de trabajo vive en el plan único,
      desarrollo que el comercio pague.
   2. Un cambio de productos es por el valor exacto, o el cliente paga la
      diferencia para llevarse otro producto o varios por el mismo valor o
-     más; nunca menos. En una venta al contado la diferencia se paga al
-     contado o a crédito.
+     más; nunca menos. La diferencia se paga al contado, por cualquier
+     medio, nunca en cuotas (Rafael, 21-nov-2026: en una venta al contado
+     no hay cuotas).
   3. **Una venta a crédito no tiene devoluciones ni cambios** (Rafael,
      21-nov-2026; reemplaza la excepción del valor exacto). No se dan tantas
      ventajas a quien compra a crédito: hace su pedido y lo confirma antes de

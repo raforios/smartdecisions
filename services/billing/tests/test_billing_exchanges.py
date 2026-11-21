@@ -159,7 +159,8 @@ def test_the_shops_rules_refuse_an_exchange(
     db,
     monkeypatch: pytest.MonkeyPatch
 ):
-    '''Switched off, past the window or for less: refused, and the sale still stands.'''
+    '''Switched off, past the window, for less or the difference on credit: refused,
+    and the sale still stands.'''
     _shop(db)
     sale = _sell(db, [SaleLineIn(sku = 'PARA500', quantity = 2)])
     lines = [SaleLineIn(sku = 'IBU400', quantity = 2)]
@@ -176,6 +177,9 @@ def test_the_shops_rules_refuse_an_exchange(
                         ) == ExchangeError.EXCHANGE_WINDOW_PASSED.value
     assert _refused(lambda: _exchange(db, sale.sale_id, [SaleLineIn(sku = 'IBU400', quantity = 1)])
                     ) == ExchangeError.EXCHANGE_FOR_LESS.value
+    assert _refused(lambda: _exchange(db, sale.sale_id, [SaleLineIn(sku = 'IBU400', quantity = 3)],
+                                      payment_method = PaymentMethod.CREDIT)
+                    ) == ExchangeError.EXCHANGE_DIFFERENCE_ON_CREDIT.value
     assert billing_sales.get_sale(db, OWNER, sale.sale_id).status is SaleStatus.ISSUED
 
 

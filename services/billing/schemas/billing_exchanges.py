@@ -5,14 +5,14 @@
     The sale is replaced: it is cancelled — its invoice at the SIN, with the
     cancellation that already exists — and a new sale is issued with what the
     buyer leaves with, paid with what the first one paid plus the
-    difference. Without an invoice it is only stock and till. A sale with a
+    difference, at once and never in instalments. Without an invoice it is only stock and till. A sale with a
     part on credit is never exchanged.
 '''
 from enum import Enum
 
 from pydantic import BaseModel, Field
 
-from schemas.billing import InstallmentIn, PaymentMethod, SaleLineIn
+from schemas.billing import PaymentMethod, SaleLineIn
 
 
 class ExchangeError(str, Enum):
@@ -23,6 +23,7 @@ class ExchangeError(str, Enum):
     EXCHANGE_WINDOW_PASSED = 'EXCHANGE_WINDOW_PASSED'
     EXCHANGE_ON_CREDIT_SALE = 'EXCHANGE_ON_CREDIT_SALE'
     EXCHANGE_FOR_LESS = 'EXCHANGE_FOR_LESS'
+    EXCHANGE_DIFFERENCE_ON_CREDIT = 'EXCHANGE_DIFFERENCE_ON_CREDIT'
 
 
 class SaleExchangeIn(BaseModel):
@@ -34,9 +35,8 @@ class SaleExchangeIn(BaseModel):
         description = 'Everything the buyer takes home, kept products included.'
     )
     payment_method: PaymentMethod = Field(
-        PaymentMethod.CASH, description = 'How the difference is paid; CREDIT with its instalments.'
+        PaymentMethod.CASH, description = 'How the difference is paid, at once; never CREDIT.'
     )
-    installments: list[InstallmentIn] | None = Field(None, min_length = 1)
     card_number: str | None = Field(None, max_length = 30)
     reason_code: int | None = Field(
         None, description = 'CANCELLATION_REASONS code of the invoice replaced; required for one.'

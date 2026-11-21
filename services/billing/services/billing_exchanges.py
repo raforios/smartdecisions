@@ -3,7 +3,8 @@
 
     Cancelling the invoice is as if the sale had not happened, but it carries
     the buyer's obligation to take something of the same value or more: the
-    difference in the shop's favour is paid by any means, and a new sale is
+    difference in the shop's favour is paid at once by any means, never in
+    instalments, and a new sale is
     issued as any other, with its own invoice. The sale is replaced in full:
     its units go back to their batches, its invoice is cancelled at the SIN
     with the cancellation that already exists, and the new sale is paid with
@@ -64,9 +65,9 @@ def exchange_sale(
         Raises:
             RegisterNotFoundError: No such sale in this shop.
             InvalidInputError: The sale cannot be cancelled, the shop takes
-                no exchanges, its window passed, a part on credit, less than
-                the sale was worth, or whatever refuses a sale or the
-                cancellation of its invoice.
+                no exchanges, its window passed, a part on credit, the
+                difference on credit, less than the sale was worth, or
+                whatever refuses a sale or the cancellation of its invoice.
             ServiceUnavailableError: The SIAT is unreachable.
     '''
     stored = cancellable_sale(db, owner, exchange.sale_id)
@@ -75,10 +76,12 @@ def exchange_sale(
                       (ExchangeError.EXCHANGES_DISABLED, ExchangeError.EXCHANGE_WINDOW_PASSED,
                        ExchangeError.EXCHANGE_ON_CREDIT_SALE))
     body = exchange.body
+    if body.payment_method is PaymentMethod.CREDIT:
+        raise InvalidInputError(detail = ExchangeError.EXCHANGE_DIFFERENCE_ON_CREDIT.value)
     # Its units back first: what the buyer keeps is sold again.
     give_back_units(db, owner, stored, exchanged_by)
     note = SaleNoteIn(buyer = Buyer(**(stored.get('buyer') or {})), notes = stored.get('notes'),
-                      lines = body.lines, installments = body.installments,
+                      lines = body.lines,
                       card_number = body.card_number or stored.get('card_number'))
     total = sale_totals(price_lines(db, owner, note,
                                     get_settings(db, owner).discounts_enabled).lines)['total']
