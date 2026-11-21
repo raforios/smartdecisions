@@ -21,7 +21,7 @@
 '''
 import gzip
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -76,6 +76,7 @@ from services.billing_cash import (
     require_till_open
 )
 from services.billing_credit_note_xml import as_sold_line, build_credit_note_xml
+from services.billing_exchanges import check_shop_policy
 from services.billing_payments import split_refund
 from services.billing_invoicing import cancellation_deadline, invoice_lines, qr_svg
 from services.billing_mail import CreditNoteMail, send_credit_note, send_credit_note_cancellation
@@ -335,16 +336,12 @@ def _check_returnable(
     '''
     if stored is None:
         raise RegisterNotFoundError(detail = BillingError.SALE_NOT_FOUND.value)
-    shop = shop_of(db, owner)
-    if not shop.returns_enabled:
-        raise InvalidInputError(detail = ReturnError.RETURNS_DISABLED.value)
     if stored['status'] != SaleStatus.ISSUED.value:
         raise InvalidInputError(detail = ReturnError.SALE_CANCELLED.value)
-    if get_current_time_gmt() > (datetime.fromisoformat(stored['created_at'])
-                                 + timedelta(hours = shop.return_window_hours)):
-        raise InvalidInputError(detail = ReturnError.RETURN_WINDOW_PASSED.value)
-    if any(part['method'] == PaymentMethod.CREDIT.value for part in stored_payments(stored)):
-        raise InvalidInputError(detail = ReturnError.RETURN_ON_CREDIT_SALE.value)
+    shop = shop_of(db, owner)
+    check_shop_policy(stored, (shop.returns_enabled, shop.return_window_hours),
+                      (ReturnError.RETURNS_DISABLED, ReturnError.RETURN_WINDOW_PASSED,
+                       ReturnError.RETURN_ON_CREDIT_SALE))
     if not stored.get('invoice'):
         raise InvalidInputError(detail = BillingError.SALE_NOT_INVOICED.value)
     invoice = SaleInvoice(**stored['invoice'])

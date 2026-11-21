@@ -147,19 +147,31 @@ El orden de trabajo vive en el plan único,
      desarrollo que el comercio pague.
   2. Un cambio de productos es por el valor exacto, o el cliente paga la
      diferencia para llevarse otro producto o varios por el mismo valor o
-     más; nunca menos. Vale igual para una venta al contado que a crédito,
-     y la diferencia se paga al contado o a crédito.
-  3. Una venta a crédito no tiene devoluciones ni cambios, salvo por el
-     valor exacto; si el cambio varía el valor, la diferencia se distribuye
-     entre las cuotas pendientes (Rafael, 12-nov-2026).
+     más; nunca menos. En una venta al contado la diferencia se paga al
+     contado o a crédito.
+  3. **Una venta a crédito no tiene devoluciones ni cambios** (Rafael,
+     21-nov-2026; reemplaza la excepción del valor exacto). No se dan tantas
+     ventajas a quien compra a crédito: hace su pedido y lo confirma antes de
+     retirarlo; mientras no lo retire se cambia lo que quiera, y una vez
+     retirado ya no hay cambios ni devoluciones.
   4. Las reglas las fija BearSoft como dueño del SaaS. Un cliente con reglas
-     distintas se evalúa por tiempo y costo de desarrollo.
+     distintas se evalúa por tiempo y costo de desarrollo: muchas reglas
+     cambian de un comercio a otro, pero BearSoft tiene una línea y los
+     cambios se hacen cuando se soliciten (Rafael, 21-nov-2026).
   5. Cambios y devoluciones se habilitan o deshabilitan por comercio, con
      dos interruptores separados: más de uno no los usará.
-  6. **Ante el SIN, un cambio** es una nota de crédito-débito por lo devuelto
-     más una venta nueva por lo que se lleva: lo devuelto paga la venta
-     nueva y el cliente paga la diferencia; no sale efectivo (Rafael,
-     12-nov-2026).
+  6. **Ante el SIN, un cambio** (Rafael, 21-nov-2026; reemplaza la nota de
+     crédito-débito del 12-nov): los cambios son por montos similares y la
+     factura sólo refleja el monto; los productos no son asunto del SIN. La
+     factura se anula y se emite una nueva por el nuevo monto, con la
+     anulación que ya existe. Sin factura, el cambio es una transacción
+     simple en el stock y en la caja.
+     **Regla de base del módulo de facturación** (Rafael, 21-nov-2026): al
+     anular la factura es como si la venta no se hubiera realizado, pero la
+     anulación lleva consigo la obligación del cliente de comprar algo por
+     un monto similar, nunca menor; si es mayor, la diferencia a favor del
+     comercio se acepta por cualquier medio de pago, y se emite una factura
+     nueva como si fuera una venta nueva.
   7. **Un producto fallado** no es un cambio de los anteriores: el comercio
      está obligado a cambiarlo, no va al SIN, y la unidad fallada se da de
      baja del inventario por falla (qué se hace con ella se decide después).

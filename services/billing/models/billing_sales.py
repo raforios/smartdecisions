@@ -58,7 +58,8 @@ class Customer(Base):  # pylint: disable=too-few-public-methods
 class Sale(Base):  # pylint: disable=too-few-public-methods
     '''
         A sale note. `sold_by` is who sold and `created_by` who took the
-        money. Without a till it is a transcribed paper invoice.
+        money. Without a till it is a transcribed paper invoice. A sale that
+        comes from an exchange points to the sale it replaced.
     '''
     __tablename__ = 'billing_sales'
     __table_args__ = (UniqueConstraint('shop_id', 'series', 'number'),
@@ -82,8 +83,13 @@ class Sale(Base):  # pylint: disable=too-few-public-methods
     created_at = created_stamp()
     cancelled_at = Column(DateTime(timezone = True), nullable = True)
     cancelled_by = user()
+    replaces_sale_id = parent('billing_sales', nullable = True, unique = True)
 
     customer = relationship('Customer', back_populates = 'sales')
+    replaces = relationship('Sale', remote_side = [id], foreign_keys = [replaces_sale_id],
+                            back_populates = 'replaced_by')
+    replaced_by = relationship('Sale', foreign_keys = [replaces_sale_id],
+                               back_populates = 'replaces', uselist = False)
     lines = relationship('SaleLine', back_populates = 'sale', cascade = 'all, delete-orphan')
     payments = relationship('SalePayment', back_populates = 'sale',
                             cascade = 'all, delete-orphan')

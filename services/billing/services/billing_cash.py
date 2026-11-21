@@ -49,7 +49,7 @@ from schemas.billing_cash import (
     VoucherStatus
 )
 from services.billing import MONEY_DECIMALS, get_settings
-from services.billing_store import read_partition, SortBounds
+from services.billing_store import get_item, read_partition, SortBounds
 from services.billing_cash_sessions import (
     back_to_due,
     close,
@@ -65,7 +65,7 @@ from services.billing_cash_sessions import (
     sessions_between,
     voucher_out
 )
-from services.billing_payments import method_totals
+from services.billing_payments import method_totals, till_payments
 from services.billing_receivable_records import session_collections
 
 
@@ -210,7 +210,8 @@ def _session_sales(
     stored: dict[str, Any]
 ) -> list[dict[str, Any]]:
     '''
-        The issued sales of a till.
+        What the sales of a till brought in: the issued ones, those an
+        exchange replaced, and an exchange only for the difference it added.
 
         Args:
             db (Session): The database session.
@@ -218,13 +219,25 @@ def _session_sales(
             stored (dict[str, Any]): The till.
 
         Returns:
-            list[dict[str, Any]]: Sales not cancelled.
+            list[dict[str, Any]]: The sales, each with the payments it counts here.
     '''
     sales = read_partition(db, SALES_TABLE, owner,
                            SortBounds(SALE_SORT_KEY, between = {'from': stored['opened_at']}))
-    return [sale for sale in sales
-            if sale.get('cash_session_id') == stored['session_id']
-            and sale['status'] == SaleStatus.ISSUED.value]
+    counted = []
+    for sale in sales:
+        if sale.get('cash_session_id') != stored['session_id']:
+            continue
+        if sale['status'] == SaleStatus.ISSUED.value:
+            # An exchange counts here only for what it added.
+            replaced = (get_item(db, SALES_TABLE, owner, sale['replaces_sale_id'])
+                        if sale.get('replaces_sale_id') else None)
+            payments = till_payments(sale, replaced)
+            if payments:
+                counted.append({**sale, 'payments': payments})
+        elif sale.get('replaced_by_sale_id'):
+            # Exchanged, its money stayed in this till.
+            counted.append(sale)
+    return counted
 
 
 def _summary(

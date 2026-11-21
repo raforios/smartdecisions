@@ -46,6 +46,7 @@ from services import (
     billing,
     billing_customers,
     billing_invoicing,
+    billing_sale_pricing,
     billing_sales,
     billing_shop,
     billing_siat_codes
@@ -177,7 +178,7 @@ def _stock(db) -> float:
         Units of the consulting product still on the shelf.
     '''
     return sum(lot['quantity_remaining'] for lot in
-               billing_sales._available_lots_by_sku(db, OWNER)['CONS1']) # pylint: disable=protected-access
+               billing_sale_pricing.available_lots_by_sku(db, OWNER)['CONS1'])
 
 
 def test_an_invoicing_sale_sends_a_document_the_xsd_accepts(

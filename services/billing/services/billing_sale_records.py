@@ -181,6 +181,8 @@ def sale_record(
         'cash_session_id': str(sale.cash_session_id) if sale.cash_session_id else None,
         'invoice': None, 'invoice_xml': None,
         'receivable_id': str(sale.receivable.id) if sale.receivable else None,
+        'replaces_sale_id': str(sale.replaces_sale_id) if sale.replaces_sale_id else None,
+        'replaced_by_sale_id': str(sale.replaced_by.id) if sale.replaced_by else None,
         'credit_notes': [_note_record(db, sale, note)
                          for note in sorted(sale.credit_notes, key = lambda one: one.id)]
     }

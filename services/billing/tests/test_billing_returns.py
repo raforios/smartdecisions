@@ -34,6 +34,7 @@ from schemas.billing_returns import (
 )
 from services import (
     billing_cash,
+    billing_exchanges,
     billing_invoicing,
     billing_payments,
     billing_reports,
@@ -285,7 +286,7 @@ def test_a_return_needs_the_switch_on_and_the_shops_window(
     assert off.value.detail == ReturnError.RETURNS_DISABLED.value
     shop.returns_enabled = True
     late = datetime.fromisoformat(sale.created_at) + timedelta(hours = 49)
-    monkeypatch.setattr(billing_returns, 'get_current_time_gmt', lambda: late)
+    monkeypatch.setattr(billing_exchanges, 'get_current_time_gmt', lambda: late)
     with pytest.raises(InvalidInputError) as passed:
         _return(db, sale.sale_id)
     assert passed.value.detail == ReturnError.RETURN_WINDOW_PASSED.value

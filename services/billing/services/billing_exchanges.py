@@ -1,0 +1,154 @@
+'''
+    Pharmacy billing: the exchange of a sale.
+
+    Cancelling the invoice is as if the sale had not happened, but it carries
+    the buyer's obligation to take something of the same value or more: the
+    difference in the shop's favour is paid by any means, and a new sale is
+    issued as any other, with its own invoice. The sale is replaced in full:
+    its units go back to their batches, its invoice is cancelled at the SIN
+    with the cancellation that already exists, and the new sale is paid with
+    what the first one paid plus the difference. Without an invoice it is
+    only stock and till. The shop allows it with its switch and within its
+    window; a sale with a part on credit is never exchanged.
+
+    The money the first sale brought stays in its till: the till counts the
+    sale it replaced, and the new sale only for the difference, so a till
+    already closed keeps what it counted.
+'''
+from enum import Enum
+from datetime import datetime, timedelta
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from core.exceptions import InvalidInputError
+from core.logger_config import custom_logger as logger
+from core.utils import get_current_time_gmt
+from models.billing_sales import Sale
+from schemas.billing import Buyer, Payment, PaymentMethod, SaleNoteIn, SaleNoteOut
+from schemas.billing_exchanges import ExchangeError, SaleExchange
+from services.billing import MONEY_DECIMALS, get_settings, stored_payments
+from services.billing_sale_pricing import price_lines, sale_totals
+from services.billing_sales import (
+    cancel_invoice_of,
+    cancellable_sale,
+    close_cancelled,
+    give_back_units,
+    issue_sale,
+    read_sale,
+    sale_out
+)
+from services.billing_shop import shop_of
+
+
+def exchange_sale(
+    db: Session,
+    owner: str,
+    exchange: SaleExchange,
+    exchanged_by: str
+) -> SaleNoteOut:
+    '''
+        Replaces a sale with what the buyer leaves with, worth the same or
+        more, the difference paid as the buyer chooses.
+
+        Args:
+            db (Session): The database session.
+            owner (str): The shop.
+            exchange (SaleExchange): The sale and what replaces it.
+            exchanged_by (str): Who makes the exchange; the new sale goes
+                into their open till.
+
+        Returns:
+            SaleNoteOut: The new sale.
+
+        Raises:
+            RegisterNotFoundError: No such sale in this shop.
+            InvalidInputError: The sale cannot be cancelled, the shop takes
+                no exchanges, its window passed, a part on credit, less than
+                the sale was worth, or whatever refuses a sale or the
+                cancellation of its invoice.
+            ServiceUnavailableError: The SIAT is unreachable.
+    '''
+    stored = cancellable_sale(db, owner, exchange.sale_id)
+    shop = shop_of(db, owner)
+    check_shop_policy(stored, (shop.exchanges_enabled, shop.return_window_hours),
+                      (ExchangeError.EXCHANGES_DISABLED, ExchangeError.EXCHANGE_WINDOW_PASSED,
+                       ExchangeError.EXCHANGE_ON_CREDIT_SALE))
+    body = exchange.body
+    # Its units back first: what the buyer keeps is sold again.
+    give_back_units(db, owner, stored, exchanged_by)
+    note = SaleNoteIn(buyer = Buyer(**(stored.get('buyer') or {})), notes = stored.get('notes'),
+                      lines = body.lines, installments = body.installments,
+                      card_number = body.card_number or stored.get('card_number'))
+    total = sale_totals(price_lines(db, owner, note,
+                                    get_settings(db, owner).discounts_enabled).lines)['total']
+    difference = round(total - stored['total'], MONEY_DECIMALS)
+    # Before the SIN: an exchange for less cancels nothing.
+    if difference < 0:
+        raise InvalidInputError(detail = ExchangeError.EXCHANGE_FOR_LESS.value)
+    note = note.model_copy(update = {
+        'payments': _payments(stored, (body.payment_method, difference))})
+    cancel_invoice_of(db, owner, stored, body.reason_code)
+    close_cancelled(db, owner, stored, exchanged_by)
+    issued = issue_sale(db, owner, note, exchanged_by)
+    # Through the relationship, so the sale replaced knows its replacement at once.
+    db.get(Sale, int(issued.sale_id)).replaces = db.get(Sale, int(stored['sale_id']))
+    db.flush()
+
+    message = (f'Sale {stored["number"]} of {owner} exchanged by {exchanged_by} for '
+               f'{issued.number}: difference {difference}.')
+    logger.info(message)
+    return sale_out(read_sale(db, owner, issued.sale_id))
+
+
+def check_shop_policy(
+    stored: dict[str, Any],
+    policy: tuple[bool, int | None],
+    refusals: tuple[Enum, Enum, Enum]
+) -> None:
+    '''
+        What the shop allows after a sale, the same for a return and an
+        exchange: its switch on, within the hours it chose, and never a sale
+        with a part on credit.
+
+        Args:
+            stored (dict[str, Any]): The sale as stored.
+            policy (tuple[bool, int | None]): The switch and the window in hours.
+            refusals (tuple[Enum, Enum, Enum]): The codes for a switch off, a
+                window passed and a sale on credit.
+
+        Raises:
+            InvalidInputError: With the code of the first rule broken.
+    '''
+    enabled, hours = policy
+    switched_off, window_passed, on_credit = refusals
+    if not enabled:
+        raise InvalidInputError(detail = switched_off.value)
+    if get_current_time_gmt() > (datetime.fromisoformat(stored['created_at'])
+                                 + timedelta(hours = hours)):
+        raise InvalidInputError(detail = window_passed.value)
+    if any(part['method'] == PaymentMethod.CREDIT.value for part in stored_payments(stored)):
+        raise InvalidInputError(detail = on_credit.value)
+
+
+def _payments(
+    stored: dict[str, Any],
+    difference: tuple[PaymentMethod, float]
+) -> list[Payment]:
+    '''
+        What pays the new sale: every means the first one was paid with, and
+        the difference added to its own means.
+
+        Args:
+            stored (dict[str, Any]): The sale replaced.
+            difference (tuple[PaymentMethod, float]): How the difference is
+                paid, and how much; nothing to add at zero.
+
+        Returns:
+            list[Payment]: One part per means.
+    '''
+    method, amount = difference
+    paid = {PaymentMethod(part['method']): part['amount'] for part in stored_payments(stored)}
+    if amount > 0:
+        paid[method] = round(paid.get(method, 0.0) + amount, MONEY_DECIMALS)
+    return [Payment(method = method, amount = amount) for method, amount in paid.items()]

@@ -557,6 +557,8 @@ class SaleNoteOut(BaseModel):
     created_at: str
     cancelled_at: str | None = None
     cancelled_by: str | None = None
+    replaces_sale_id: str | None = Field(None, description = 'The sale an exchange replaced.')
+    replaced_by_sale_id: str | None = Field(None, description = 'The sale that replaced it.')
     cash_session_id: str | None = Field(
         None, description = 'The till the sale went into; empty on notes issued before tills.'
     )

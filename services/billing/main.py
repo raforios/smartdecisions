@@ -40,6 +40,7 @@ from routes.billing_purchase_orders import router as billing_purchase_orders_rou
 from routes.billing_receivables import router as billing_receivables_router
 from routes.billing_inventory import router as billing_inventory_router
 from routes.billing_manual import router as billing_manual_router
+from routes.billing_exchanges import router as billing_exchanges_router
 from routes.billing_returns import router as billing_returns_router
 from routes.billing_reversals import router as billing_reversals_router
 from routes.billing_shop import router as billing_shop_router
@@ -286,6 +287,7 @@ app.include_router(billing_purchase_orders_router)
 app.include_router(billing_payables_router)
 app.include_router(billing_inventory_router)
 app.include_router(billing_manual_router)
+app.include_router(billing_exchanges_router)
 app.include_router(billing_returns_router)
 app.include_router(billing_reversals_router)
 app.include_router(billing_shop_router)
