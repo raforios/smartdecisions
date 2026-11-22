@@ -208,10 +208,12 @@ def _session_sales(
     db: Session,
     owner: str,
     stored: dict[str, Any]
-) -> list[dict[str, Any]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     '''
-        What the sales of a till brought in: the issued ones, those an
-        exchange replaced, and an exchange only for the difference it added.
+        What the sales of a till brought in: the issued ones and those an
+        exchange replaced, whose money stayed here; and apart, the sales
+        modified by an exchange, only for the difference they added (or
+        gave back), the surplus of a modified sale.
 
         Args:
             db (Session): The database session.
@@ -219,25 +221,25 @@ def _session_sales(
             stored (dict[str, Any]): The till.
 
         Returns:
-            list[dict[str, Any]]: The sales, each with the payments it counts here.
+            tuple[list[dict[str, Any]], list[dict[str, Any]]]: The sales and
+                the exchanges, each with the payments it counts here.
     '''
     sales = read_partition(db, SALES_TABLE, owner,
                            SortBounds(SALE_SORT_KEY, between = {'from': stored['opened_at']}))
-    counted = []
+    counted, exchanges = [], []
     for sale in sales:
         if sale.get('cash_session_id') != stored['session_id']:
             continue
-        if sale['status'] == SaleStatus.ISSUED.value:
-            # An exchange counts here only for what it added.
-            replaced = (get_item(db, SALES_TABLE, owner, sale['replaces_sale_id'])
-                        if sale.get('replaces_sale_id') else None)
-            payments = till_payments(sale, replaced)
+        if sale['status'] == SaleStatus.ISSUED.value and sale.get('replaces_sale_id'):
+            # An exchange counts here only for the difference.
+            payments = till_payments(sale, get_item(db, SALES_TABLE, owner,
+                                                    sale['replaces_sale_id']))
             if payments:
-                counted.append({**sale, 'payments': payments})
-        elif sale.get('replaced_by_sale_id'):
+                exchanges.append({**sale, 'payments': payments})
+        elif sale['status'] == SaleStatus.ISSUED.value or sale.get('replaced_by_sale_id'):
             # Exchanged, its money stayed in this till.
             counted.append(sale)
-    return counted
+    return counted, exchanges
 
 
 def _summary(
@@ -257,13 +259,13 @@ def _summary(
             CashSessionOut: Income by method, expenses by category and the
                 expected cash.
     '''
-    income = method_totals(_session_sales(db, owner, stored))
+    income, modified = (method_totals(rows) for rows in _session_sales(db, owner, stored))
     movements = session_expenses(db, stored['session_id'])
     # Only what was paid in cash left the drawer; the rest is on the list.
     expenses = _expense_totals([row for row in movements if row.status is MovementStatus.ACTIVE
                                 and row.payment_method is PaymentMethod.CASH])
     collections = _collection_totals(session_collections(db, stored['session_id']))
-    cash_in = sum(row.total for row in income + collections
+    cash_in = sum(row.total for row in income + collections + modified
                   if row.payment_method is PaymentMethod.CASH)
     expenses_total = _money(sum(row.total for row in expenses))
     refunds_total = _money(session_refunds(db, stored['session_id']))
@@ -288,6 +290,8 @@ def _summary(
                                   if row.payment_method is not PaymentMethod.CREDIT)),
         collections = collections,
         collections_total = _money(sum(row.total for row in collections)),
+        modified_sales = modified,
+        modified_sales_total = _money(sum(row.total for row in modified)),
         expenses = expenses,
         expenses_total = expenses_total,
         refunds_total = refunds_total,

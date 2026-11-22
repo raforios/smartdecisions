@@ -237,6 +237,12 @@ class CashSessionOut(BaseModel):
         default_factory = list, description = 'Instalments of sales on credit collected here.'
     )
     collections_total: float = 0.0
+    modified_sales: list[MethodTotal] = Field(
+        default_factory = list, description = (
+            'The surplus of the sales modified here by an exchange: only the difference, the '
+            'sale replaced counting in its own till.')
+    )
+    modified_sales_total: float = 0.0
     expenses: list[ExpenseTotal]
     expenses_total: float
     refunds_total: float = Field(
@@ -247,8 +253,8 @@ class CashSessionOut(BaseModel):
     )
     supplier_payments_total: float = Field(0.0, description = 'What of them left in cash.')
     expected_cash: float = Field(
-        ..., description = ('Opening cash plus cash sales and collections minus active '
-                            'cash expenses, supplier payments and refunds.')
+        ..., description = ('Opening cash plus cash sales, collections and modified sales '
+                            'minus active cash expenses, supplier payments and refunds.')
     )
     movements: list[ExpenseOut] = Field(..., description = 'The expenses paid from the till.')
     vouchers_back_due: list[VoucherOut] = Field(

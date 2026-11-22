@@ -116,8 +116,9 @@ def test_an_exchange_replaces_the_sale_and_the_buyer_pays_the_difference(db):
     assert (old.status, old.replaced_by_sale_id) == (SaleStatus.CANCELLED, new.sale_id)
     assert (_available(db, 'PARA500'), _available(db, 'IBU400')) == (8, 9)
     till = billing_cash.current_session(db, OWNER, CASHIER)
-    assert {(row.payment_method, row.total) for row in till.income} == {
-        (PaymentMethod.CASH, 12.0), (PaymentMethod.MOBILE_WALLET, 6.0)}
+    assert [(row.payment_method, row.total) for row in till.income] == [(PaymentMethod.CASH, 12.0)]
+    assert [(row.payment_method, row.total) for row in till.modified_sales] == [
+        (PaymentMethod.MOBILE_WALLET, 6.0)]
 
 
 def test_a_closed_till_keeps_what_it_counted(db):
@@ -134,8 +135,9 @@ def test_a_closed_till_keeps_what_it_counted(db):
 
     closed = billing_cash.get_session(db, OWNER, Viewer(CASHIER, False), first)
     assert (closed.expected_cash, closed.difference) == (12.0, 0.0)
-    assert billing_cash.get_session(db, OWNER, Viewer(CASHIER, False),
-                                    second).expected_cash == 6.0
+    second_till = billing_cash.get_session(db, OWNER, Viewer(CASHIER, False), second)
+    assert (second_till.income, second_till.modified_sales_total, second_till.expected_cash) == (
+        [], 6.0, 6.0)
 
 
 def test_an_invoice_replaced_is_cancelled_at_the_sin_and_the_new_sale_invoiced(

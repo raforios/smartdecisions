@@ -172,7 +172,9 @@ El orden de trabajo vive en el plan único,
      anulación lleva consigo la obligación del cliente de comprar algo por
      un monto similar, nunca menor; si es mayor, la diferencia a favor del
      comercio se acepta por cualquier medio de pago, y se emite una factura
-     nueva como si fuera una venta nueva.
+     nueva como si fuera una venta nueva. Como la factura anulada es de un
+     día determinado, el cambio va a ese día, y la diferencia se anota en la
+     caja actual como sobrante de una venta modificada (Rafael, 22-nov-2026).
   7. **Un producto fallado** no es un cambio de los anteriores: el comercio
      está obligado a cambiarlo, no va al SIN, y la unidad fallada se da de
      baja del inventario por falla (qué se hace con ella se decide después).
