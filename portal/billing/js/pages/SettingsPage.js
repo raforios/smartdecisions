@@ -10,7 +10,7 @@
 import {
     BillingService, RETURN_WINDOWS, errorText, workingPoint
 } from '../services/BillingService.js';
-import { escapeHtml, notify, setBusy } from '../ui.js';
+import { escapeHtml, notify, rowIcon, setBusy } from '../ui.js';
 
 const WIDTHS = [['MM_80', '80 mm'], ['MM_58', '58 mm']];
 
@@ -75,6 +75,83 @@ async function wireContingency(host) {
         }
     });
     await paintContingency(host);
+}
+
+/**
+ * The shop's types of expense: each says whether its expenses carry the
+ * invoice (utilities, supermarket) or a receipt or a reason (errands, transport).
+ *
+ * @param {HTMLElement} holder Where the card paints.
+ */
+async function mountExpenseTypes(holder) {
+    const { items } = await BillingService.listExpenseCategories();
+    holder.innerHTML = `
+        <h3>Tipos de egreso</h3>
+        <p class="muted small">Los gastos que el local hace para operar. Marca los que siempre
+           traen factura; los demás piden número de recibo o una justificación.</p>
+        ${items.length ? `<div class="table-wrapper"><table class="data-table">
+            <thead><tr><th>Tipo</th><th>Exige factura</th><th>En uso</th><th></th></tr></thead>
+            <tbody>${items.map((item) => `
+                <tr data-id="${item.category_id}" data-name="${escapeHtml(item.name)}"
+                    data-invoice="${item.requires_invoice}" data-active="${item.is_active}">
+                    <td>${escapeHtml(item.name)}</td>
+                    <td>${item.requires_invoice ? 'Sí' : 'No'}</td>
+                    <td>${item.is_active ? 'Sí' : 'No'}</td>
+                    <td>
+                        <button type="button" class="btn-icon toggle-invoice" aria-label="Cambiar factura"
+                                data-tip="${item.requires_invoice ? 'Ya no exige factura' : 'Exige factura'}">${
+                                rowIcon('edit')}</button>
+                        <button type="button" class="btn-icon toggle-active"
+                                aria-label="${item.is_active ? 'Desactivar' : 'Activar'}"
+                                data-tip="${item.is_active ? 'Desactivar' : 'Activar'}">${
+                                rowIcon(item.is_active ? 'close' : 'check')}</button>
+                    </td>
+                </tr>`).join('')}</tbody>
+        </table></div>` : '<p class="muted small">Todavía no hay tipos de egreso.</p>'}
+        <div class="field-row">
+            <label class="field"><span>Tipo nuevo</span>
+                <input type="text" id="expense-type-name" maxlength="80"
+                       placeholder="EGRESO - SERVICIOS"></label>
+            <label class="field"><span>Exige factura</span>
+                <select id="expense-type-invoice">
+                    <option value="false">No — recibo o justificación</option>
+                    <option value="true">Sí — siempre con factura</option>
+                </select></label>
+        </div>
+        <button class="btn btn-primary" id="add-expense-type" data-btn-icon="plus">Agregar tipo</button>`;
+
+    const save = async (id, body, success) => {
+        try {
+            await (id ? BillingService.updateExpenseCategory(id, body)
+                      : BillingService.createExpenseCategory(body));
+            notify(success, 'success');
+            await mountExpenseTypes(holder);
+        } catch (error) {
+            notify(errorText(error, 'No se pudo guardar el tipo de egreso.'), 'error');
+        }
+    };
+    holder.querySelector('#add-expense-type').addEventListener('click', () => {
+        const name = holder.querySelector('#expense-type-name').value.trim();
+        if (!name) {
+            notify('Escribe el nombre del tipo de egreso.', 'error');
+            return;
+        }
+        save(null, { name, requires_invoice:
+            holder.querySelector('#expense-type-invoice').value === 'true' }, 'Tipo agregado.');
+    });
+    // Assigned, not added: the card repaints into the same holder.
+    holder.onclick = (event) => {
+        const row = event.target.closest('tr[data-id]');
+        if (!row) return;
+        const current = { name: row.dataset.name, requires_invoice: row.dataset.invoice === 'true',
+                          is_active: row.dataset.active === 'true' };
+        if (event.target.closest('.toggle-invoice')) {
+            save(row.dataset.id, { ...current, requires_invoice: !current.requires_invoice },
+                 'Tipo actualizado.');
+        } else if (event.target.closest('.toggle-active')) {
+            save(row.dataset.id, { ...current, is_active: !current.is_active }, 'Tipo actualizado.');
+        }
+    };
 }
 
 /**
@@ -342,9 +419,11 @@ export async function mountSettings(host) {
 
                 <button class="btn btn-save btn-block" id="save" data-btn-icon="check">Guardar</button>
             </section>
-        </div>`;
+        </div>
+        <section class="card" id="expense-types" ${settings ? '' : 'hidden'}></section>`;
 
     wireContingency(host);
+    if (settings) await mountExpenseTypes(host.querySelector('#expense-types'));
 
     host.querySelector('#sync-catalogs').addEventListener('click', async (event) => {
         const done = setBusy(event.currentTarget, 'Sincronizando…');

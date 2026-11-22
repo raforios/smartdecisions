@@ -82,7 +82,21 @@ export const ERRORS = {
     NOT_CANCELLED_AT_SIN: 'Esa factura se anuló sólo aquí, no en Impuestos Nacionales: no se puede revertir.',
     ALREADY_REVERTED: 'La anulación de ese documento ya se revirtió una vez.',
     REVERSAL_DEADLINE_PASSED: 'La anulación se puede revertir hasta el día 9 del mes siguiente a la emisión.',
-    CANCELLATION_REVERTED: 'Ese documento tuvo su anulación revertida: no se puede volver a anular.'
+    CANCELLATION_REVERTED: 'Ese documento tuvo su anulación revertida: no se puede volver a anular.',
+    PAYMENTS_DUE: 'Hay boletas de pago vencidas por pagar: el administrador debe pasarlas a pago externo para abrir la caja.',
+    PAYABLE_NOT_FOUND: 'Esa cuenta por pagar no existe.',
+    VOUCHER_NOT_FOUND: 'Esa boleta de pago no existe.',
+    VOUCHER_NOT_DUE: 'Esa boleta no está por pagar.',
+    VOUCHER_ON_CREDIT: 'Una boleta de pago no se paga a crédito.',
+    VOUCHER_NEEDS_DOCUMENT: 'Falta el número de factura o recibo del proveedor.',
+    EXPENSE_ON_CREDIT: 'Un egreso no se paga a crédito.',
+    EXPENSE_CATEGORY_NOT_FOUND: 'Ese tipo de egreso no existe.',
+    EXPENSE_CATEGORY_INACTIVE: 'Ese tipo de egreso está desactivado.',
+    EXPENSE_CATEGORY_EXISTS: 'Ya hay un tipo de egreso con ese nombre.',
+    EXPENSE_ALREADY_CANCELLED: 'Ese egreso ya estaba anulado.',
+    EXPENSE_NOT_YOURS: 'Sólo quien registró el egreso o un gerente puede anularlo.',
+    EXPENSE_NEEDS_INVOICE: 'Este tipo de egreso exige el número de factura.',
+    EXPENSE_NEEDS_RECEIPT_OR_REASON: 'Escribe el número de recibo o la justificación del gasto.'
 };
 
 /** What each payment method is called on screen. */
@@ -115,16 +129,14 @@ export const UNIT_LABELS = {
 /** Whether a method is a card, which carries the card number. */
 export const isCard = (method) => method === 'DEBIT_CARD' || method === 'CREDIT_CARD';
 
-/** What each expense type is called on screen. */
-export const EXPENSE_LABELS = {
-    SUPPLIER_PAYMENT: 'Pago a proveedor',
-    SERVICE_PAYMENT: 'Pago de servicio',
-    PETTY_CASH: 'Caja chica',
-    REFUND: 'Devolución al cliente'
+/** Where a payment voucher of a purchase stands, on screen. */
+export const VOUCHER_LABELS = {
+    SCHEDULED: 'Programada',
+    DUE: 'Por pagar',
+    EXTERNAL: 'Pago externo',
+    PAID: 'Pagada',
+    CANCELLED: 'Anulada'
 };
-
-/** The expenses typed at the till; a refund is only written by a return. */
-export const MANUAL_EXPENSE_TYPES = ['SUPPLIER_PAYMENT', 'SERVICE_PAYMENT', 'PETTY_CASH'];
 
 /** The sentence for an error, or the fallback when the code is unknown. */
 export function errorText(error, fallback) {
@@ -256,11 +268,24 @@ export const BillingService = {
     currentTill: () => call('/cash/sessions/current'),
     listTills: (params) => call(`/cash/sessions${query(params)}`),
     getTill: (id) => call(`/cash/sessions/${encodeURIComponent(id)}`),
-    addExpense: (id, body) => call(`/cash/sessions/${encodeURIComponent(id)}/expenses`,
-                                   { method: 'POST', body: JSON.stringify(body) }),
-    cancelExpense: (id, movementId) => call(
-        `/cash/sessions/${encodeURIComponent(id)}/expenses/${encodeURIComponent(movementId)}/cancel`,
+    listExpenseCategories: () => call('/expense-categories'),
+    createExpenseCategory: (body) => call('/expense-categories',
+                                          { method: 'POST', body: JSON.stringify(body) }),
+    updateExpenseCategory: (id, body) => call(`/expense-categories/${encodeURIComponent(id)}`,
+                                              { method: 'PUT', body: JSON.stringify(body) }),
+    addExpense: (body) => call('/expenses', { method: 'POST', body: JSON.stringify(body) }),
+    cancelExpense: (id) => call(`/expenses/${encodeURIComponent(id)}/cancel`,
+                                { method: 'POST' }),
+    dueVouchers: () => call('/payables/due'),
+    listPayables: (params) => call(`/payables${query(params)}`),
+    getPayable: (id) => call(`/payables/${encodeURIComponent(id)}`),
+    takeOutVoucher: (payableId, number) => call(
+        `/payables/${encodeURIComponent(payableId)}/vouchers/${number}/take-out`,
         { method: 'POST' }
+    ),
+    payVoucher: (payableId, number, body) => call(
+        `/payables/${encodeURIComponent(payableId)}/vouchers/${number}/pay`,
+        { method: 'POST', body: JSON.stringify(body) }
     ),
     closeTill: (id, body) => call(`/cash/sessions/${encodeURIComponent(id)}/close`,
                                   { method: 'POST', body: JSON.stringify(body) }),

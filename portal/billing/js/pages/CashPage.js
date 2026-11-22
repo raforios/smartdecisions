@@ -1,19 +1,23 @@
 /**
  * CashPage — the till of whoever is at the counter.
  *
- * Three moments of the same shift: open with the counted cash, record what
- * goes out (expenses) and close counting again. Before closing, everything in
- * the shift is shown, and the note comes prefilled with the difference so the
- * cashier only adds the reason.
+ * Opening is the day's checkpoint: the payment vouchers of the purchases due
+ * today or earlier are shown first, and while one is still due no till opens;
+ * a manager takes it out for the day, to leave its cash or pay it another way.
+ * During the shift the till pays those vouchers with the supplier's invoice or
+ * receipt and records what the shop spends to keep running, each expense with
+ * its type. Closing counts again; the vouchers taken out and not paid go back
+ * to due when the last till closes, and the screen says which.
  *
  * Only cash is counted: transfers, wallets and cards are shown to reconcile
  * them with the bank and the POS.
  */
+import { hasRole } from '../../common/js/session/auth.js';
 import {
     BillingService,
-    EXPENSE_LABELS,
-    MANUAL_EXPENSE_TYPES,
     PAYMENT_LABELS,
+    SALE_PAYMENT_METHODS,
+    VOUCHER_LABELS,
     currentTillOrNull,
     errorText
 } from '../services/BillingService.js';
@@ -27,20 +31,22 @@ export function differenceNote(difference) {
         : `Sobran Bs ${money(difference)}.`;
 }
 
-/** The count of a till: income by method, expenses by type and the expected amount. */
+const methodRows = (rows, empty) => (rows.length
+    ? rows.map((row) => `
+        <tr><td>${escapeHtml(PAYMENT_LABELS[row.payment_method] || row.payment_method)}</td>
+            <td class="numeric">${row.count}</td>
+            <td class="numeric">${money(row.total)}</td></tr>`).join('')
+    : `<tr><td colspan="3" class="muted">${empty}</td></tr>`);
+
+/** The count of a till: income by method, what left it and the expected amount. */
 export function tillSummaryHtml(till) {
-    const income = till.income.length
-        ? till.income.map((row) => `
-            <tr><td>${escapeHtml(PAYMENT_LABELS[row.payment_method] || row.payment_method)}</td>
-                <td class="numeric">${row.count}</td>
-                <td class="numeric">${money(row.total)}</td></tr>`).join('')
-        : '<tr><td colspan="3" class="muted">Sin ventas en este turno.</td></tr>';
     const expenses = till.expenses.length
         ? till.expenses.map((row) => `
-            <tr><td>${escapeHtml(EXPENSE_LABELS[row.expense_type] || row.expense_type)}</td>
+            <tr><td>${escapeHtml(row.category_name)}</td>
                 <td class="numeric">${row.count}</td>
                 <td class="numeric">${money(row.total)}</td></tr>`).join('')
-        : '<tr><td colspan="3" class="muted">Sin egresos.</td></tr>';
+        : '<tr><td colspan="3" class="muted">Sin egresos en efectivo.</td></tr>';
+    const outgoing = till.expenses_total + till.supplier_payments_total + till.refunds_total;
 
     return `
         <div class="sd-grid sd-grid-quarters">
@@ -50,33 +56,142 @@ export function tillSummaryHtml(till) {
             <div class="sd-stat"><p class="sd-stat-label">Ventas del turno</p>
                 <p class="sd-stat-value">Bs ${money(till.income_total)}</p>
                 <p class="sd-stat-other">todos los medios de pago</p></div>
-            <div class="sd-stat"><p class="sd-stat-label">Egresos</p>
-                <p class="sd-stat-value">Bs ${money(till.expenses_total)}</p>
-                <p class="sd-stat-other">salieron en efectivo</p></div>
+            <div class="sd-stat"><p class="sd-stat-label">Salidas en efectivo</p>
+                <p class="sd-stat-value">Bs ${money(outgoing)}</p>
+                <p class="sd-stat-other">egresos, pagos a proveedores y devoluciones</p></div>
             <div class="sd-stat"><p class="sd-stat-label">Efectivo esperado</p>
                 <p class="sd-stat-value">Bs ${money(till.expected_cash)}</p>
-                <p class="sd-stat-other">inicial + ventas en efectivo − egresos</p></div>
+                <p class="sd-stat-other">inicial + entradas − salidas en efectivo</p></div>
         </div>
         <div class="sd-grid sd-grid-half">
             <section class="card">
                 <h3>Ingresos por medio de pago</h3>
-                <p class="muted small">Transferencias, billeteras y tarjetas no están en el cajón: se concilian
-                   con el banco y el POS.</p>
+                <p class="muted small">Transferencias, billeteras y tarjetas no están en el cajón:
+                   se concilian con el banco y el POS.</p>
                 <div class="table-wrapper"><table class="data-table">
                     <thead><tr><th>Medio</th><th class="numeric">Ventas</th>
                                <th class="numeric">Bs</th></tr></thead>
-                    <tbody>${income}</tbody>
+                    <tbody>${methodRows(till.income, 'Sin ventas en este turno.')}</tbody>
                 </table></div>
+                ${till.modified_sales.length ? `
+                    <h4>Sobrante de ventas modificadas</h4>
+                    <p class="muted small">La diferencia de los cambios hechos en esta caja; la
+                       venta original sigue en la caja de su día.</p>
+                    <div class="table-wrapper"><table class="data-table">
+                        <thead><tr><th>Medio</th><th class="numeric">Cambios</th>
+                                   <th class="numeric">Bs</th></tr></thead>
+                        <tbody>${methodRows(till.modified_sales, '')}</tbody>
+                    </table></div>` : ''}
+                ${till.collections.length ? `
+                    <h4>Cobros de ventas a crédito</h4>
+                    <div class="table-wrapper"><table class="data-table">
+                        <thead><tr><th>Medio</th><th class="numeric">Cobros</th>
+                                   <th class="numeric">Bs</th></tr></thead>
+                        <tbody>${methodRows(till.collections, '')}</tbody>
+                    </table></div>` : ''}
             </section>
             <section class="card">
-                <h3>Egresos por tipo</h3>
+                <h3>Egresos en efectivo por tipo</h3>
                 <div class="table-wrapper"><table class="data-table">
                     <thead><tr><th>Tipo</th><th class="numeric">Cantidad</th>
                                <th class="numeric">Bs</th></tr></thead>
                     <tbody>${expenses}</tbody>
                 </table></div>
+                <p class="muted small">
+                    Pagos a proveedores en efectivo: <strong>Bs ${money(till.supplier_payments_total)}</strong>
+                    · devoluciones al cliente: <strong>Bs ${money(till.refunds_total)}</strong>.
+                </p>
             </section>
         </div>`;
+}
+
+/** The vouchers due today or earlier, with what each user may do with them. */
+function vouchersHtml(due, { canPay }) {
+    if (!due.items.length) return '<p class="muted small">No hay boletas de pago vencidas.</p>';
+    const manager = hasRole('ADMIN', 'MANAGER');
+    return `<div class="table-wrapper"><table class="data-table">
+        <thead><tr><th>Proveedor</th><th>Boleta</th><th>Vence</th><th>Estado</th>
+                   <th class="numeric">Bs</th><th></th></tr></thead>
+        <tbody>${due.items.map((row) => `
+            <tr>
+                <td>${escapeHtml(row.supplier_name || '—')}</td>
+                <td>${escapeHtml(row.payable_id)}-${row.number}</td>
+                <td>${shortDate(row.due_date)}${row.overdue ? ' <span class="badge badge-danger">Vencida</span>' : ''}</td>
+                <td><span class="badge ${row.status === 'DUE' ? 'badge-warn' : 'badge-muted'}">${
+                    escapeHtml(VOUCHER_LABELS[row.status] || row.status)}</span></td>
+                <td class="numeric">${money(row.amount)}</td>
+                <td>
+                    ${row.status === 'DUE' && manager ? `<button type="button" class="btn-icon take-out"
+                        data-tip="Pago externo" aria-label="Pago externo"
+                        data-payable="${escapeHtml(row.payable_id)}" data-number="${row.number}">${
+                        rowIcon('flag')}</button>` : ''}
+                    ${canPay ? `<button type="button" class="btn-icon pay-voucher"
+                        data-tip="Pagar" aria-label="Pagar"
+                        data-payable="${escapeHtml(row.payable_id)}" data-number="${row.number}"
+                        data-amount="${row.amount}">${rowIcon('check')}</button>` : ''}
+                </td>
+            </tr>`).join('')}</tbody>
+    </table></div>
+    <div id="voucher-pay" hidden>
+        <h4>Pagar la boleta <span id="voucher-name"></span></h4>
+        <div class="field-row">
+            <label class="field"><span>Forma de pago</span>
+                <select id="voucher-method">${SALE_PAYMENT_METHODS.map((method) =>
+                    `<option value="${method}">${PAYMENT_LABELS[method]}</option>`).join('')}
+                </select></label>
+            <label class="field"><span>N.º de factura o recibo</span>
+                <input type="text" id="voucher-document" maxlength="60"></label>
+        </div>
+        <div class="form-actions">
+            <button class="btn btn-save" id="voucher-confirm" data-btn-icon="check">Pagar y cerrar la boleta</button>
+            <button class="btn btn-cancel" id="voucher-cancel" data-btn-icon="close">Cancelar</button>
+        </div>
+    </div>`;
+}
+
+/** Wires the voucher table: take one out for the day, or pay it. */
+function wireVouchers(holder, reload) {
+    let chosen = null;
+    holder.addEventListener('click', async (event) => {
+        const takeOut = event.target.closest('.take-out');
+        const pay = event.target.closest('.pay-voucher');
+        if (takeOut) {
+            try {
+                await BillingService.takeOutVoucher(takeOut.dataset.payable,
+                                                    Number(takeOut.dataset.number));
+                notify('La boleta pasó a pago externo por hoy.', 'success');
+                await reload();
+            } catch (error) {
+                notify(errorText(error, 'No se pudo pasar la boleta a pago externo.'), 'error');
+            }
+        } else if (pay) {
+            chosen = { payable: pay.dataset.payable, number: Number(pay.dataset.number) };
+            holder.querySelector('#voucher-name').textContent =
+                `${chosen.payable}-${chosen.number} (Bs ${money(Number(pay.dataset.amount))})`;
+            holder.querySelector('#voucher-pay').hidden = false;
+        } else if (event.target.closest('#voucher-cancel')) {
+            holder.querySelector('#voucher-pay').hidden = true;
+        } else if (event.target.closest('#voucher-confirm') && chosen) {
+            const button = event.target.closest('#voucher-confirm');
+            const documentNumber = holder.querySelector('#voucher-document').value.trim();
+            if (!documentNumber) {
+                notify('Escribe el número de factura o recibo del proveedor.', 'error');
+                return;
+            }
+            const done = setBusy(button, 'Pagando…');
+            try {
+                await BillingService.payVoucher(chosen.payable, chosen.number, {
+                    payment_method: holder.querySelector('#voucher-method').value,
+                    document_number: documentNumber
+                });
+                notify('Boleta pagada y cerrada.', 'success');
+                await reload();
+            } catch (error) {
+                notify(errorText(error, 'No se pudo pagar la boleta.'), 'error');
+                done();
+            }
+        }
+    });
 }
 
 /**
@@ -137,6 +252,10 @@ export function mountCloseForm(holder, till, { noteRequired, onClosed }) {
                 note: note.value.trim() || null
             });
             notify(`Caja cerrada. Diferencia Bs ${money(closed.difference)}.`, 'success');
+            if (closed.vouchers_back_due.length) {
+                notify(`${closed.vouchers_back_due.length} boleta(s) en pago externo no se pagaron: `
+                    + 'vuelven a por pagar y mañana impedirán abrir la caja.', 'info');
+            }
             await onClosed(closed);
         } catch (error) {
             notify(errorText(error, 'No se pudo cerrar la caja.'), 'error');
@@ -145,19 +264,31 @@ export function mountCloseForm(holder, till, { noteRequired, onClosed }) {
     });
 }
 
-function mountOpenForm(host) {
+async function mountOpenForm(host) {
+    const due = await BillingService.dueVouchers();
     host.innerHTML = `
         <header class="sd-page-head"><div>
             <h1>Caja</h1>
             <p class="muted">Para vender, abre tu caja con el efectivo que hay en el cajón.</p>
         </div></header>
         <section class="card">
+            <h3>Pagos a proveedores para hoy</h3>
+            ${due.items.length ? `<p class="muted small">Programado para hoy y vencido:
+                <strong>Bs ${money(due.total)}</strong>.
+                ${due.blocking ? ' Mientras haya boletas por pagar, la caja no se abre: el '
+                    + 'administrador las pasa a pago externo (deja el efectivo o paga por otro medio).'
+                    : ''}</p>` : ''}
+            <div id="vouchers">${vouchersHtml(due, { canPay: false })}</div>
+        </section>
+        <section class="card">
             <div class="field-row">
                 <label class="field"><span>Efectivo inicial (Bs)</span>
                     <input type="number" id="opening" min="0" step="0.01" value="0"></label>
             </div>
-            <button class="btn btn-primary" id="open-till" data-btn-icon="power">Abrir caja</button>
+            <button class="btn btn-primary" id="open-till" data-btn-icon="power"
+                    ${due.blocking ? 'disabled' : ''}>Abrir caja</button>
         </section>`;
+    wireVouchers(host.querySelector('#vouchers'), () => mountCash(host));
     host.querySelector('#open-till').addEventListener('click', async (event) => {
         const done = setBusy(event.currentTarget, 'Abriendo…');
         try {
@@ -174,22 +305,57 @@ function mountOpenForm(host) {
 function movementsHtml(till) {
     if (!till.movements.length) return '<p class="muted small">Sin egresos en este turno.</p>';
     return `<div class="table-wrapper"><table class="data-table">
-        <thead><tr><th>Hora</th><th>Tipo</th><th>Concepto</th>
-                   <th class="numeric">Bs</th><th></th></tr></thead>
+        <thead><tr><th>Boleta</th><th>Hora</th><th>Tipo</th><th>Comprobante</th>
+                   <th>Detalle</th><th>Forma de pago</th><th class="numeric">Bs</th><th></th></tr></thead>
         <tbody>${till.movements.map((row) => `
             <tr class="${row.status === 'CANCELLED' ? 'muted' : ''}">
+                <td>${escapeHtml(row.number)}</td>
                 <td>${stamp(row.created_at)}</td>
-                <td>${escapeHtml(EXPENSE_LABELS[row.expense_type] || row.expense_type)}</td>
-                <td>${escapeHtml(row.concept)}</td>
+                <td>${escapeHtml(row.category_name)}</td>
+                <td>${escapeHtml(row.document_number || '—')}</td>
+                <td>${escapeHtml(row.description || '')}</td>
+                <td>${escapeHtml(PAYMENT_LABELS[row.payment_method] || row.payment_method)}</td>
                 <td class="numeric">${money(row.amount)}</td>
                 <td>${row.status === 'CANCELLED'
                     ? `<span class="badge badge-muted">Anulado por ${escapeHtml(row.cancelled_by)}</span>`
-                    : row.expense_type === 'REFUND'
-                    ? '<span class="badge badge-muted">Por nota de crédito-débito</span>'
-                    : `<button type="button" class="btn-icon is-delete cancel-expense" data-tip="Anular" aria-label="Anular"
-                               data-id="${escapeHtml(row.movement_id)}">${rowIcon('close')}</button>`}</td>
+                    : `<button type="button" class="btn-icon is-delete cancel-expense" data-tip="Anular"
+                               aria-label="Anular" data-id="${escapeHtml(row.expense_id)}">${
+                               rowIcon('close')}</button>`}</td>
             </tr>`).join('')}</tbody>
     </table></div>`;
+}
+
+function expenseFormHtml(categories) {
+    const active = categories.filter((category) => category.is_active);
+    if (!active.length) {
+        return `<p class="muted small">Todavía no hay tipos de egreso: el gerente los crea en
+            Configuración.</p>`;
+    }
+    return `
+        <p class="muted small">Lo que el local gasta para operar. Cada tipo dice si exige la
+           factura; si no, escribe el número de recibo o la justificación.</p>
+        <div class="field-row">
+            <label class="field"><span>Tipo</span>
+                <select id="expense-category">${active.map((category) =>
+                    `<option value="${category.category_id}"
+                             data-invoice="${category.requires_invoice}">${
+                        escapeHtml(category.name)}</option>`).join('')}
+                </select></label>
+            <label class="field"><span>Forma de pago</span>
+                <select id="expense-method">${SALE_PAYMENT_METHODS.map((method) =>
+                    `<option value="${method}">${PAYMENT_LABELS[method]}</option>`).join('')}
+                </select></label>
+            <label class="field"><span>Monto (Bs)</span>
+                <input type="number" id="expense-amount" min="0.01" step="0.01"></label>
+        </div>
+        <div class="field-row">
+            <label class="field"><span id="expense-document-label">N.º de factura o recibo</span>
+                <input type="text" id="expense-document" maxlength="60"></label>
+            <label class="field"><span>Detalle o justificación</span>
+                <input type="text" id="expense-description" maxlength="300"
+                       placeholder="Qué se pagó y por qué"></label>
+        </div>
+        <button class="btn btn-primary" id="add-expense" data-btn-icon="plus">Registrar egreso</button>`;
 }
 
 /**
@@ -200,9 +366,13 @@ function movementsHtml(till) {
 export async function mountCash(host) {
     const till = await currentTillOrNull();
     if (!till) {
-        mountOpenForm(host);
+        await mountOpenForm(host);
         return;
     }
+    const [categories, due] = await Promise.all([
+        BillingService.listExpenseCategories().then((page) => page.items),
+        BillingService.dueVouchers()
+    ]);
 
     host.innerHTML = `
         <header class="sd-page-head"><div>
@@ -213,21 +383,12 @@ export async function mountCash(host) {
         </div></header>
         ${tillSummaryHtml(till)}
         <section class="card" ${till.expired ? 'hidden' : ''}>
+            <h3>Pagos a proveedores para hoy</h3>
+            <div id="vouchers">${vouchersHtml(due, { canPay: true })}</div>
+        </section>
+        <section class="card" ${till.expired ? 'hidden' : ''}>
             <h3>Registrar un egreso</h3>
-            <p class="muted small">Sólo el efectivo que sale de esta caja. Lo que se paga
-               por banco no va aquí.</p>
-            <div class="field-row">
-                <label class="field"><span>Tipo</span>
-                    <select id="expense-type">${MANUAL_EXPENSE_TYPES.map((value) =>
-                        `<option value="${value}">${EXPENSE_LABELS[value]}</option>`).join('')}
-                    </select></label>
-                <label class="field"><span>Monto (Bs)</span>
-                    <input type="number" id="expense-amount" min="0.01" step="0.01"></label>
-                <label class="field"><span>Concepto</span>
-                    <input type="text" id="expense-concept" maxlength="200"
-                           placeholder="A quién y por qué"></label>
-            </div>
-            <button class="btn btn-primary" id="add-expense" data-btn-icon="plus">Registrar egreso</button>
+            ${expenseFormHtml(categories)}
         </section>
         <section class="card">
             <h3>Egresos del turno</h3>
@@ -235,14 +396,28 @@ export async function mountCash(host) {
         </section>
         <div id="close-holder"></div>`;
 
+    wireVouchers(host.querySelector('#vouchers'), () => mountCash(host));
+
+    const category = host.querySelector('#expense-category');
+    const label = host.querySelector('#expense-document-label');
+    const relabel = () => {
+        if (!category) return;
+        const invoice = category.selectedOptions[0]?.dataset.invoice === 'true';
+        label.textContent = invoice ? 'N.º de factura (obligatorio)' : 'N.º de recibo';
+    };
+    category?.addEventListener('change', relabel);
+    relabel();
+
     const add = host.querySelector('#add-expense');
     add?.addEventListener('click', async () => {
         const done = setBusy(add, 'Registrando…');
         try {
-            await BillingService.addExpense(till.session_id, {
-                expense_type: host.querySelector('#expense-type').value,
+            await BillingService.addExpense({
+                category_id: Number(category.value),
+                payment_method: host.querySelector('#expense-method').value,
                 amount: Number(host.querySelector('#expense-amount').value),
-                concept: host.querySelector('#expense-concept').value.trim()
+                document_number: host.querySelector('#expense-document').value.trim() || null,
+                description: host.querySelector('#expense-description').value.trim() || null
             });
             notify('Egreso registrado.', 'success');
             await mountCash(host);
@@ -256,7 +431,7 @@ export async function mountCash(host) {
         const button = event.target.closest('.cancel-expense');
         if (!button) return;
         try {
-            await BillingService.cancelExpense(till.session_id, button.dataset.id);
+            await BillingService.cancelExpense(button.dataset.id);
             notify('Egreso anulado.', 'success');
             await mountCash(host);
         } catch (error) {
