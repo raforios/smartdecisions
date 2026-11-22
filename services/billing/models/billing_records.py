@@ -1,35 +1,15 @@
 '''
-    Billing: the records the services work with, as `billing_store` reads
-    and writes them (the tables are in models/billing_tables.py). It goes
-    away with them when the services move to the relational model.
-
-    Every record carries the shop (`owner`) and its own key. The lot key is
-    "sku#lot_id", so the batches of one SKU come back together with a prefix;
-    the sale and purchase identifiers start with their timestamp, so a date
-    window is a range on that key and not a filter over the table.
+    Billing: the records the services work with. A sale travels as a record
+    (`services/billing_sale_records.py` reads and writes it on the relational
+    tables) and a new lot as `LotItem`. Every sale record carries the shop
+    (`owner`) and its own key (`sale_id`).
 '''
 from typing import Any
 
 from pydantic import BaseModel, Field
 
-from models.billing_sales import Sale
-from models.billing_tables import SettingRow
-
-# The names the services pass to `billing_store`, taken from the models.
-SALES_TABLE = Sale.__tablename__
-SETTINGS_TABLE = SettingRow.__tablename__
-
 OWNER_KEY = 'owner'
 SALE_SORT_KEY = 'sale_id'
-SETTING_SORT_KEY = 'setting_key'
-CUSTOMER_SORT_KEY = 'document'
-
-# The single settings row of a shop, and the two counters that number its
-# documents. Counters live beside the settings because they are the same kind
-# of thing: per-tenant parameters, read and written by the same owner.
-CONFIG_KEY = 'config'
-SALE_COUNTER_KEY = 'counter#sale'
-PURCHASE_COUNTER_KEY = 'counter#purchase'
 
 
 class LotItem(BaseModel):

@@ -19,7 +19,6 @@ from sqlalchemy.orm import Session
 from core.exceptions import InvalidInputError, ServiceUnavailableError
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt
-from models.billing_records import SALES_TABLE
 from schemas.billing import (
     BillingError,
     SaleAllocation,
@@ -33,7 +32,7 @@ from schemas.billing_siat import InvoiceState, SaleInvoice
 from schemas.billing_inventory import MovementType
 from services import billing_siat_client as siat_client
 from services.billing import buyer_email, get_settings, now_iso
-from services.billing_store import write_item
+from services.billing_sale_records import store_sale
 from services.billing_cash import require_cash, require_till_open
 from services.billing_invoicing import cancellation_deadline
 from services.billing_mail import ReversalMail, send_reversal
@@ -184,7 +183,7 @@ def revert_sale_cancellation(
         'reverted_at': now_iso(), 'reverted_by': reverted_by
     }).model_dump(mode = 'json')
     stored.update(status = SaleStatus.ISSUED.value, cancelled_at = None, cancelled_by = None)
-    write_item(db, SALES_TABLE, stored)
+    store_sale(db, stored)
     _tell_buyer(db, owner, stored,
                 ReversalMail(sale_out(stored), invoice.number, invoice.cuf, INVOICE_DOCUMENT))
 
@@ -267,7 +266,7 @@ def revert_credit_note_cancellation(
         'reverted_by': reverted_by
     })
     stored['credit_notes'][position].update(reverted.model_dump(mode = 'json'))
-    write_item(db, SALES_TABLE, stored)
+    store_sale(db, stored)
     _tell_buyer(db, owner, stored,
                 ReversalMail(sale_out(stored), note.number, note.cuf,
                              CREDIT_NOTE_DOCUMENT))

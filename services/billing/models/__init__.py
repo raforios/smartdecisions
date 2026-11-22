@@ -11,8 +11,7 @@ from models import (
     billing_inventory,
     billing_records,
     billing_sales,
-    billing_siat,
-    billing_tables
+    billing_siat
 )
 
 MODEL_TABLES = [table for table in Base.metadata.sorted_tables

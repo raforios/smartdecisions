@@ -31,7 +31,6 @@ from fastapi import Request
 
 from core.environment import load_and_validate_env_vars
 from core.utils import get_current_time_gmt, load_parameters
-from models.billing_records import SALES_TABLE, SALE_SORT_KEY
 from schemas.billing import ProductUnit, SaleStatus
 from services.billing import (
     MONEY_DECIMALS,
@@ -39,7 +38,7 @@ from services.billing import (
     date_window,
     products_by_sku
 )
-from services.billing_store import read_partition, SortBounds
+from services.billing_sale_records import sales_between
 from services.billing_purchase_records import shop_purchases
 from services.billing_stock import shop_lots
 from services.billing_bridge import lot_shares, merchandise_share, share_if_wanted
@@ -101,27 +100,23 @@ def _month_before(month: str) -> str:
     return f'{year - 1:04d}-12' if number == 1 else f'{year:04d}-{number - 1:02d}'
 
 
-def _documents(
+def _sales_since(
     db: Session,
     owner: str,
-    table: tuple[str, str],
     since: str
 ) -> list[dict[str, Any]]:
     '''
-        A shop's sales or purchases from the first day of a month on.
+        A shop's sales from the first day of a month on.
 
         Args:
             db (Session): The database session.
             owner (str): The shop.
-            table (tuple[str, str]): The table and its sort key.
             since (str): 'YYYY-MM', the first month read.
 
         Returns:
-            list[dict[str, Any]]: The documents, oldest first.
+            list[dict[str, Any]]: The sales, oldest first.
     '''
-    name, sort_key = table
-    return read_partition(db, name, owner, SortBounds(
-        sort_key = sort_key, between = date_window(f'{since}-01', None)))
+    return sales_between(db, owner, date_window(f'{since}-01', None))
 
 
 def _standing_sales(sales: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -293,7 +288,7 @@ def finance_rows(
     # from any of them, and its invoice decides what it is worth.
     purchases = shop_purchases(db, owner)
     lots = shop_lots(db, owner)
-    data = {'sales': _documents(db, owner, (SALES_TABLE, SALE_SORT_KEY), reach),
+    data = {'sales': _sales_since(db, owner, reach),
             'purchases': purchases, 'lot_factor': lot_shares(lots, purchases)}
     units = {sku: product.get('unit') for sku, product in
              products_by_sku(db, owner).items()}

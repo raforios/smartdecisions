@@ -36,7 +36,6 @@ from core.exceptions import (
 )
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt
-from models.billing_records import SALES_TABLE
 from models.billing_siat import Cafc
 from schemas.billing import SaleLineIn, SaleNoteIn, SaleNoteOut
 from schemas.billing_manual import (
@@ -53,7 +52,7 @@ from schemas.billing_manual import (
 from schemas.billing_siat import RecoveryOut, SiatCodesOut
 from services import billing_siat_packages as packages
 from services.billing import get_settings, now_iso
-from services.billing_store import get_item, read_partition
+from services.billing_sale_records import find_sale, sales_between
 from services.billing_contingency import register_event_once, send_batch
 from services.billing_contingency_records import find_manual, manual_contingencies, save_manual
 from services.billing_invoicing import CONTINGENCY_CODES, ManualIssue
@@ -341,7 +340,7 @@ def _cafc_record(
     if row is None:
         return None
     # The numbers used are not stored: they are the invoices of this CAFC.
-    used = sorted(int(sale['invoice']['number']) for sale in read_partition(db, SALES_TABLE, owner)
+    used = sorted(int(sale['invoice']['number']) for sale in sales_between(db, owner)
                   if (sale.get('invoice') or {}).get('cafc') == cafc)
     return {'cafc': row.code, 'first_number': row.first_number, 'last_number': row.last_number,
             'used_numbers': used, 'registered_at': row.created_at.isoformat(timespec = 'seconds')}
@@ -361,7 +360,7 @@ def _sales_by_number(
             owner (str): The shop.
             sale_ids (list[str]): The sales.
     '''
-    sales = [get_item(db, SALES_TABLE, owner, sale_id) for sale_id in sale_ids]
+    sales = [find_sale(db, owner, sale_id) for sale_id in sale_ids]
     return sorted((sale for sale in sales if sale),
                   key = lambda sale: int(sale['invoice']['number']))
 

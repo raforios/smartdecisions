@@ -29,7 +29,6 @@ from core.security import require_roles
 from core.environment import load_and_validate_env_vars
 from core.logger_config import custom_logger as logger
 from models import MODEL_TABLES
-from models.billing_tables import TABLES, LegacyBase
 from routes.billing import router as billing_router
 from routes.billing_cash import router as billing_cash_router
 from routes.billing_catalog import router as billing_catalog_router
@@ -85,9 +84,6 @@ async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
     '''
     try:
         Base.metadata.create_all(bind = ENGINE, tables = MODEL_TABLES)
-        # The tables the services use until they move to the model (the
-        # migration's steps 2 to 8); they go away with them.
-        LegacyBase.metadata.create_all(bind = ENGINE, tables = TABLES)
     except SQLAlchemyError as error:
         error_msg = f'Database initialization failed on startup: {error}'
         logger.critical(error_msg, exc_info = True)
@@ -229,7 +225,7 @@ def tables_health_endpoint() -> TablesHealthResponse:
         The state of every table this service uses (ADMIN only): the table
         names stay off the public health check.
     '''
-    return tables_health(ENGINE, 'billing', MODEL_TABLES + TABLES)
+    return tables_health(ENGINE, 'billing', MODEL_TABLES)
 
 
 @app.get('/openapi.json', include_in_schema = False)

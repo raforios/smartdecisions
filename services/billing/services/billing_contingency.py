@@ -28,7 +28,7 @@ from fastapi import HTTPException
 from core.exceptions import RegisterNotFoundError, ServiceUnavailableError
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt, load_parameters
-from models.billing_records import SALES_TABLE, SALE_SORT_KEY
+from models.billing_records import SALE_SORT_KEY
 from schemas.billing import BillingError
 from schemas.billing_siat import (
     ContingencyOut,
@@ -43,12 +43,7 @@ from schemas.billing_siat import (
 from services import billing_siat_client as siat_client
 from services import billing_siat_packages as packages
 from services.billing import date_window
-from services.billing_store import (
-    get_item,
-    read_partition,
-    SortBounds,
-    write_item
-)
+from services.billing_sale_records import find_sale, sales_between, store_sale
 from services.billing_contingency_records import (
     contingencies_due,
     end_contingency,
@@ -403,7 +398,7 @@ def _mark_batch(
             receipt (PackageReceipt): The SIN's validation.
     '''
     for position, sale_id in enumerate(sale_ids):
-        sale = get_item(db, SALES_TABLE, owner, sale_id)
+        sale = find_sale(db, owner, sale_id)
         if not sale:
             continue
         observations = receipt.observed.get(position, [])
@@ -416,7 +411,7 @@ def _mark_batch(
             package_reception_code = receipt.reception_code,
             siat_state = receipt.state, observations = observations
         )
-        write_item(db, SALES_TABLE, sale)
+        store_sale(db, sale)
 
 
 def _settle_uncertain(
@@ -463,9 +458,7 @@ def _offline_sales(
             list[dict[str, Any]]: The sale items.
     '''
     since = record['started_at'][:10]
-    rows = read_partition(db, SALES_TABLE, owner, bounds = SortBounds(
-        sort_key = SALE_SORT_KEY, between = date_window(since, None)
-    ))
+    rows = sales_between(db, owner, date_window(since, None))
     # A transcribed paper invoice goes with its own manual contingency, even
     # when it carries the same CUFD.
     offline = [row for row in rows if (row.get('invoice') or {}).get('state') ==

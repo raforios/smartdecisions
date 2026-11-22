@@ -23,6 +23,7 @@ from core.utils import get_current_time_gmt, load_parameters
 from models.billing import Cufd, PointOfSale, Shop
 from models.billing_catalog import Product
 from models.billing_columns import stored_time
+from models.billing_records import OWNER_KEY
 from models.billing_inventory import InventoryMovement, Lot
 from models.billing_sales import (
     CreditNote,
@@ -146,6 +147,23 @@ def save_sale(
     follow_sale(db, sale, record.get('installments'))
     record['receivable_id'] = str(sale.receivable.id) if sale.receivable else None
     return record
+
+
+def store_sale(
+    db: Session,
+    record: dict[str, Any]
+) -> dict[str, Any]:
+    '''
+        Stores a sale record under the shop it names.
+
+        Args:
+            db (Session): The database session.
+            record (dict[str, Any]): The sale, with its `owner`.
+
+        Returns:
+            dict[str, Any]: The same record, with its ids.
+    '''
+    return save_sale(db, record[OWNER_KEY], record)
 
 
 def sale_record(

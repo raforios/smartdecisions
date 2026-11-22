@@ -30,7 +30,6 @@ from core.exceptions import InvalidInputError, RegisterNotFoundError, ServiceUna
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt, load_parameters
 from models.billing_inventory import InventoryMovement
-from models.billing_records import SALES_TABLE
 from schemas.billing import (
     BillingError,
     Buyer,
@@ -69,7 +68,7 @@ from services.billing import (
     products_by_sku,
     stored_payments
 )
-from services.billing_store import write_item
+from services.billing_sale_records import store_sale
 from services.billing_cash import (
     require_cash,
     require_sale_session,
@@ -524,7 +523,7 @@ def return_sale(
     )
     stored.setdefault('credit_notes', []).append(
         {**note.model_dump(mode = 'json'), 'xml': issued.xml})
-    write_item(db, SALES_TABLE, stored)
+    store_sale(db, stored)
     # The note is known by the id the database gave it.
     note = note.model_copy(
         update = {'credit_note_id': stored['credit_notes'][-1]['credit_note_id']})
@@ -585,7 +584,7 @@ def _mail_note(
                             get_settings(db, owner)):
         return note
     item['emailed_at'] = now_iso()
-    write_item(db, SALES_TABLE, stored)
+    store_sale(db, stored)
     return note.model_copy(update = {'emailed_at': item['emailed_at']})
 
 
@@ -677,7 +676,7 @@ def cancel_credit_note(
         'siat_state': receipt.state, 'cancelled_at': now_iso(), 'cancelled_by': cancelled_by
     })
     stored['credit_notes'][position].update(cancelled.model_dump(mode = 'json'))
-    write_item(db, SALES_TABLE, stored)
+    store_sale(db, stored)
     if buyer_email(stored):
         reasons = {entry.code: entry.description for entry in get_catalog(
             db, owner, SiatCatalog.CANCELLATION_REASONS).entries}

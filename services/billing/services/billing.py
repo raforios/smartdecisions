@@ -4,8 +4,8 @@
 
     Everything here takes the database session as its first argument: the
     route resolves it through GET_DB_DEPENDENCY and hands it down, so nothing
-    in the service reaches for a connection of its own. Reading and writing
-    records goes through `billing_store`.
+    in the service reaches for a connection of its own. A sale is read and
+    written as a record through `billing_sale_records`.
 '''
 from typing import Any
 from uuid import uuid4
@@ -125,7 +125,7 @@ def date_window(
             date_to (str | None): Last day, ISO date.
 
         Returns:
-            dict[str, str] | None: Bounds for `read_partition`, or None.
+            dict[str, str] | None: Bounds for `sales_between`, or None.
     '''
     if not date_from and not date_to:
         return None

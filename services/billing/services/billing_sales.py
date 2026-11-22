@@ -23,12 +23,7 @@ from core.exceptions import (
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt
 from models.billing_inventory import InventoryMovement
-from models.billing_records import (
-    OWNER_KEY,
-    SALES_TABLE,
-    SALE_SORT_KEY,
-    SaleItem
-)
+from models.billing_records import OWNER_KEY, SaleItem
 from schemas.billing import (
     Buyer,
     BillingError,
@@ -73,12 +68,7 @@ from services.billing import (
     now_iso,
     stored_payments
 )
-from services.billing_store import (
-    get_item,
-    read_partition,
-    SortBounds,
-    write_item
-)
+from services.billing_sale_records import find_sale, sales_between, store_sale
 from services.billing_siat_codes import get_catalog
 from services.billing_sale_pricing import at_paper_prices, price_lines, sale_totals
 from services.billing_stock import StockMove, draw_down, give_back
@@ -170,10 +160,10 @@ def issue_sale(
     # The sale is registered before its invoice: a
     # refusal of the SIN leaves it standing, with its invoice REJECTED. Its
     # own fields go, not a copy: storing it writes the sale's id back in them.
-    write_item(db, SALES_TABLE, item.__dict__)
+    store_sale(db, item.__dict__)
     if plan is not None:
         _attach_invoice(db, plan, item, paper.issue if paper else None)
-        write_item(db, SALES_TABLE, item.__dict__)
+        store_sale(db, item.__dict__)
         remember_customer(db, owner, note.buyer, created_by)
         # The buyer of a paper invoice already holds it; a refused one is not sent.
         if paper is None and (item.invoice or {}).get('state') != InvoiceState.REJECTED.value:
@@ -346,7 +336,7 @@ def close_cancelled(
     stored['status'] = SaleStatus.CANCELLED.value
     stored['cancelled_at'] = now_iso()
     stored['cancelled_by'] = cancelled_by
-    write_item(db, SALES_TABLE, stored)
+    store_sale(db, stored)
     if stored.get('invoice'):
         _mail_cancellation(db, owner, stored)
 
@@ -408,7 +398,7 @@ def mail_invoice(
     sent = send_invoice(sale_out(stored), stored['invoice_xml'], settings)
     if sent:
         stored['invoice']['emailed_at'] = now_iso()
-        write_item(db, SALES_TABLE, stored)
+        store_sale(db, stored)
     return sent
 
 
@@ -573,12 +563,7 @@ def stored_sales(
         Returns:
             list[dict[str, Any]]: The sales, with their notes and invoices.
     '''
-    return read_partition(
-        db, SALES_TABLE, owner,
-        bounds = SortBounds(sort_key = SALE_SORT_KEY,
-                            between = date_window(date_from, date_to)),
-        descending = newest_first
-    )
+    return sales_between(db, owner, date_window(date_from, date_to), newest_first)
 
 
 def list_sales(
@@ -649,7 +634,7 @@ def read_sale(
         Returns:
             dict[str, Any] | None: The item as stored.
     '''
-    return get_item(db, SALES_TABLE, owner, sale_id)
+    return find_sale(db, owner, sale_id)
 
 
 def sale_out(stored: dict[str, Any]) -> SaleNoteOut:

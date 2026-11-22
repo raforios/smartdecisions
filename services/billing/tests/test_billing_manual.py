@@ -19,7 +19,6 @@ from core import utils
 from core.exceptions import InvalidInputError, RegisterNotFoundError
 from controllers import billing_manual as controllers
 from models.billing import Cufd
-from models.billing_records import SALES_TABLE
 from schemas.billing import Buyer, SaleNoteOut
 from schemas.billing_manual import (
     CafcIn,
@@ -44,8 +43,8 @@ from services import (
     billing_contingency,
     billing_manual,
     billing_shop,
-    billing_siat_codes,
-    billing_store
+    billing_sale_records,
+    billing_siat_codes
 )
 from services import billing_siat_packages as packages
 from tests.test_billing import CASHIER, OWNER, _database # pylint: disable=unused-import
@@ -119,7 +118,7 @@ def _stored_sale(
     sale_id
 ):
     '''The sale as the table holds it.'''
-    return billing_store.get_item(db, SALES_TABLE, OWNER, sale_id)
+    return billing_sale_records.find_sale(db, OWNER, sale_id)
 
 
 def test_a_contingency_carries_the_cufd_in_force_when_it_began(paper_shop):

@@ -323,7 +323,7 @@ To run the service locally:
 pip install -r requirements.txt
 ```
 
-2.  **Configure the environment:** Create the `.env` file with `HOST`, `PORT`, `APP_ENV`, `SECRET_KEY`, `ALGORITHM`, `TARGET_TIMEZONE`, `API_URL`, the database connection (`DB_*`) and the SIAT connection (`SIAT_*`). The tables are created by SQLAlchemy from `models/billing_tables.py` when the service starts; the business values are seeded with `models/billing_parameters.sql`.
+2.  **Configure the environment:** Create the `.env` file with `HOST`, `PORT`, `APP_ENV`, `SECRET_KEY`, `ALGORITHM`, `TARGET_TIMEZONE`, `API_URL`, the database connection (`DB_*`) and the SIAT connection (`SIAT_*`). The tables are created by SQLAlchemy from the models (`models/`) when the service starts; the business values are seeded with `models/billing_parameters.sql`.
 
 3.  **Start the API server:**
 

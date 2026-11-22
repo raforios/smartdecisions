@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import InvalidInputError, RegisterNotFoundError
 from core.logger_config import custom_logger as logger
-from models.billing_records import SALES_TABLE
 from schemas.billing import (
     BillingError,
     Buyer,
@@ -23,7 +22,7 @@ from schemas.billing import (
 )
 from schemas.billing_siat import InvoiceState
 from services.billing import get_settings, products_by_sku, stored_payments
-from services.billing_store import write_item
+from services.billing_sale_records import store_sale
 from services.billing_invoicing import InvoiceDraft, issue_invoice, prepare_invoice
 from services.billing_sales import mail_invoice, read_sale, sale_out
 
@@ -70,7 +69,7 @@ def invoice_again(
     issued = issue_invoice(db, owner, plan, sale_out(stored), invoice['number'])
     stored['invoice'] = issued.invoice.model_dump(mode = 'json')
     stored['invoice_xml'] = issued.xml
-    write_item(db, SALES_TABLE, stored)
+    store_sale(db, stored)
     if issued.invoice.state is not InvoiceState.REJECTED:
         mail_invoice(db, stored, settings)
 

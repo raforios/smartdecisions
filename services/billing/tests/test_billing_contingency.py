@@ -36,9 +36,9 @@ from schemas.billing_siat import (
 from services import (
     billing_contingency,
     billing_invoicing,
+    billing_sale_records,
     billing_sales,
-    billing_siat_codes,
-    billing_store
+    billing_siat_codes
 )
 from services import billing_siat_client as siat_client
 from services import billing_siat_packages as packages
@@ -193,7 +193,7 @@ def test_an_offline_nit_goes_with_exception_code_one(offline):
     note = _sell(offline, buyer = Buyer(name = 'Empresa', document = '1020304050',
                                         document_type = 5))
 
-    stored = billing_store.get_item(offline, billing_sales.SALES_TABLE, OWNER, note.sale_id)
+    stored = billing_sale_records.find_sale(offline, OWNER, note.sale_id)
     assert '<codigoExcepcion>1</codigoExcepcion>' in stored['invoice_xml']
 
 

@@ -1,6 +1,6 @@
 '''
-    Tests for the pharmacy billing module, against the tables of
-    models/billing_tables.py on the test database.
+    Tests for the pharmacy billing module, against its tables on the test
+    database.
 
     What they are here to protect: the batch that leaves is the one expiring
     first, a sale that cannot be covered charges nothing, cancelling a note
@@ -18,7 +18,6 @@ from core.exceptions import (
     RegisterNotFoundError
 )
 from models import MODEL_TABLES
-from models.billing_tables import TABLES, LegacyBase
 from schemas.billing import (
     Buyer,
     LotPricePatch,
@@ -66,7 +65,6 @@ def _database():
             Session: Ready to use.
     '''
     Base.metadata.create_all(ENGINE, tables = MODEL_TABLES)
-    LegacyBase.metadata.create_all(ENGINE, tables = TABLES)
     source = GET_DB_DEPENDENCY()
     session = next(source, None)
     billing.save_settings(session, OWNER, BillingSettings(
@@ -80,7 +78,6 @@ def _database():
     yield session
     session.rollback()
     source.close()
-    LegacyBase.metadata.drop_all(ENGINE, tables = TABLES)
     Base.metadata.drop_all(ENGINE, tables = MODEL_TABLES)
 
 

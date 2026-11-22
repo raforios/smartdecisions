@@ -8,7 +8,6 @@ import main
 from core import security
 from core.db_connection import ENGINE, Base
 from models import MODEL_TABLES
-from models.billing_tables import TABLES, LegacyBase
 
 
 def _bearer(**claims) -> str:
@@ -30,10 +29,9 @@ def test_only_the_admin_reads_the_tables():
             admin = client.get(url, headers = {'Authorization': _bearer(
                 email = 'admin@bearsoft.com.bo', role = 'ADMIN', client = None)})
     finally:
-        LegacyBase.metadata.drop_all(ENGINE, tables = TABLES)
         Base.metadata.drop_all(ENGINE, tables = MODEL_TABLES)
     assert (manager.status_code, manager.json()['detail']) == (403, 'ROLE_NOT_ALLOWED')
     assert admin.status_code == 200
     assert admin.json()['healthy'] is True
     assert {table['name'] for table in admin.json()['tables']} == {
-        table.name for table in MODEL_TABLES + TABLES}
+        table.name for table in MODEL_TABLES}

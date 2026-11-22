@@ -52,7 +52,7 @@ from services.billing_sales import read_sale, sale_out
 from services.billing_siat_codes import get_catalog
 from services.billing_purchase_records import shop_purchases
 from services.billing_stock import shop_lots
-from services.billing_store import after_commit
+from services.billing_after_commit import after_commit
 
 VAT_RATE = load_parameters({'BILLING_VAT_RATE': float})['BILLING_VAT_RATE']
 LIVE_QUEUE_URL = load_and_validate_env_vars({'COMMERCIAL_LIVE_QUEUE_URL': str})[

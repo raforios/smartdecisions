@@ -31,7 +31,6 @@ from core.exceptions import (
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt
 from models.billing_cash import Expense
-from models.billing_records import SALE_SORT_KEY, SALES_TABLE
 from schemas.billing import BillingError, PaymentMethod, SaleStatus
 from schemas.billing_reports import MethodTotal
 from schemas.billing_payables import PayableError
@@ -49,7 +48,7 @@ from schemas.billing_cash import (
     VoucherStatus
 )
 from services.billing import MONEY_DECIMALS, get_settings
-from services.billing_store import get_item, read_partition, SortBounds
+from services.billing_sale_records import find_sale, sales_between
 from services.billing_cash_sessions import (
     back_to_due,
     close,
@@ -224,15 +223,14 @@ def _session_sales(
             tuple[list[dict[str, Any]], list[dict[str, Any]]]: The sales and
                 the exchanges, each with the payments it counts here.
     '''
-    sales = read_partition(db, SALES_TABLE, owner,
-                           SortBounds(SALE_SORT_KEY, between = {'from': stored['opened_at']}))
+    sales = sales_between(db, owner, {'from': stored['opened_at']})
     counted, exchanges = [], []
     for sale in sales:
         if sale.get('cash_session_id') != stored['session_id']:
             continue
         if sale['status'] == SaleStatus.ISSUED.value and sale.get('replaces_sale_id'):
             # An exchange counts here only for the difference.
-            payments = till_payments(sale, get_item(db, SALES_TABLE, owner,
+            payments = till_payments(sale, find_sale(db, owner,
                                                     sale['replaces_sale_id']))
             if payments:
                 exchanges.append({**sale, 'payments': payments})
