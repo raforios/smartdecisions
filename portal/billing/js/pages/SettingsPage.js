@@ -1,11 +1,15 @@
 /**
- * SettingsPage — the merchant's data and how it numbers its notes.
+ * SettingsPage — the merchant's data, how it numbers its documents, how it
+ * invoices and whether it takes exchanges and returns.
  *
- * It is the first screen of a new installation: without this data the note has
- * nobody to belong to, and the backend refuses to issue with
- * SETTINGS_NOT_FOUND.
+ * It is the first screen of a new installation: without the shop the note has
+ * nobody to belong to, and the backend answers SHOP_NOT_FOUND. What it shows
+ * is saved in three places: the shop, its invoicing settings and the branch
+ * it sells from (address, phone and municipality go on the ticket).
  */
-import { BillingService, errorText } from '../services/BillingService.js';
+import {
+    BillingService, RETURN_WINDOWS, errorText, workingPoint
+} from '../services/BillingService.js';
 import { escapeHtml, notify, setBusy } from '../ui.js';
 
 const WIDTHS = [['MM_80', '80 mm'], ['MM_58', '58 mm']];
@@ -85,7 +89,7 @@ export async function mountSettings(host) {
     } catch (error) {
         // A freshly installed shop has no settings yet: that is not a failure,
         // it is where it starts.
-        if (error.code !== 'SETTINGS_NOT_FOUND') throw error;
+        if (error.code !== 'SHOP_NOT_FOUND') throw error;
     }
 
     const value = (field, fallback = '') => escapeHtml(settings?.[field] ?? fallback);
@@ -140,6 +144,18 @@ export async function mountSettings(host) {
                                value="${value('purchase_series', 'C')}">
                     </label>
                 </div>
+                <div class="field-row">
+                    <label class="field">
+                        <span>Serie de órdenes de compra</span>
+                        <input type="text" id="order_series" maxlength="8"
+                               value="${value('order_series', 'OC')}">
+                    </label>
+                    <label class="field">
+                        <span>Serie de boletas de egreso</span>
+                        <input type="text" id="expense_series" maxlength="8"
+                               value="${value('expense_series', 'E')}">
+                    </label>
+                </div>
                 <label class="field">
                     <span>Ancho del papel</span>
                     <select id="ticket_width">
@@ -186,6 +202,51 @@ export async function mountSettings(host) {
                         mostrador no puede emitir notas.
                     </p>`}
 
+            </section>
+
+            <!-- Rules BearSoft sets for the SaaS: the shop only switches them
+                 on and picks one of the windows offered. -->
+            <section class="card">
+                <h3>Cambios y devoluciones</h3>
+                <label class="field">
+                    <span>Cambios de productos</span>
+                    <select id="exchanges_enabled">
+                        <option value="false" ${settings?.exchanges_enabled ? '' : 'selected'}>
+                            No se aceptan
+                        </option>
+                        <option value="true" ${settings?.exchanges_enabled ? 'selected' : ''}>
+                            Se aceptan, por el mismo valor o más
+                        </option>
+                    </select>
+                </label>
+                <label class="field">
+                    <span>Devoluciones</span>
+                    <select id="returns_enabled">
+                        <option value="false" ${settings?.returns_enabled ? '' : 'selected'}>
+                            No se aceptan
+                        </option>
+                        <option value="true" ${settings?.returns_enabled ? 'selected' : ''}>
+                            Se aceptan
+                        </option>
+                    </select>
+                </label>
+                <label class="field">
+                    <span>Plazo desde la venta</span>
+                    <select id="return_window_hours">
+                        <option value="">Sin plazo elegido</option>
+                        ${RETURN_WINDOWS.map((hours) => `
+                            <option value="${hours}"
+                                ${settings?.return_window_hours === hours ? 'selected' : ''}>
+                                ${hours} horas
+                            </option>`).join('')}
+                    </select>
+                </label>
+                <p class="muted small">
+                    El mismo plazo vale para cambios y devoluciones; pasado el plazo
+                    no hay ni uno ni otro. Una venta a crédito no tiene cambios ni
+                    devoluciones. Un producto fallado se cambia siempre, con un
+                    ajuste de inventario por falla.
+                </p>
             </section>
 
             <!-- Branch and point of sale go INSIDE the CUF, so they belong to
@@ -248,18 +309,10 @@ export async function mountSettings(host) {
                     los productos de tu actividad. Hazlo antes de la primera factura
                     y cuando el SIN anuncie cambios.
                 </p>
-                <div class="field-row">
-                    <label class="field">
-                        <span>Sucursal</span>
-                        <input type="number" id="branch" min="0" max="9999"
-                               value="${value('branch', 0)}">
-                    </label>
-                    <label class="field">
-                        <span>Punto de venta</span>
-                        <input type="number" id="point_of_sale" min="0" max="9999"
-                               value="${value('point_of_sale', 0)}">
-                    </label>
-                </div>
+                <p class="muted small">
+                    Se vende desde la sucursal <strong>${value('branch', 0)}</strong>,
+                    punto de venta <strong>${value('point_of_sale', 0)}</strong>.
+                </p>
                 <label class="field">
                     <span>Hora de alerta de cierre de caja</span>
                     <input type="time" id="cash_alert_time"
@@ -314,29 +367,38 @@ export async function mountSettings(host) {
         const done = setBusy(event.currentTarget, 'Guardando…');
         const text = (id) => host.querySelector(`#${id}`).value.trim() || null;
         try {
-            // The record is saved whole: what this form does not show is kept
-            // as it is.
-            const { next_sale_number: _sale, next_purchase_number: _purchase, ...kept } =
-                settings || {};
-            await BillingService.saveSettings({
-                ...kept,
+            const flag = (id) => host.querySelector(`#${id}`).value === 'true';
+            const hours = host.querySelector('#return_window_hours').value;
+            // The shop first: the first time it creates the head office the
+            // branch fields below belong to.
+            await BillingService.saveShop({
                 trade_name: tradeName,
-                document: text('document'),
-                address: text('address'),
-                phone: text('phone'),
-                ticket_footer: text('ticket_footer'),
                 sale_series: host.querySelector('#sale_series').value.trim() || 'A',
                 purchase_series: host.querySelector('#purchase_series').value.trim() || 'C',
+                order_series: host.querySelector('#order_series').value.trim() || 'OC',
+                expense_series: host.querySelector('#expense_series').value.trim() || 'E',
+                discounts_enabled: flag('discounts_enabled'),
+                send_to_smartdecisions: flag('send_to_smartdecisions'),
+                cash_alert_time: host.querySelector('#cash_alert_time').value || null,
+                returns_enabled: flag('returns_enabled'),
+                exchanges_enabled: flag('exchanges_enabled'),
+                return_window_hours: hours ? Number(hours) : null
+            });
+            const { branch } = workingPoint((await BillingService.listBranches()).items);
+            if (branch) {
+                await BillingService.updateBranch(branch.id, {
+                    address: text('address'), phone: text('phone'),
+                    municipality: text('municipality')
+                });
+            }
+            const invoicing = await BillingService.getInvoicing();
+            await BillingService.saveInvoicing({
+                ...invoicing,
+                nit: text('document'),
+                ticket_footer: text('ticket_footer'),
                 ticket_width: host.querySelector('#ticket_width').value,
-                discounts_enabled: host.querySelector('#discounts_enabled').value === 'true',
-                send_to_smartdecisions:
-                    host.querySelector('#send_to_smartdecisions').value === 'true',
-                branch: Number(host.querySelector('#branch').value) || 0,
-                point_of_sale: Number(host.querySelector('#point_of_sale').value) || 0,
-                buyer_required: host.querySelector('#buyer_required').value === 'true',
-                invoicing_enabled: host.querySelector('#invoicing_enabled').value === 'true',
-                municipality: text('municipality'),
-                cash_alert_time: host.querySelector('#cash_alert_time').value || null
+                buyer_required: flag('buyer_required'),
+                invoicing_enabled: flag('invoicing_enabled')
             });
             document.getElementById('shopName').textContent = tradeName;
             notify('Configuración guardada.', 'success');

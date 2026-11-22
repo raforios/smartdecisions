@@ -56,7 +56,9 @@ export const ERRORS = {
     CANCELLATION_REASON_REQUIRED: 'Elige el motivo de la anulación: el SIN lo exige.',
     LEGEND_NOT_FOUND: 'El SIN no tiene leyendas para la actividad del producto: revisa sus códigos.',
     PURCHASE_NOT_FOUND: 'Esa nota de compra no existe.',
-    SETTINGS_NOT_FOUND: 'Todavía no configuraste el comercio.',
+    SHOP_NOT_FOUND: 'Todavía no configuraste el comercio.',
+    RETURN_WINDOW_INVALID: 'Para aceptar cambios o devoluciones elige el plazo: 24 o 48 horas.',
+    POINT_OF_SALE_NOT_FOUND: 'El comercio no tiene un punto de venta activo.',
     ROLE_NOT_ALLOWED: 'Tu rol no permite esta acción.',
     CASH_SESSION_ALREADY_OPEN: 'Ya tienes una caja abierta.',
     CASH_SESSION_REQUIRED: 'Abre tu caja antes de vender.',
@@ -166,8 +168,15 @@ const query = (params) => {
 export const BillingService = {
     dashboard: (params) => call(`/dashboard${query(params)}`),
 
-    getSettings: () => call('/settings'),
-    saveSettings: (body) => call('/settings', { method: 'PUT', body: JSON.stringify(body) }),
+    getShop: () => call('/shop'),
+    saveShop: (body) => call('/shop', { method: 'PUT', body: JSON.stringify(body) }),
+    getInvoicing: () => call('/shop/invoicing'),
+    saveInvoicing: (body) => call('/shop/invoicing',
+                                  { method: 'PUT', body: JSON.stringify(body) }),
+    listBranches: () => call('/branches'),
+    updateBranch: (id, body) => call(`/branches/${encodeURIComponent(id)}`,
+                                     { method: 'PATCH', body: JSON.stringify(body) }),
+    getSettings: () => loadSettings(),
 
     listProducts: (params) => call(`/products${query(params)}`),
     getProduct: (sku) => call(`/products/${encodeURIComponent(sku)}`),
@@ -269,4 +278,46 @@ export async function currentTillOrNull() {
         if (error.code === 'CASH_SESSION_NOT_FOUND') return null;
         throw error;
     }
+}
+
+/** The windows for returns and exchanges a shop chooses from; the service validates them. */
+export const RETURN_WINDOWS = [24, 48];
+
+/**
+ * The branch and point of sale the shop sells from: the first active ones, by
+ * the SIN's number, as the service picks them.
+ */
+export function workingPoint(branches) {
+    const active = (branches || []).filter((branch) => branch.is_active)
+        .sort((first, second) => first.sin_code - second.sin_code);
+    for (const branch of active) {
+        const point = branch.points_of_sale.filter((one) => one.is_active)
+            .sort((first, second) => first.sin_code - second.sin_code)[0];
+        if (point) return { branch, point };
+    }
+    return { branch: null, point: null };
+}
+
+/**
+ * Everything the screens print and check about the shop, in one object: its
+ * own data, how it invoices and the branch it sells from (address, phone and
+ * municipality go on the ticket). A shop not set up answers SHOP_NOT_FOUND.
+ */
+async function loadSettings() {
+    const shop = await BillingService.getShop();
+    const [invoicing, branches] = await Promise.all([
+        BillingService.getInvoicing(), BillingService.listBranches()
+    ]);
+    const { branch, point } = workingPoint(branches.items);
+    return {
+        ...shop,
+        ...invoicing,
+        document: invoicing.nit,
+        address: branch?.address ?? null,
+        phone: branch?.phone ?? null,
+        municipality: branch?.municipality ?? null,
+        branch_id: branch?.id ?? null,
+        branch: branch?.sin_code ?? null,
+        point_of_sale: point?.sin_code ?? null
+    };
 }

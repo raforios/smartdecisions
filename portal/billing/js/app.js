@@ -174,7 +174,7 @@ const start = async () => {
         const settings = await BillingService.getSettings();
         document.getElementById('shopName').textContent = settings.trade_name;
     } catch (error) {
-        if (error.code === 'SETTINGS_NOT_FOUND') {
+        if (error.code === 'SHOP_NOT_FOUND') {
             document.getElementById('shopName').textContent = 'Sin configurar';
             notify('Configura el comercio antes de vender.', 'info');
             await show('settings');
