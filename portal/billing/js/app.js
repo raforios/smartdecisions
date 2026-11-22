@@ -19,6 +19,8 @@ import { mountPurchases } from './pages/PurchasesPage.js';
 import { mountDashboard } from './pages/DashboardPage.js';
 import { mountSettings } from './pages/SettingsPage.js';
 import { mountCash } from './pages/CashPage.js';
+import { mountOrders } from './pages/OrdersPage.js';
+import { mountPayables } from './pages/PayablesPage.js';
 import { mountCashSessions } from './pages/CashSessionsPage.js';
 import { mountCustomers } from './pages/CustomersPage.js';
 import { mountManualInvoices } from './pages/ManualInvoicesPage.js';
@@ -37,8 +39,12 @@ const MENU = [
         { id: 'customers', label: 'Clientes', icon: 'clients', mount: mountCustomers }
     ] },
     { group: 'Inventario', items: [
-        { id: 'catalog', label: 'Catálogo', icon: 'stock', mount: mountCatalog },
-        { id: 'purchases', label: 'Recepción', icon: 'purchases', mount: mountPurchases, roles: MANAGERS }
+        { id: 'catalog', label: 'Catálogo', icon: 'stock', mount: mountCatalog }
+    ] },
+    { group: 'Compras', items: [
+        { id: 'orders', label: 'Órdenes de compra', icon: 'calendar', mount: mountOrders, roles: MANAGERS },
+        { id: 'purchases', label: 'Recepción', icon: 'purchases', mount: mountPurchases, roles: MANAGERS },
+        { id: 'payables', label: 'Cuentas por pagar', icon: 'finance', mount: mountPayables, roles: MANAGERS }
     ] },
     { group: 'Gestión', items: [
         { id: 'dashboard', label: 'Tablero', icon: 'home', mount: mountDashboard },

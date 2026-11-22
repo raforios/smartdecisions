@@ -96,7 +96,29 @@ export const ERRORS = {
     EXPENSE_ALREADY_CANCELLED: 'Ese egreso ya estaba anulado.',
     EXPENSE_NOT_YOURS: 'Sólo quien registró el egreso o un gerente puede anularlo.',
     EXPENSE_NEEDS_INVOICE: 'Este tipo de egreso exige el número de factura.',
-    EXPENSE_NEEDS_RECEIPT_OR_REASON: 'Escribe el número de recibo o la justificación del gasto.'
+    EXPENSE_NEEDS_RECEIPT_OR_REASON: 'Escribe el número de recibo o la justificación del gasto.',
+    SUPPLIER_NOT_FOUND: 'Ese proveedor no está registrado.',
+    ORDER_NOT_FOUND: 'Esa orden de compra no existe.',
+    ORDER_NOT_DRAFT: 'La orden ya no es un borrador: no se puede modificar.',
+    ORDER_NOT_CONFIRMED: 'La orden no está confirmada: no se recibe.',
+    ORDER_ALREADY_CANCELLED: 'La orden ya estaba anulada.',
+    ORDER_NEEDS_SUPPLIER: 'Elige el proveedor antes de confirmar la orden.',
+    ORDER_PRODUCT_REPEATED: 'Un producto está dos veces en la orden.',
+    ORDER_SUPPLIER_MISMATCH: 'La entrega es de otro proveedor que el de la orden.',
+    ORDER_LINE_NOT_FOUND: 'La orden no pide ese producto.',
+    ORDER_LINE_EXCEEDED: 'Llega más de lo que la orden tiene pendiente.',
+    ORDER_NEEDS_DELIVERY_DATE: 'Falta la fecha de entrega acordada con el proveedor.',
+    ORDER_NEEDS_PAYMENTS: 'Falta el plan de pagos de la orden.',
+    ORDER_SINGLE_PAYMENT_ON_DELIVERY: 'Al contado hay un solo pago, el día de la entrega.',
+    ORDER_PAYMENT_BEFORE_DELIVERY: 'Ninguna cuota puede vencer antes de la entrega.',
+    ORDER_PARTLY_RECEIVED_ON_CREDIT: 'La orden a crédito ya recibió parte de lo pedido: no se anula.',
+    ORDER_PAYMENT_MISMATCH: 'La forma de pago no es la que se acordó en la orden.',
+    ORDER_HAS_ITS_PLAN: 'La orden ya trae su plan de pagos.',
+    CREDIT_NEEDS_INSTALLMENTS: 'Una compra a crédito necesita sus cuotas.',
+    INSTALLMENTS_WITHOUT_CREDIT: 'Las cuotas son sólo para una compra a crédito.',
+    INSTALLMENTS_OUT_OF_ORDER: 'Las cuotas deben ir en orden de vencimiento, sin fechas repetidas.',
+    INSTALLMENT_DUE_IN_THE_PAST: 'Una cuota no puede vencer en el pasado.',
+    INSTALLMENTS_DO_NOT_ADD_UP: 'Las cuotas no suman el total.'
 };
 
 /** What each payment method is called on screen. */
@@ -202,6 +224,16 @@ export const BillingService = {
         { method: 'PATCH', body: JSON.stringify({ sale_price: salePrice }) }
     ),
 
+    listSuppliers: () => call('/suppliers'),
+    listOrders: (params) => call(`/purchase-orders${query(params)}`),
+    getOrder: (id) => call(`/purchase-orders/${encodeURIComponent(id)}`),
+    createOrder: (body) => call('/purchase-orders', { method: 'POST', body: JSON.stringify(body) }),
+    updateOrder: (id, body) => call(`/purchase-orders/${encodeURIComponent(id)}`,
+                                    { method: 'PUT', body: JSON.stringify(body) }),
+    confirmOrder: (id) => call(`/purchase-orders/${encodeURIComponent(id)}/confirm`,
+                               { method: 'POST' }),
+    cancelOrder: (id) => call(`/purchase-orders/${encodeURIComponent(id)}/cancel`,
+                              { method: 'POST' }),
     listPurchases: (params) => call(`/purchases${query(params)}`),
     getPurchase: (id) => call(`/purchases/${encodeURIComponent(id)}`),
     receivePurchase: (body) => call('/purchases', { method: 'POST', body: JSON.stringify(body) }),
