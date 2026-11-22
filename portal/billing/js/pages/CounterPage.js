@@ -21,8 +21,12 @@ import {
 import { printTicket } from './TicketPrinter.js';
 import { escapeHtml, money, notify, setBusy, rowIcon } from '../ui.js';
 
-/** Debit and credit stay apart for the reports; for the SIN both are card. */
-const PAYMENT_METHODS = SALE_PAYMENT_METHODS.map((value) => [value, PAYMENT_LABELS[value]]);
+/**
+ * Debit and credit stay apart for the reports; for the SIN both are card. A
+ * part on credit is paid later in instalments, and names its customer.
+ */
+const PAYMENT_METHODS = [...SALE_PAYMENT_METHODS.map((value) => [value, PAYMENT_LABELS[value]]),
+                         ['CREDIT', 'A crédito, en cuotas']];
 
 /** The option that opens one amount per method instead of a single method. */
 const COMBINED = 'COMBINED';
@@ -33,6 +37,8 @@ let catalogue = [];
 let settings = null;
 /** The open, current till of whoever charges; without it nothing is sold. */
 let tillReady = false;
+/** The instalments of the part on credit, in due order. */
+let plan = [];
 
 function total() {
     let subtotal = 0;
@@ -144,6 +150,31 @@ function renderResults(host, term) {
     results.hidden = false;
 }
 
+/** The instalments of the part on credit, and what is left to plan. */
+function renderPlan(host) {
+    const credit = paymentParts(host).filter((part) => part.method === 'CREDIT')
+        .reduce((sum, part) => sum + part.amount, 0);
+    const planned = plan.reduce((sum, part) => sum + part.amount, 0);
+    host.querySelector('#credit-plan').innerHTML = `
+        <p class="muted small">A crédito: Bs ${money(credit)} en cuotas; falta planificar
+           Bs ${money(Math.max(credit - planned, 0))}. El cliente debe dar su NIT o CI.</p>
+        <div class="table-wrapper"><table class="data-table" data-no-pager>
+            <thead><tr><th>Cuota</th><th>Vence</th><th class="numeric">Bs</th><th></th></tr></thead>
+            <tbody>${plan.map((part, index) => `
+                <tr data-index="${index}"><td>${index + 1}</td><td>${escapeHtml(part.due_date)}</td>
+                    <td class="numeric">${money(part.amount)}</td>
+                    <td><button type="button" class="btn-icon is-delete remove-part" data-tip="Quitar"
+                                aria-label="Quitar">${rowIcon('trash')}</button></td></tr>`).join('')}
+            </tbody>
+        </table></div>
+        <div class="field-row">
+            <label class="field"><span>Vence</span><input type="date" id="part-date"></label>
+            <label class="field"><span>Monto</span>
+                <input type="number" id="part-amount" min="0.01" step="0.01"></label>
+        </div>
+        <button class="btn btn-secondary" id="add-part" data-btn-icon="plus" type="button">Agregar cuota</button>`;
+}
+
 async function charge(host) {
     const done = setBusy(host.querySelector('#charge'), 'Cobrando…');
     try {
@@ -158,6 +189,8 @@ async function charge(host) {
                 ? { payments: paymentParts(host) }
                 : { payment_method: host.querySelector('#payment-method').value }),
             card_number: host.querySelector('#card-number').value.trim() || null,
+            installments: paymentParts(host).some((part) => part.method === 'CREDIT')
+                ? plan : null,
             notes: host.querySelector('#sale-notes').value.trim() || null,
             lines: [...basket.values()].map((line) => ({
                 sku: line.product.sku,
@@ -179,6 +212,8 @@ async function charge(host) {
         host.querySelector('#buyer-email').value = '';
         host.querySelector('#card-number').value = '';
         host.querySelectorAll('.payment-part').forEach((input) => { input.value = ''; });
+        plan = [];
+        renderPlan(host);
         host.querySelector('#sale-notes').value = '';
         catalogue = (await BillingService.listProducts({ only_active: true })).items;
         renderBasket(host);
@@ -349,6 +384,8 @@ export async function mountCounter(host) {
                         </label>`).join('')}
                     <p class="muted small" id="payments-left"></p>
                 </div>
+                <!-- A part on credit is paid in instalments that add up to it. -->
+                <div id="credit-plan" hidden></div>
                 <!-- The card number only appears when paying by card: the rule
                      forbids sending it in any other case. It is masked on the
                      server and never stored in full. -->
@@ -465,6 +502,9 @@ export async function mountCounter(host) {
         if (!withCard) cardInput.value = '';
         const paid = paymentParts(host).reduce((sum, part) => sum + part.amount, 0);
         const combined = method.value === COMBINED;
+        const credit = paymentParts(host).some((part) => part.method === 'CREDIT');
+        host.querySelector('#credit-plan').hidden = !credit;
+        if (credit) renderPlan(host);
         host.querySelector('#combined-payments').hidden = !combined;
         host.querySelector('#payments-left').textContent = combined
             ? `Falta asignar Bs ${money(Math.max(total().total - paid, 0))}` : '';
@@ -480,6 +520,24 @@ export async function mountCounter(host) {
         host.querySelector('#document-label').textContent = 'NIT / CI (obligatorio)';
         host.querySelector('#buyer-document').required = true;
     }
+
+    host.querySelector('#credit-plan').addEventListener('click', (event) => {
+        const button = event.target.closest('button');
+        if (!button) return;
+        if (button.id === 'add-part') {
+            const dueDate = host.querySelector('#part-date').value;
+            const amount = Number(host.querySelector('#part-amount').value);
+            if (!dueDate || !(amount > 0)) {
+                notify('Escribe el vencimiento y el monto de la cuota.', 'error');
+                return;
+            }
+            plan.push({ due_date: dueDate, amount });
+            plan.sort((first, second) => first.due_date.localeCompare(second.due_date));
+        } else if (button.classList.contains('remove-part')) {
+            plan.splice(Number(button.closest('tr').dataset.index), 1);
+        }
+        renderPlan(host);
+    });
 
     host.querySelector('#charge').addEventListener('click', () => charge(host));
 

@@ -118,7 +118,24 @@ export const ERRORS = {
     INSTALLMENTS_WITHOUT_CREDIT: 'Las cuotas son sólo para una compra a crédito.',
     INSTALLMENTS_OUT_OF_ORDER: 'Las cuotas deben ir en orden de vencimiento, sin fechas repetidas.',
     INSTALLMENT_DUE_IN_THE_PAST: 'Una cuota no puede vencer en el pasado.',
-    INSTALLMENTS_DO_NOT_ADD_UP: 'Las cuotas no suman el total.'
+    INSTALLMENTS_DO_NOT_ADD_UP: 'Las cuotas no suman el total.',
+    CREDIT_NEEDS_CUSTOMER: 'Una venta a crédito necesita el documento del cliente.',
+    RECEIVABLE_NOT_FOUND: 'Esa cuenta por cobrar no existe.',
+    RECEIVABLE_NOT_OPEN: 'Esa cuenta ya está pagada.',
+    INSTALLMENT_NOT_FOUND: 'Esa cuota no existe.',
+    COLLECTION_EXCEEDS_BALANCE: 'El cobro supera lo que debe la cuota.',
+    COLLECTION_ON_CREDIT: 'Un cobro no se registra a crédito.',
+    COLLECTION_NOT_FOUND: 'Ese cobro no existe.',
+    SALE_HAS_COLLECTIONS: 'La venta tiene cobros: anúlalos primero.',
+    INVOICE_NOT_REJECTED: 'Esa factura no está rechazada: no hace falta emitirla de nuevo.',
+    RETURNS_DISABLED: 'El comercio no acepta devoluciones (Configuración).',
+    RETURN_WINDOW_PASSED: 'Pasó el plazo del comercio para devoluciones.',
+    RETURN_ON_CREDIT_SALE: 'Una venta a crédito no tiene devoluciones.',
+    EXCHANGES_DISABLED: 'El comercio no acepta cambios (Configuración).',
+    EXCHANGE_WINDOW_PASSED: 'Pasó el plazo del comercio para cambios.',
+    EXCHANGE_ON_CREDIT_SALE: 'Una venta a crédito no tiene cambios.',
+    EXCHANGE_FOR_LESS: 'Una factura se cambia sólo por el mismo valor o más.',
+    EXCHANGE_DIFFERENCE_ON_CREDIT: 'La diferencia de un cambio se paga al contado.'
 };
 
 /** What each payment method is called on screen. */
@@ -127,7 +144,8 @@ export const PAYMENT_LABELS = {
     BANK_TRANSFER: 'Transferencia bancaria',
     MOBILE_WALLET: 'Billetera móvil',
     DEBIT_CARD: 'Tarjeta de débito',
-    CREDIT_CARD: 'Tarjeta de crédito'
+    CREDIT_CARD: 'Tarjeta de crédito',
+    CREDIT: 'A crédito'
 };
 
 /** The methods offered when selling. */
@@ -248,6 +266,18 @@ export const BillingService = {
         method: 'POST', body: JSON.stringify({ reason_code: reasonCode })
     }),
 
+    exchangeSale: (id, body) => call(`/sales/${encodeURIComponent(id)}/exchange`, {
+        method: 'POST', body: JSON.stringify(body)
+    }),
+    reissueInvoice: (id, buyer) => call(`/sales/${encodeURIComponent(id)}/invoice`, {
+        method: 'POST', body: JSON.stringify({ buyer })
+    }),
+    listReceivables: (params) => call(`/receivables${query(params)}`),
+    collect: (id, body) => call(`/receivables/${encodeURIComponent(id)}/collections`, {
+        method: 'POST', body: JSON.stringify(body)
+    }),
+    cancelCollection: (id) => call(`/receivables/collections/${encodeURIComponent(id)}`,
+                                   { method: 'DELETE' }),
     listReturns: (id) => call(`/sales/${encodeURIComponent(id)}/returns`),
     returnSale: (id, lines) => call(`/sales/${encodeURIComponent(id)}/returns`, {
         method: 'POST', body: JSON.stringify({ lines })
