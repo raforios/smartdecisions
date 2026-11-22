@@ -22,6 +22,8 @@ import { mountCash } from './pages/CashPage.js';
 import { mountOrders } from './pages/OrdersPage.js';
 import { mountPayables } from './pages/PayablesPage.js';
 import { mountReceivables } from './pages/ReceivablesPage.js';
+import { mountInventory } from './pages/InventoryPage.js';
+import { mountSuppliers } from './pages/SuppliersPage.js';
 import { mountCashSessions } from './pages/CashSessionsPage.js';
 import { mountCustomers } from './pages/CustomersPage.js';
 import { mountManualInvoices } from './pages/ManualInvoicesPage.js';
@@ -41,7 +43,9 @@ const MENU = [
         { id: 'receivables', label: 'Cuentas por cobrar', icon: 'receivables', mount: mountReceivables }
     ] },
     { group: 'Inventario', items: [
-        { id: 'catalog', label: 'Catálogo', icon: 'stock', mount: mountCatalog }
+        { id: 'catalog', label: 'Catálogo', icon: 'stock', mount: mountCatalog },
+        { id: 'inventory', label: 'Ajustes y kárdex', icon: 'filter', mount: mountInventory, roles: MANAGERS },
+        { id: 'suppliers', label: 'Proveedores', icon: 'commerce', mount: mountSuppliers, roles: MANAGERS }
     ] },
     { group: 'Compras', items: [
         { id: 'orders', label: 'Órdenes de compra', icon: 'calendar', mount: mountOrders, roles: MANAGERS },

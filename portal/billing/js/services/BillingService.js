@@ -135,7 +135,16 @@ export const ERRORS = {
     EXCHANGE_WINDOW_PASSED: 'Pasó el plazo del comercio para cambios.',
     EXCHANGE_ON_CREDIT_SALE: 'Una venta a crédito no tiene cambios.',
     EXCHANGE_FOR_LESS: 'Una factura se cambia sólo por el mismo valor o más.',
-    EXCHANGE_DIFFERENCE_ON_CREDIT: 'La diferencia de un cambio se paga al contado.'
+    EXCHANGE_DIFFERENCE_ON_CREDIT: 'La diferencia de un cambio se paga al contado.',
+    SUPPLIER_TYPE_NOT_FOUND: 'Ese tipo de proveedor no existe.',
+    SUPPLIER_TYPE_ALREADY_EXISTS: 'Ya hay un tipo de proveedor con ese nombre.',
+    SUPPLIER_ALREADY_EXISTS: 'Ya hay un proveedor con ese NIT.',
+    CATEGORY_NOT_FOUND: 'Esa categoría no existe.',
+    CATEGORY_ALREADY_EXISTS: 'Ya hay una categoría con ese nombre.',
+    MANUFACTURER_NOT_FOUND: 'El laboratorio debe ser un proveedor registrado de un tipo que fabrica.',
+    INITIAL_LINE_INCOMPLETE: 'Cada línea del inventario inicial necesita costo, precio y una cantidad positiva.',
+    ADJUSTMENT_LINE_WITHOUT_LOT: 'Elige el lote que se ajusta.',
+    TRANSFER_SAME_BRANCH: 'Un traspaso va entre dos sucursales distintas.'
 };
 
 /** What each payment method is called on screen. */
@@ -243,6 +252,18 @@ export const BillingService = {
     ),
 
     listSuppliers: () => call('/suppliers'),
+    createSupplier: (body) => call('/suppliers', { method: 'POST', body: JSON.stringify(body) }),
+    updateSupplier: (id, body) => call(`/suppliers/${encodeURIComponent(id)}`,
+                                       { method: 'PATCH', body: JSON.stringify(body) }),
+    listSupplierTypes: () => call('/supplier-types'),
+    createSupplierType: (body) => call('/supplier-types',
+                                       { method: 'POST', body: JSON.stringify(body) }),
+    updateSupplierType: (id, body) => call(`/supplier-types/${encodeURIComponent(id)}`,
+                                           { method: 'PATCH', body: JSON.stringify(body) }),
+    listCategories: () => call('/categories'),
+    adjustInventory: (body) => call('/inventory/adjustments',
+                                    { method: 'POST', body: JSON.stringify(body) }),
+    listMovements: (params) => call(`/inventory/movements${query(params)}`),
     listOrders: (params) => call(`/purchase-orders${query(params)}`),
     getOrder: (id) => call(`/purchase-orders/${encodeURIComponent(id)}`),
     createOrder: (body) => call('/purchase-orders', { method: 'POST', body: JSON.stringify(body) }),

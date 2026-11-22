@@ -161,9 +161,10 @@ export async function mountCatalog(host) {
             </div>
             <div class="field-row">
                 <label class="field"><span>Laboratorio (fabricante)</span>
-                    <input type="text" id="laboratory" maxlength="150"></label>
+                    <select id="manufacturer"></select></label>
                 <label class="field"><span>Categoría</span>
-                    <input type="text" id="category" maxlength="100"></label>
+                    <input type="text" id="category" maxlength="100" list="categories">
+                    <datalist id="categories"></datalist></label>
                 <label class="field"><span>Unidad</span>
                     <select id="unit">${Object.entries(UNIT_LABELS).map(([code, label]) =>
                         `<option value="${code}">${label}</option>`).join('')}</select></label>
@@ -180,6 +181,21 @@ export async function mountCatalog(host) {
 
     products = (await BillingService.listProducts()).items;
     render(host, '');
+    // The laboratory is a registered supplier whose type manufactures.
+    const [suppliers, types, categories] = await Promise.all([
+        BillingService.listSuppliers().then((page) => page.items),
+        BillingService.listSupplierTypes().then((page) => page.items),
+        BillingService.listCategories().then((page) => page.items)
+    ]);
+    const makers = new Set(types.filter((type) => type.is_manufacturer).map((type) => type.id));
+    const laboratories = suppliers.filter((supplier) => supplier.is_active
+                                          && makers.has(supplier.supplier_type_id));
+    host.querySelector('#manufacturer').innerHTML = laboratories.length
+        ? laboratories.map((supplier) => `<option value="${supplier.id}">${
+            escapeHtml(supplier.name)}</option>`).join('')
+        : '<option value="">Registra el laboratorio en Proveedores</option>';
+    host.querySelector('#categories').innerHTML = categories.map((category) =>
+        `<option value="${escapeHtml(category.name)}"></option>`).join('');
 
     host.querySelector('#filter').addEventListener('input',
         (event) => render(host, event.target.value));
@@ -194,7 +210,7 @@ export async function mountCatalog(host) {
 
     host.querySelector('#create').addEventListener('click', async (event) => {
         const field = (id) => host.querySelector(`#${id}`).value.trim();
-        if (!field('sku') || !field('description') || !field('laboratory')) {
+        if (!field('sku') || !field('description') || !field('manufacturer')) {
             notify('Código, descripción y laboratorio son obligatorios.', 'error');
             return;
         }
@@ -203,7 +219,7 @@ export async function mountCatalog(host) {
             await BillingService.createProduct({
                 sku: field('sku'),
                 description: field('description'),
-                laboratory: field('laboratory'),
+                manufacturer_id: Number(field('manufacturer')),
                 unit: field('unit'),
                 category: field('category') || null,
                 barcode: field('barcode') || null,
