@@ -25,6 +25,7 @@ class ParameterType(str, Enum):
     '''
     NUMBER = 'NUMBER'
     TEXT = 'TEXT'
+    LIST = 'LIST'
 
 
 def as_upper(value: object) -> object:

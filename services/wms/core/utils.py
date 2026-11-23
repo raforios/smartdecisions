@@ -554,17 +554,19 @@ def _read_service_parameters() -> dict[str, Any]:
         Every item of the service's parameters table, by code.
 
         Returns:
-            dict[str, Any]: {code: value} as the table stores it.
+            dict[str, Any]: {code: value} as the table stores it, a LIST
+                split on spaces.
     '''
     # Read on import, before the service creates its tables on startup: on a
     # first deploy the table is created here, and stays empty until the
     # INSERT of docs/parametros.md is applied.
     Parameter.__table__.create(ENGINE, checkfirst = True)
     with Session(ENGINE) as db:
-        rows = db.execute(select(Parameter.code, Parameter.value)).all()
+        rows = db.execute(select(Parameter.code, Parameter.value_type, Parameter.value)).all()
     message = f'Read {len(rows)} parameter(s) from {Parameter.__tablename__}.'
     logger.info(message)
-    return dict(rows)
+    # A column holds text: a LIST is stored with its items separated by spaces.
+    return {code: value.split() if kind == 'LIST' else value for code, kind, value in rows}
 
 
 def _typed_parameter(

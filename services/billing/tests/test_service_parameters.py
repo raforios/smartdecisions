@@ -52,6 +52,19 @@ def test_the_table_is_read_by_code():
         Parameter.__table__.drop(ENGINE)
 
 
+def test_a_list_is_read_split_on_spaces():
+    '''The table stores a LIST as text; it comes back as the list a module reads.'''
+    try:
+        utils._read_service_parameters()  # pylint: disable=protected-access
+        with Session(ENGINE) as db:
+            db.add(Parameter(code = 'L', value_type = ParameterType.LIST, value = '24 48'))
+            db.commit()
+        stored = utils._read_service_parameters()  # pylint: disable=protected-access
+    finally:
+        Parameter.__table__.drop(ENGINE)
+    assert utils._typed_parameter('L', stored['L'], list) == ['24', '48']  # pylint: disable=protected-access
+
+
 SEED_FILE = Path(__file__).resolve().parents[1] / 'models' / 'billing_parameters.sql'
 
 
@@ -71,4 +84,5 @@ def test_the_seed_file_loads_every_value_in_its_type():
         stored = utils._read_service_parameters()  # pylint: disable=protected-access
     finally:
         Parameter.__table__.drop(ENGINE)
-    assert stored == {row.code: row.raw for row in PARAMETERS_DOCUMENT.read_rows('billing')}
+    assert stored == {row.code: row.raw.split() if row.kind == 'LIST' else row.raw
+                      for row in PARAMETERS_DOCUMENT.read_rows('billing')}

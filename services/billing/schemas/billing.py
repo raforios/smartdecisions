@@ -123,6 +123,7 @@ class ParameterType(str, Enum):
     '''
     NUMBER = 'NUMBER'
     TEXT = 'TEXT'
+    LIST = 'LIST'
 
 
 class PaymentMethod(str, Enum):
