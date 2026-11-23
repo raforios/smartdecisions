@@ -205,7 +205,8 @@ export class Plan3D {
             floor: cssVar('--plan-floor', '#fbfcfe'), grid: cssVar('--plan-grid-major', '#cfdbea'),
             wall: cssVar('--plan-warehouse-line', '#2f6fb5'), aisle: cssVar('--plan-aisle', '#f3f0e2'),
             stripe: cssVar('--plan-aisle-stripe', '#e2d9b0'), aisleLine: cssVar('--plan-aisle-line', '#c9b97a'),
-            selected: cssVar('--plan-selected', '#12796f'), ground: cssVar('--border', '#dfe5ec'),
+            selected: cssVar('--plan-selected', '#12796f'), highlight: cssVar('--plan-highlight', '#f59e0b'),
+            ground: cssVar('--border', '#dfe5ec'),
             sky: cssVar('--bg-alt', '#eef3f9')
         };
     }
@@ -499,9 +500,9 @@ export class Plan3D {
             hit.updateMatrixWorld(true);
             const matrix = hit.matrixWorld.clone().multiply(new THREE.Matrix4().makeScale(1.03, 1.03, 1.03));
             const outline = new THREE.LineSegments(new THREE.EdgesGeometry(this.box()),
-                new THREE.LineBasicMaterial({ color: this.palette.selected, depthTest: false }));
+                new THREE.LineBasicMaterial({ color: this.palette.highlight, depthTest: false }));
             const glow = new THREE.Mesh(this.box(), new THREE.MeshBasicMaterial({
-                color: this.palette.selected, transparent: true, opacity: 0.18, depthWrite: false }));
+                color: this.palette.highlight, transparent: true, opacity: 0.18, depthWrite: false }));
             this.pulse.push(glow.material);
             [outline, glow].forEach((shape) => {
                 shape.matrixAutoUpdate = false;

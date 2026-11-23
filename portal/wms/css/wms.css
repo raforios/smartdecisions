@@ -17,6 +17,9 @@
     --plan-element-line:   rgba(13, 26, 49, 0.35);
     --plan-selected:       #12796f;
     --plan-blocked:        #b4373a;
+    /* What a page wants seen at once (where a receipt went): apart from the blues of both looks. */
+    --plan-highlight:      #f59e0b;
+    --plan-highlight-text: #b45309;
 }
 
 .muted { color: var(--muted); }
@@ -115,15 +118,15 @@
 .plan-item.is-selected rect { stroke: var(--plan-selected); stroke-width: 3px; stroke-dasharray: none; }
 .plan-item.is-blocked rect { stroke: var(--plan-blocked); stroke-width: 3px; fill-opacity: 0.6; }
 /* What the page wants seen at once (where a receipt went): a thick outline that pulses. */
-.plan-item.is-glowing rect:not(.plan-fill) { stroke: var(--plan-selected); stroke-width: 4px; stroke-dasharray: none;
+.plan-item.is-glowing rect:not(.plan-fill) { stroke: var(--plan-highlight); stroke-width: 4px; stroke-dasharray: none;
                                              animation: plan-glow 1.3s ease-in-out infinite; }
 @keyframes plan-glow {
     0%, 100% { filter: drop-shadow(0 0 0 transparent); stroke-opacity: 1; }
-    50% { filter: drop-shadow(0 0 6px var(--plan-selected)); stroke-opacity: 0.55; }
+    50% { filter: drop-shadow(0 0 7px var(--plan-highlight)); stroke-opacity: 0.6; }
 }
 @media (prefers-reduced-motion: reduce) { .plan-item.is-glowing rect:not(.plan-fill) { animation: none; } }
 .placed-in .code[data-label] { cursor: pointer; text-decoration: underline dotted; }
-.plan-panel .is-placed { color: var(--plan-selected); font-weight: 700; }
+.plan-panel .is-placed { color: var(--plan-highlight-text); font-weight: 700; }
 /* How full an element is: never outlined, never caught by the pointer. */
 .plan-item rect.plan-fill { stroke: none; pointer-events: none; }
 
