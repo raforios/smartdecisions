@@ -358,6 +358,21 @@ EOF_DYNAMODB_POLICY
         fi
     else
         echo "Rol IAM existente: $ROLE_ARN"
+        # A role created before a policy joined the list (the VPC access, for
+        # one) never got it: every missing policy is attached here as well.
+        ATTACHED=$(aws iam list-attached-role-policies --role-name "$ROLE_NAME" --query 'AttachedPolicies[].PolicyArn' --output text --profile "$PROFILE")
+        ADDED=0
+        for POLICY in "${POLICIES[@]}"; do
+            if ! grep -qwF -- "$POLICY" <<< "$ATTACHED"; then
+                echo "Adjuntando la política que le falta: $POLICY"
+                aws iam attach-role-policy --role-name "$ROLE_NAME" --policy-arn "$POLICY" --profile "$PROFILE" || { echo "Error: Falló al adjuntar la política '$POLICY'."; exit 1; }
+                ADDED=1
+            fi
+        done
+        if [ "$ADDED" -eq 1 ]; then
+            echo "Esperando propagación de las políticas nuevas (90 segundos)..."
+            sleep 90
+        fi
         echo "+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++"
         echo ""
     fi
