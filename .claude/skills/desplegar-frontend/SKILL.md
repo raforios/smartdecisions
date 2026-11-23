@@ -64,6 +64,13 @@ certificado de ACM para los tres, el DNS de wms-vender.com en Cloudflare, regist
 `deploy_ml`. Igual que SmartBilling: módulos ES con `--cache-control no-cache`.
 El symlink `common` se sube como carpeta (`aws s3 sync` sigue symlinks).
 
+**Nada de BearSoft en wms-vender.com.** La función de CloudFront `wms-vender-look`
+(fuente en `services/ci/api/wms_vender_look.js`, asociada en *viewer-request* a
+`E3DFC400U5HW7L`) responde los íconos y el logo de BearSoft con los de VENDER
+cuando la petición entra por `wms-vender.com`: WhatsApp y las vistas previas de
+enlaces no ejecutan el JavaScript que cambia el estilo. Si se cambia la función,
+se vuelve a publicar con `aws cloudfront update-function` y `publish-function`.
+
 **`version.json` en cada publicación (SmartBilling y WMS).** Lleva la fecha y
 hora de la publicación; el portal abierto lo compara cada 5 minutos y al
 volver a la pestaña (`common/js/session/newVersion.js`) y, si cambió, ofrece
