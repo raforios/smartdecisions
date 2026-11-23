@@ -65,9 +65,11 @@ export class Plan3D {
      * @param {Function} options.look - The 2D plan's look of an item: {kind, label, fill, title, sub}.
      * @param {Function} options.typeOf - element → its kind: {code, name, color, has_levels}.
      * @param {Function} [options.onSelect] - item id | null, when an element is clicked.
+     * @param {Function} [options.onDrop] - (item | null, event), when something dragged from
+     *     the page is dropped on the view: the element under the pointer, or none.
      */
-    constructor({ host, warehouse, look, typeOf, onSelect }) {
-        Object.assign(this, { host, warehouse, look, typeOf, onSelect });
+    constructor({ host, warehouse, look, typeOf, onSelect, onDrop }) {
+        Object.assign(this, { host, warehouse, look, typeOf, onSelect, onDrop });
         this.items = [];
         this.stock = new Map();
         this.extras = { route: [], marked: [] };
@@ -101,8 +103,10 @@ export class Plan3D {
                 <button type="button" class="btn btn-ghost btn-small" data-camera="general">Vista general</button>
                 <button type="button" class="btn btn-ghost btn-small" data-camera="top">Planta</button>
                 <button type="button" class="btn btn-ghost btn-small" data-camera="spin" aria-pressed="false">Girar</button>
+                <button type="button" class="btn btn-ghost btn-small" data-camera="in" aria-label="Acercar">＋</button>
+                <button type="button" class="btn btn-ghost btn-small" data-camera="out" aria-label="Alejar">－</button>
             </div>
-            <p class="plan3d-hint">Arrastra para girar · rueda para acercar · clic derecho para desplazar · clic en un elemento para verlo</p>
+            <p class="plan3d-hint">Arrastra para girar · rueda o ＋/－ para acercar · clic derecho para desplazar · clic en un elemento para verlo, doble clic para acercarte</p>
             <div class="plan3d-tip" hidden></div>`;
         this.canvas = this.host.querySelector('canvas');
         this.tip = this.host.querySelector('.plan3d-tip');
@@ -657,6 +661,26 @@ export class Plan3D {
                         to: position, toTarget: target, t: 0 };
     }
 
+    /** Comes closer to (or goes away from) what the view is looking at. */
+    zoom(factor) {
+        const offset = this.camera.position.clone().sub(this.controls.target).multiplyScalar(factor);
+        const distance = Math.min(Math.max(offset.length(), this.controls.minDistance), this.controls.maxDistance);
+        this.flight = { from: this.camera.position.clone(), fromTarget: this.controls.target.clone(),
+                        to: this.controls.target.clone().add(offset.setLength(distance)),
+                        toTarget: this.controls.target.clone(), t: 0 };
+    }
+
+    /** Looks at one element from close by, keeping the side the view was looking from. */
+    focus(item) {
+        const hit = this.pickables.find((one) => one.userData.id === item.id);
+        const height = hit ? hit.userData.height : 1;
+        const target = new THREE.Vector3(item.pos_x_m + item.width_m / 2, height / 2, item.pos_y_m + item.length_m / 2);
+        const reach = Math.max(4, Math.max(item.width_m, item.length_m, height) * 1.8);
+        const direction = this.camera.position.clone().sub(this.controls.target).normalize();
+        this.flight = { from: this.camera.position.clone(), fromTarget: this.controls.target.clone(),
+                        to: target.clone().add(direction.multiplyScalar(reach)), toTarget: target, t: 0 };
+    }
+
     tween() {
         if (!this.flight) return;
         this.flight.t = Math.min(1, this.flight.t + 1 / 70);
@@ -694,6 +718,10 @@ export class Plan3D {
                 button.setAttribute('aria-pressed', String(this.controls.autoRotate));
                 return;
             }
+            if (button.dataset.camera === 'in' || button.dataset.camera === 'out') {
+                this.zoom(button.dataset.camera === 'in' ? 0.7 : 1 / 0.7);
+                return;
+            }
             this.aim(button.dataset.camera);
         }));
         let down = null;
@@ -712,6 +740,18 @@ export class Plan3D {
             this.hover(event);
         });
         this.canvas.addEventListener('pointerleave', () => { this.tip.hidden = true; });
+        // A double click comes close to the element under the pointer.
+        this.canvas.addEventListener('dblclick', (event) => {
+            const item = this.hitAt(event);
+            if (item) this.focus(item);
+        });
+        if (this.onDrop) {
+            this.canvas.addEventListener('dragover', (event) => event.preventDefault());
+            this.canvas.addEventListener('drop', (event) => {
+                event.preventDefault();
+                this.onDrop(this.hitAt(event), event);
+            });
+        }
     }
 
     hover(event) {

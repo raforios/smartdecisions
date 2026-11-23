@@ -32,9 +32,11 @@ let shown = null;
  * @param {Map|Function} options.stock - What each location holds by label id, or a
  *     function that reads the warehouse's stock when the view first opens.
  * @param {Function} [options.marked] - element → whether the page points it out.
+ * @param {Function} [options.onDrop] - (item | null, event), when something dragged from the
+ *     page is dropped on the 3D view, as on the 2D plan.
  * @returns {{show: Function}} - show('2D' | '3D').
  */
-export function attachPlan3D({ editor, warehouse, typeOf, stock, marked = () => false }) {
+export function attachPlan3D({ editor, warehouse, typeOf, stock, marked = () => false, onDrop = null }) {
     if (shown) shown.dispose();
     shown = null;
     const bar = document.createElement('div');
@@ -59,7 +61,7 @@ export function attachPlan3D({ editor, warehouse, typeOf, stock, marked = () => 
 
     async function open() {
         viewer = new Plan3D({ host, warehouse, look: (item) => editor.look(item), typeOf,
-                              onSelect: (id) => editor.select(id) });
+                              onSelect: (id) => editor.select(id), onDrop });
         shown = viewer;
         viewer.setExtras(extras());
         viewer.setItems(editor.items);

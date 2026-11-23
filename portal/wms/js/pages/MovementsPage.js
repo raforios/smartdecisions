@@ -118,7 +118,8 @@ export async function mountMovements(host, { go, view }) {
                 used: occupancyOf(item, byLabel).average, title: occupancyTitle(item, byLabel) }),
         onSelect: (item) => (swapping ? chooseSecond(item) : contents(item))
     });
-    attachPlan3D({ editor, warehouse, typeOf, stock: byLabel });
+    // A product dragged from the panel is dropped on the 3D view as on the 2D plan.
+    attachPlan3D({ editor, warehouse, typeOf, stock: byLabel, onDrop: (target, event) => dropOn(target, event) });
     editor.setItems([...layout.aisles.map((one) => ({ ...one, entity: 'AISLE' })),
                      ...layout.elements.map((one) => ({ ...one, entity: 'ELEMENT' }))]);
 
@@ -246,17 +247,21 @@ export async function mountMovements(host, { go, view }) {
     svg.addEventListener('dragover', (event) => event.preventDefault());
     svg.addEventListener('drop', (event) => {
         event.preventDefault();
+        const at = editor.point(event);
+        dropOn(editor.itemAt(at.x, at.y), event);
+    });
+
+    /** A product from the panel dropped on an element of the plan, 2D or 3D: the move to one of its locations. */
+    function dropOn(target, event) {
         const data = event.dataTransfer.getData('application/x-wms-stock');
         if (!data) return;
         const { label, index } = JSON.parse(data);
-        const at = editor.point(event);
-        const target = editor.itemAt(at.x, at.y);
         if (!target || target.entity !== 'ELEMENT') {
             notify('Suelta el producto sobre un rack, un estante, un palet o una zona de piso.', 'error');
             return;
         }
         moveForm(label, byLabel.get(label).items[index], target.locations);
-    });
+    }
 
     host.querySelector('#warehousePick').addEventListener('change', (event) => {
         selection.warehouse = event.target.value;
