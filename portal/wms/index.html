@@ -12,7 +12,12 @@
     <link rel="stylesheet" href="css/brand-vender.css">
     <!-- The remembered look before the first paint (js/brand.js keeps it). -->
     <script>
-        try { if (localStorage.getItem('wms_brand') === 'VENDER') document.documentElement.dataset.brand = 'vender'; } catch (error) { /* BearSoft's look */ }
+        try {
+            // The domain's look first (js/brand.js keeps the same list), then the one remembered.
+            var host = location.hostname;
+            var look = /(^|\.)wms-vender\.com$/.test(host) ? 'VENDER' : host === 'wms.bearsoft.com.bo' ? 'BEARSOFT' : localStorage.getItem('wms_brand');
+            if (look === 'VENDER') document.documentElement.dataset.brand = 'vender';
+        } catch (error) { /* BearSoft's look */ }
     </script>
     <link rel="icon" type="image/png" sizes="64x64" href="assets/favicon-bear-64.png">
     <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-bear-32.png">

@@ -3,18 +3,24 @@
  * through VENDER. The service says which one for the company of the session
  * (`/me`); it is remembered, so the sign-in page and the first paint of the
  * next visit already look right, and the demo's entry (`vender.html`) sets
- * it before anyone signs in. The colours live in css/brand-vender.css; here
- * only the switch, the logo and the tab icon.
+ * it before anyone signs in. Each of the two domains has its own look, over
+ * all of that: wms-vender.com is VENDER's and wms.bearsoft.com.bo is
+ * BearSoft's, whoever signs in. The colours live in css/brand-vender.css;
+ * here only the switch, the logo and the tab icon.
  */
 const STORAGE_KEY = 'wms_brand';
 const DEFAULT_BRAND = 'BEARSOFT';
+// The look each domain shows; the first paint of index.html and login.html reads the same names.
+const DOMAIN_LOOKS = { 'wms-vender.com': 'VENDER', 'www.wms-vender.com': 'VENDER', 'wms.bearsoft.com.bo': 'BEARSOFT' };
+const domainBrand = () => DOMAIN_LOOKS[window.location.hostname] || null;
 const LOOKS = {
     VENDER: { logo: 'assets/vender-logo.png',
               icons: { '32x32': 'assets/vender-favicon-32.png', '64x64': 'assets/vender-favicon-64.png' } }
 };
 
-/** The look remembered from the last session, or BearSoft's. */
+/** The domain's look; elsewhere, the one remembered from the last session, or BearSoft's. */
 export function rememberedBrand() {
+    if (domainBrand()) return domainBrand();
     try {
         return localStorage.getItem(STORAGE_KEY) || DEFAULT_BRAND;
     } catch (error) {
@@ -30,7 +36,8 @@ function swap(element, attribute, wanted) {
 }
 
 /** Puts the page in a look and remembers it. */
-export function applyBrand(brand) {
+export function applyBrand(wanted) {
+    const brand = domainBrand() || wanted;
     const look = LOOKS[brand];
     try {
         localStorage.setItem(STORAGE_KEY, brand);
