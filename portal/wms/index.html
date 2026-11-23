@@ -21,6 +21,13 @@
     <script src="common/js/icons.js" defer></script>
     <script src="common/js/frame.js" defer></script>
     <script src="common/js/ui.js" defer></script>
+    <!-- Three.js for the 3D view of a warehouse; it loads only when that view opens. -->
+    <script type="importmap">
+        { "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+        } }
+    </script>
     <script type="module" src="js/app.js"></script>
 </head>
 <body>

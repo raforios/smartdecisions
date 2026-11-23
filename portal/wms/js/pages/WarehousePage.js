@@ -12,6 +12,7 @@ import {
 } from '../codes.js';
 import { corners, liesWithin } from '../geo.js';
 import { freeSpot, overlaps, PlanEditor } from '../plan.js';
+import { Plan3D } from '../plan3d.js';
 import { WmsService, errorText } from '../services/WmsService.js';
 import { elementTypes, listFacilities, listWarehouses, savePlan, warehouseLayout } from '../store.js';
 import {
@@ -37,8 +38,21 @@ export const aisleLabel = (aisle, coding) => (aisle.name && aisle.name !== `Pasi
 const AISLE_STRIPES = '<pattern id="aisleStripes" width="1" height="1" patternUnits="userSpaceOnUse" ' +
     'patternTransform="rotate(45)"><rect width="1" height="1" fill="var(--plan-aisle)"></rect>' +
     '<line x1="0" y1="0" x2="0" y2="1" stroke="var(--plan-aisle-stripe)" stroke-width="0.35"></line></pattern>';
+// The view the user last chose, 2D or 3D, for the next warehouse they open.
+const VIEW_KEY = 'wms_plan_view';
+const rememberedView = () => {
+    try {
+        return localStorage.getItem(VIEW_KEY) === '3D' ? '3D' : '2D';
+    } catch (error) {
+        return '2D';
+    }
+};
+// The 3D view of the warehouse on screen: a new mount replaces it.
+let activeViewer = null;
 
 export async function mountWarehouse(host, { go, view }) {
+    if (activeViewer) activeViewer.dispose();
+    activeViewer = null;
     const facilities = await listFacilities();
     const facility = facilities.find((one) => one.id === selection.facility) || facilities[0];
     const warehouses = facility ? await listWarehouses(facility.id) : [];
@@ -101,9 +115,14 @@ export async function mountWarehouse(host, { go, view }) {
                            abre el ancho moviendo el mouse y haz clic. Esc cancela.</p>
                     </form>
                 </div>
+                <div class="plan-views" role="group" aria-label="Vista del plano">
+                    <button type="button" class="btn btn-small" data-plan-view="2D">Plano 2D</button>
+                    <button type="button" class="btn btn-small" data-plan-view="3D">Vista 3D</button>
+                </div>
                 <div class="plan-legend">${types.map((one) => `<span><i style="background:${one.color}"></i>${escapeHtml(one.name)}</span>`).join('')}
                     <span><i class="is-aisle"></i>Pasillo</span></div>
                 <div class="plan-host" id="planHost"></div>
+                <div class="plan-host plan-3d" id="plan3dHost" hidden></div>
             </section>
             <aside class="card plan-panel" id="planPanel"></aside>
         </div>`;
@@ -155,7 +174,10 @@ export async function mountWarehouse(host, { go, view }) {
                      label: planLabel(warehouse, coding, code),
                      title: `${code} · ${type.name}${type.has_levels ? ` · ${item.level_heights.length} niveles` : ''}` };
         },
-        onSelect: (item) => paint(item),
+        onSelect: (item) => {
+            paint(item);
+            if (activeViewer) activeViewer.select(item ? item.id : null);
+        },
         onDrop: (item, x, y) => propose(draft.map((one) => (one.id === item.id ? { ...one, pos_x_m: x, pos_y_m: y } : one)),
                                         'Mover'),
         onBlocked: () => notify('Ahí ya hay otro elemento o un pasillo: volvió a su lugar.', 'error'),
@@ -206,6 +228,10 @@ export async function mountWarehouse(host, { go, view }) {
 
     function refresh() {
         editor.setItems(draft);
+        if (activeViewer) {
+            activeViewer.setItems(draft);
+            activeViewer.select(editor.selectedId);
+        }
         paint(draft.find((one) => one.id === editor.selectedId) || null);
         refreshBar(pendingCount(saved, draft));
         // Pending changes keep the user here; the selector would drop them.
@@ -450,6 +476,7 @@ export async function mountWarehouse(host, { go, view }) {
         const form = event.currentTarget;
         if (!form.reportValidity()) return;
         // The aisle is drawn on the plan: its length, width and turn come from the mouse.
+        showView('2D');
         notify('Dibuja el pasillo en el plano: presiona donde empieza y arrastra a lo largo de él.', 'info');
         editor.startDrawing((shape) => {
             const number = Math.max(0, ...aislesOf(draft).map((one) => one.number)) + 1;
@@ -470,5 +497,48 @@ export async function mountWarehouse(host, { go, view }) {
         mountWarehouse(host, { go, view });
     });
 
+    /** The same warehouse as a 3D view: it follows the plan, and a click on it selects there too. */
+    async function openViewer() {
+        const viewer = new Plan3D({
+            host: host.querySelector('#plan3dHost'), warehouse,
+            describe: (item) => {
+                if (item.entity === 'AISLE') return { kind: 'aisle', label: aisleLabel(item, coding), title: aisleLabel(item, coding) };
+                const type = typeOf(item) || {};
+                return { kind: 'element', code: type.code, color: type.color || '#8796a6', hasLevels: Boolean(type.has_levels),
+                         title: `${codeOf(item)} · ${type.name || ''}` };
+            },
+            onSelect: (id) => editor.select(id)
+        });
+        activeViewer = viewer;
+        viewer.setItems(draft);
+        viewer.select(editor.selectedId);
+        if (!(await viewer.start())) return;
+        // How full each level is; without it the racks still show, empty.
+        WmsService.warehouseStock(current.id)
+            .then((stock) => viewer.setStock(new Map(stock.locations.map((one) => [one.label_id, one]))))
+            .catch(() => notify('No se pudo leer el stock: la vista 3D muestra los elementos vacíos.', 'info'));
+    }
+
+    function showView(which) {
+        const in3D = which === '3D';
+        host.querySelector('#planHost').hidden = in3D;
+        host.querySelector('#plan3dHost').hidden = !in3D;
+        host.querySelectorAll('[data-plan-view]').forEach((button) => {
+            const on = button.dataset.planView === which;
+            button.setAttribute('aria-pressed', String(on));
+            button.classList.toggle('btn-primary', on);
+            button.classList.toggle('btn-ghost', !on);
+        });
+        try {
+            localStorage.setItem(VIEW_KEY, which);
+        } catch (error) {
+            // Without storage the view still changes; it is only not remembered.
+        }
+        if (in3D && !activeViewer) openViewer();
+    }
+    host.querySelectorAll('[data-plan-view]').forEach((button) =>
+        button.addEventListener('click', () => showView(button.dataset.planView)));
+
     refresh();
+    showView(rememberedView());
 }
