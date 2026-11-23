@@ -11,6 +11,7 @@ import { WmsService } from '../services/WmsService.js';
 import { elementTypes, listFacilities, listWarehouses, warehouseLayout } from '../store.js';
 import { escapeHtml, productMarkup, icon, selection, stamp } from '../ui.js';
 import { occupancyOf, occupancyTitle, PlanEditor } from '../plan.js';
+import { attachPlan3D } from '../planSwitch.js';
 import { aislePart, planLabel } from '../codes.js';
 import { alarmMarkup, levelBadge, levelsBySku } from '../levels.js';
 
@@ -183,6 +184,7 @@ export async function mountHome(host, { go, view }) {
     // A click outside the box closes it, and closing leaves the element free to be chosen again.
     dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); });
     dialog.addEventListener('close', () => editor.select(null));
+    attachPlan3D({ editor, warehouse, typeOf, stock: byLabel });
     editor.setItems([...layout.aisles.map((one) => ({ ...one, entity: 'AISLE' })),
                      ...layout.elements.map((one) => ({ ...one, entity: 'ELEMENT' }))]);
     host.querySelector('#goInbound').addEventListener('click', () => go('inbound'));

@@ -129,11 +129,21 @@ export class PlanEditor {
     setItems(items) {
         this.items = items;
         this.render();
+        if (this.follower) this.follower.setItems(items);
+    }
+
+    /**
+     * Another view of the same plan (the 3D one): it hears every new set of
+     * items, every selection and every redraw, and shows them its own way.
+     */
+    follow(view) {
+        this.follower = view;
     }
 
     select(id) {
         this.selectedId = id;
         this.render();
+        if (this.follower) this.follower.select(id);
         if (this.onSelect) this.onSelect(this.items.find((item) => item.id === id) || null);
     }
 
@@ -278,6 +288,7 @@ export class PlanEditor {
             const selected = this.svg.querySelector(`[data-id="${this.selectedId}"]`);
             if (selected) selected.focus();
         }
+        if (this.follower) this.follower.refresh();
     }
 
     /** The route: a line from stop to stop, each stop a numbered dot. */

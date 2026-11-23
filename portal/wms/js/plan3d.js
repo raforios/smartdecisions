@@ -6,8 +6,13 @@
  *
  * Racks are drawn as uprights and beams, shelves as boards, floor zones as
  * marked areas and pallet spots as pallets; each location shows as many
- * loads as its share of volume in use. Three.js loads only the first time
- * the view opens, from the import map of index.html.
+ * loads as its share of volume in use. What a page points out on its plan
+ * (where a receipt went, what an order takes out) is outlined, and an
+ * order's route is drawn on the floor with its numbered stops. Three.js
+ * loads only the first time the view opens, from the import map of
+ * index.html.
+ *
+ * A page adds it with `attachPlan3D` (planSwitch.js).
  */
 
 // What a pallet and its load measure, in metres.
@@ -23,6 +28,11 @@ const WOOD_COLOR = '#b08452';
 // The aisle signs float this far above the tallest element.
 const SIGN_LIFT_M = 1.2;
 const DEFAULT_HEIGHT_M = 6;
+// The route: how wide its band on the floor is, and how far above the tallest element its stops float.
+const ROUTE_BAND_M = 0.3;
+const STOP_LIFT_M = 0.6;
+// What the page points out is drawn over everything else, so a rack never hides it.
+const ON_TOP = 20;
 
 let THREE = null;
 let OrbitControls = null;
@@ -52,16 +62,28 @@ export class Plan3D {
      * @param {object} options
      * @param {HTMLElement} options.host - Where the view goes.
      * @param {object} options.warehouse - width_m, length_m, height_m and outline.
-     * @param {Function} options.describe - item → {kind: 'aisle'|'element', label, title, color, code, hasLevels}.
+     * @param {Function} options.look - The 2D plan's look of an item: {kind, label, fill, title, sub}.
+     * @param {Function} options.typeOf - element → its kind: {code, name, color, has_levels}.
      * @param {Function} [options.onSelect] - item id | null, when an element is clicked.
      */
-    constructor({ host, warehouse, describe, onSelect }) {
-        Object.assign(this, { host, warehouse, describe, onSelect });
+    constructor({ host, warehouse, look, typeOf, onSelect }) {
+        Object.assign(this, { host, warehouse, look, typeOf, onSelect });
         this.items = [];
         this.stock = new Map();
+        this.extras = { route: [], marked: [] };
         this.selectedId = null;
         this.frame = null;
         this.pickables = [];
+    }
+
+    /** An item as this view draws it, from the 2D plan's look and its kind. */
+    describe(item) {
+        const look = this.look(item);
+        if (look.kind === 'aisle') return { kind: 'aisle', label: look.label, title: look.title || look.label };
+        const type = this.typeOf(item) || {};
+        return { kind: 'element', label: look.label, code: type.code, typeName: type.name || '', sub: look.sub || '',
+                 color: /^#[0-9a-f]{6}$/i.test(look.fill || '') ? look.fill : type.color || '#8796a6',
+                 hasLevels: Boolean(type.has_levels) };
     }
 
     /** Builds the scene; false when the 3D library could not load. */
@@ -135,6 +157,19 @@ export class Plan3D {
         if (this.renderer) this.build();
     }
 
+    /** What the page points out: an order's route and the elements it outlines. */
+    setExtras(extras) {
+        if (JSON.stringify(extras) === JSON.stringify(this.extras)) return;
+        this.extras = extras;
+        if (this.renderer) this.build();
+    }
+
+    /** A line for the user over the view, in place of the usage hint. */
+    notice(text) {
+        const hint = this.host.querySelector('.plan3d-hint');
+        if (hint) hint.textContent = text;
+    }
+
     /** Marks an element (or nothing) as the editor's selection. */
     select(id) {
         this.selectedId = id;
@@ -196,6 +231,8 @@ export class Plan3D {
         this.items.filter((item) => this.describe(item).kind !== 'aisle').forEach((item) => this.drawElement(item));
         this.flushParts();
         this.drawSigns();
+        this.drawMarks();
+        this.drawRoute();
         this.placeSun();
         this.mark();
     }
@@ -487,6 +524,7 @@ export class Plan3D {
     drawSigns() {
         const tallest = Math.max(1.5, ...this.items.filter((item) => this.describe(item).kind !== 'aisle')
             .map((item) => (item.level_heights || [0]).reduce((sum, height) => sum + height, 0)));
+        this.tallest = tallest;
         this.items.filter((item) => this.describe(item).kind === 'aisle').forEach((item) => {
             const sprite = this.sign(this.describe(item).label);
             sprite.position.set(item.pos_x_m + item.width_m / 2, tallest + SIGN_LIFT_M, item.pos_y_m + item.length_m / 2);
@@ -494,14 +532,14 @@ export class Plan3D {
         });
     }
 
-    sign(text) {
+    sign(text, background = this.palette.wall, height = null) {
         const canvas = document.createElement('canvas');
         const context = canvas.getContext('2d');
         const font = '700 56px system-ui, "Segoe UI", sans-serif';
         context.font = font;
         canvas.width = Math.ceil(context.measureText(text).width) + 48;
         canvas.height = 92;
-        context.fillStyle = this.palette.wall;
+        context.fillStyle = background;
         context.beginPath();
         context.roundRect(0, 0, canvas.width, canvas.height, 18);
         context.fill();
@@ -513,7 +551,7 @@ export class Plan3D {
         const texture = new THREE.CanvasTexture(canvas);
         texture.colorSpace = THREE.SRGBColorSpace;
         const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture }));
-        const size = Math.max(0.6, Math.min(this.warehouse.width_m, this.warehouse.length_m) / 30);
+        const size = height || Math.max(0.6, Math.min(this.warehouse.width_m, this.warehouse.length_m) / 30);
         sprite.scale.set((size * canvas.width) / canvas.height, size, 1);
         return sprite;
     }
@@ -546,17 +584,69 @@ export class Plan3D {
         this.scene.add(this.highlight);
     }
 
+    /** The elements the page points out, outlined in the plan's colour for them. */
+    drawMarks() {
+        const marked = new Set(this.extras.marked);
+        this.pickables.filter((hit) => marked.has(hit.userData.id)).forEach((hit) => {
+            hit.updateMatrixWorld(true);
+            const matrix = hit.matrixWorld.clone().multiply(new THREE.Matrix4().makeScale(1.03, 1.03, 1.03));
+            const outline = new THREE.LineSegments(new THREE.EdgesGeometry(this.box()),
+                new THREE.LineBasicMaterial({ color: this.palette.selected, depthTest: false }));
+            const glow = new THREE.Mesh(this.box(), new THREE.MeshBasicMaterial({
+                color: this.palette.selected, transparent: true, opacity: 0.18, depthWrite: false }));
+            [outline, glow].forEach((shape) => {
+                shape.matrixAutoUpdate = false;
+                shape.matrix.copy(matrix);
+                shape.renderOrder = ON_TOP;
+                this.content.add(shape);
+            });
+        });
+    }
+
+    /** An order's route: a band on the floor from stop to stop, each stop numbered. */
+    drawRoute() {
+        const stops = this.extras.route;
+        if (!stops.length) return;
+        const band = new THREE.MeshBasicMaterial({ color: this.palette.selected, transparent: true, opacity: 0.85,
+                                                   depthTest: false });
+        const lift = (this.tallest || 1.5) + STOP_LIFT_M;
+        stops.slice(1).forEach((stop, i) => {
+            const from = stops[i];
+            const span = Math.hypot(stop.x - from.x, stop.y - from.y);
+            if (!span) return;
+            const piece = new THREE.Mesh(new THREE.PlaneGeometry(span, ROUTE_BAND_M).rotateX(-Math.PI / 2), band);
+            piece.position.set((from.x + stop.x) / 2, 0.03, (from.y + stop.y) / 2);
+            piece.rotation.y = -Math.atan2(stop.y - from.y, stop.x - from.x);
+            piece.renderOrder = ON_TOP;
+            this.content.add(piece);
+        });
+        stops.forEach((stop, i) => {
+            const disc = new THREE.Mesh(new THREE.CircleGeometry(0.45, 24).rotateX(-Math.PI / 2), band);
+            disc.position.set(stop.x, 0.035, stop.y);
+            disc.renderOrder = ON_TOP;
+            const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, lift, 8),
+                new THREE.MeshBasicMaterial({ color: this.palette.selected }));
+            pin.position.set(stop.x, lift / 2, stop.y);
+            const number = this.sign(String(i + 1), this.palette.selected, 0.8);
+            number.position.set(stop.x, lift + 0.4, stop.y);
+            number.material.depthTest = false;
+            number.renderOrder = ON_TOP;
+            this.content.add(disc, pin, number);
+        });
+    }
+
     /* ----------------------------------------------------------- camera */
 
     aim(view, animate = true) {
         const { width_m: width, length_m: length } = this.warehouse;
-        // A small warehouse is still seen whole, walls and all.
-        const size = Math.max(width, length, 30) * 1.15;
-        const narrow = this.host.clientWidth / Math.max(1, this.host.clientHeight) < 1.1 ? 1.6 : 1;
+        const size = Math.hypot(width, length);
+        // Far enough for the whole warehouse to fit the view, across its width as well as its height.
+        const aspect = this.host.clientWidth / Math.max(1, this.host.clientHeight);
+        const fit = (size / 2 / Math.tan((this.camera.fov * Math.PI) / 360)) * Math.max(1, 1.5 / aspect);
         const target = new THREE.Vector3(width / 2, 0, length / 2);
         const position = view === 'top'
-            ? new THREE.Vector3(width / 2, size * 1.35 * narrow, length / 2 + 0.01)
-            : new THREE.Vector3(width / 2 - size * 0.4 * narrow, size * 0.45 * narrow, length / 2 + size * 0.58 * narrow);
+            ? new THREE.Vector3(width / 2, fit, length / 2 + 0.01)
+            : target.clone().add(new THREE.Vector3(-0.42, 0.62, 0.66).normalize().multiplyScalar(fit * 0.68));
         this.controls.maxDistance = size * 4;
         if (!animate) {
             this.camera.position.copy(position);
@@ -633,7 +723,8 @@ export class Plan3D {
         }
         const look = this.describe(item);
         const levels = this.levelsOf(item).filter((level) => level.code);
-        this.tip.innerHTML = `<strong>${escapeText(look.title)}</strong>${levels.map((level) =>
+        this.tip.innerHTML = `<strong>${escapeText(look.label)} · ${escapeText(look.typeName)}</strong>${
+            look.sub ? `<span class="plan3d-tip-sub">${escapeText(look.sub)}</span>` : ''}${levels.map((level) =>
             `<span>${escapeText(level.code)} · ${Math.round(level.pct)} % lleno</span>`).join('')}`;
         this.tip.hidden = false;
         const rect = this.host.getBoundingClientRect();

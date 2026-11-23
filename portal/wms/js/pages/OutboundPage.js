@@ -13,6 +13,7 @@ import { WmsService } from '../services/WmsService.js';
 import { elementTypes, listFacilities, listWarehouses, warehouseLayout } from '../store.js';
 import { escapeHtml, productMarkup, selection, stamp } from '../ui.js';
 import { PlanEditor } from '../plan.js';
+import { attachPlan3D } from '../planSwitch.js';
 import { aislePart, planLabel } from '../codes.js';
 import { waitingBar, wireWaiting } from './waitingBar.js';
 
@@ -187,6 +188,9 @@ export async function mountOutbound(host, { go, view }) {
             paintGuide();
         }
     });
+    // In 3D the guide's route runs on the floor and what the order takes out of is outlined.
+    attachPlan3D({ editor, warehouse, typeOf, stock: () => WmsService.warehouseStock(current.id),
+                   marked: (item) => takenFrom(item) > 0 });
     const items = [...layout.aisles.map((one) => ({ ...one, entity: 'AISLE' })),
                    ...layout.elements.map((one) => ({ ...one, entity: 'ELEMENT' }))];
     editor.setItems(items);

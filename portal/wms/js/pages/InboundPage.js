@@ -11,6 +11,7 @@ import { WmsService } from '../services/WmsService.js';
 import { elementTypes, listFacilities, listWarehouses, warehouseLayout } from '../store.js';
 import { escapeHtml, productMarkup, selection, stamp } from '../ui.js';
 import { occupancyOf, occupancyTitle, PlanEditor } from '../plan.js';
+import { attachPlan3D } from '../planSwitch.js';
 import { aislePart, planLabel } from '../codes.js';
 import { waitingBar, wireWaiting } from './waitingBar.js';
 
@@ -119,6 +120,8 @@ export async function mountInbound(host, { go, view }) {
                 used: occupancyOf(item, byLabel).average, title: occupancyTitle(item, byLabel) }),
         onSelect: (item) => contents(item)
     });
+    // In 3D the elements the selected receipt placed something in are outlined.
+    attachPlan3D({ editor, warehouse, typeOf, stock: byLabel, marked: placedHere });
     editor.setItems(items);
 
     function contents(item) {

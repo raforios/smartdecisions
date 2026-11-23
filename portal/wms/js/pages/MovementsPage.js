@@ -12,6 +12,7 @@ import { WmsService, errorText } from '../services/WmsService.js';
 import { elementTypes, listFacilities, listWarehouses, warehouseLayout } from '../store.js';
 import { escapeHtml, productMarkup, notify, selection, stamp } from '../ui.js';
 import { occupancyOf, occupancyTitle, PlanEditor } from '../plan.js';
+import { attachPlan3D } from '../planSwitch.js';
 import { aislePart, planLabel } from '../codes.js';
 
 const KINDS = { PUTAWAY: 'Ubicación', RELOCATE: 'Movimiento', PICK: 'Salida', ADJUST: 'Ajuste' };
@@ -117,6 +118,7 @@ export async function mountMovements(host, { go, view }) {
                 used: occupancyOf(item, byLabel).average, title: occupancyTitle(item, byLabel) }),
         onSelect: (item) => (swapping ? chooseSecond(item) : contents(item))
     });
+    attachPlan3D({ editor, warehouse, typeOf, stock: byLabel });
     editor.setItems([...layout.aisles.map((one) => ({ ...one, entity: 'AISLE' })),
                      ...layout.elements.map((one) => ({ ...one, entity: 'ELEMENT' }))]);
 
