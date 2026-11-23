@@ -118,8 +118,10 @@ export async function mountMovements(host, { go, view }) {
                 used: occupancyOf(item, byLabel).average, title: occupancyTitle(item, byLabel) }),
         onSelect: (item) => (swapping ? chooseSecond(item) : contents(item))
     });
-    // A product dragged from the panel is dropped on the 3D view as on the 2D plan.
-    attachPlan3D({ editor, warehouse, typeOf, stock: byLabel, onDrop: (target, event) => dropOn(target, event) });
+    // A product dragged from the panel is dropped on the 3D view as on the 2D plan, and a load
+    // dragged in the 3D view from its location to another element is moved there.
+    attachPlan3D({ editor, warehouse, typeOf, stock: byLabel, onDrop: (target, event) => dropOn(target, event),
+                   onCarry: (label, target) => carried(label, target) });
     editor.setItems([...layout.aisles.map((one) => ({ ...one, entity: 'AISLE' })),
                      ...layout.elements.map((one) => ({ ...one, entity: 'ELEMENT' }))]);
 
@@ -250,6 +252,25 @@ export async function mountMovements(host, { go, view }) {
         const at = editor.point(event);
         dropOn(editor.itemAt(at.x, at.y), event);
     });
+
+    /**
+     * A load carried in the 3D view from its location to an element: the move of what it
+     * holds, after choosing the product when the location holds more than one.
+     */
+    function carried(label, target) {
+        const held = byLabel.get(label);
+        if (!held || !held.items.length || target.entity !== 'ELEMENT') return;
+        if (held.items.length === 1) {
+            moveForm(label, held.items[0], target.locations);
+            return;
+        }
+        panel.innerHTML = `<h3>¿Qué mueves de <span class="code">${escapeHtml(codeOf(label))}</span>?</h3>
+            ${held.items.map((one, index) => `<div class="move-item"><strong>${productMarkup(one)}</strong>${
+                one.lot ? ` lote ${escapeHtml(one.lot)}` : ''} · ${one.quantity} u.
+                <button type="button" class="btn btn-ghost btn-small" data-index="${index}">Mover</button></div>`).join('')}`;
+        panel.querySelectorAll('[data-index]').forEach((button) => button.addEventListener('click', () =>
+            moveForm(label, held.items[Number(button.dataset.index)], target.locations)));
+    }
 
     /** A product from the panel dropped on an element of the plan, 2D or 3D: the move to one of its locations. */
     function dropOn(target, event) {

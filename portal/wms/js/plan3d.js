@@ -14,15 +14,8 @@
  *
  * A page adds it with `attachPlan3D` (planSwitch.js).
  */
+import { floorZone, palletSpot, rack, shelf } from './plan3dParts.js';
 
-// What a pallet and its load measure, in metres.
-const PALLET = { width: 1.2, depth: 1.0, height: 0.14 };
-// Longest span between two uprights of a rack, and between two posts of a shelf.
-const RACK_BAY_M = 2.8;
-const SHELF_BAY_M = 1.2;
-// A carton on a shelf, along the shelf.
-const CARTON_M = 0.45;
-const LOAD_COLOR = '#c9a372';
 const UPRIGHT_COLOR = '#3d5a80';
 const WOOD_COLOR = '#b08452';
 // The aisle signs float this far above the tallest element.
@@ -48,15 +41,6 @@ async function loadThree() {
 const cssVar = (name, fallback) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 const escapeText = (text) => String(text ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-/** Where each load stands along a span: `count` places evenly spread, centred. */
-const spread = (span, count) => Array.from({ length: count }, (_, i) => -span / 2 + (span / count) * (i + 0.5));
-
-/** How many of `places` hold something, for a share of volume in use (at least one when anything is held). */
-const filledOf = (places, pct) => (pct > 0 ? Math.min(places, Math.max(1, Math.round((places * pct) / 100))) : 0);
-
-/** Each level's floor height, from the floor up. */
-const levelBases = (heights) => heights.reduce((bases, height, i) => [...bases, i ? bases[i - 1] + heights[i - 1] : 0], []);
-
 export class Plan3D {
     /**
      * @param {object} options
@@ -67,9 +51,11 @@ export class Plan3D {
      * @param {Function} [options.onSelect] - item id | null, when an element is clicked.
      * @param {Function} [options.onDrop] - (item | null, event), when something dragged from
      *     the page is dropped on the view: the element under the pointer, or none.
+     * @param {Function} [options.onCarry] - (label id, item), when a load is dragged with the
+     *     mouse from its location and released over an element; without it loads stay put.
      */
-    constructor({ host, warehouse, look, typeOf, onSelect, onDrop }) {
-        Object.assign(this, { host, warehouse, look, typeOf, onSelect, onDrop });
+    constructor({ host, warehouse, look, typeOf, onSelect, onDrop, onCarry }) {
+        Object.assign(this, { host, warehouse, look, typeOf, onSelect, onDrop, onCarry });
         this.items = [];
         this.stock = new Map();
         this.extras = { route: [], marked: [] };
@@ -109,6 +95,7 @@ export class Plan3D {
             <p class="plan3d-hint">Arrastra para girar · rueda o ＋/－ para acercar · clic derecho para desplazar · clic en un elemento para verlo, doble clic para acercarte</p>
             <div class="plan3d-tip" hidden></div>`;
         this.canvas = this.host.querySelector('canvas');
+        if (this.onCarry) this.notice('Arrastra una carga con el mouse hasta otro elemento para moverla · rueda o ＋/－ para acercar · doble clic para acercarte');
         this.tip = this.host.querySelector('.plan3d-tip');
         this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true });
         this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -186,6 +173,11 @@ export class Plan3D {
         if (this.resizer) this.resizer.disconnect();
         if (this.controls) this.controls.dispose();
         if (this.content) this.clear(this.content);
+        [this.ghost, this.landing].forEach((shape) => {
+            if (!shape) return;
+            shape.geometry.dispose();
+            shape.material.dispose();
+        });
         if (this.renderer) this.renderer.dispose();
         this.renderer = null;
     }
@@ -230,6 +222,7 @@ export class Plan3D {
         this.scene.background = new THREE.Color(this.palette.sky);
         this.scene.fog = new THREE.Fog(this.palette.sky, Math.max(width, length) * 2.5, Math.max(width, length) * 6);
         this.parts = { uprights: [], beams: [], boards: [], pallets: [], loads: [] };
+        this.loads = null;
         this.drawFloor();
         this.items.filter((item) => this.describe(item).kind === 'aisle').forEach((item) => this.drawAisle(item));
         this.items.filter((item) => this.describe(item).kind !== 'aisle').forEach((item) => this.drawElement(item));
@@ -369,7 +362,7 @@ export class Plan3D {
         return (item.level_heights || [1.5]).map((height, i) => {
             const spot = item.locations?.[i];
             const held = spot ? this.stock.get(spot.label_id) : null;
-            return { height, pct: held ? held.used_volume_pct : 0, code: spot?.code || null };
+            return { height, pct: held ? held.used_volume_pct : 0, code: spot?.code || null, label: spot?.label_id || null };
         });
     }
 
@@ -381,17 +374,19 @@ export class Plan3D {
         const span = along ? item.width_m : item.length_m;
         const depth = along ? item.length_m : item.width_m;
         // A place along the long side and across the short one, to the element's own axes.
-        const put = (list, a, y, b, sa, sy, sb, color) => {
+        // A load also keeps the location it stands in, so it can be dragged out of it.
+        const put = (list, a, y, b, sa, sy, sb, color, label = null) => {
             const local = new THREE.Matrix4().compose(
                 new THREE.Vector3(along ? a : b, y, along ? b : a), new THREE.Quaternion(),
                 new THREE.Vector3(along ? sa : sb, sy, along ? sb : sa));
-            list.push({ matrix: new THREE.Matrix4().multiplyMatrices(frame, local), color, id: item.id });
+            list.push({ matrix: new THREE.Matrix4().multiplyMatrices(frame, local), color, id: item.id, label });
         };
         const height = levels.reduce((sum, level) => sum + level.height, 0);
-        if (look.hasLevels && look.code === 'SHELF') this.shelf(put, levels, span, depth, look.color);
-        else if (look.hasLevels) this.rack(put, levels, span, depth, look.color);
-        else if (look.code === 'FLOOR') this.floorZone(item, frame, put, levels, look.color);
-        else this.palletSpot(put, levels, span, depth, item.capacity_pallets);
+        const ctx = { THREE, put, parts: this.parts, content: this.content };
+        if (look.hasLevels && look.code === 'SHELF') shelf(ctx, levels, span, depth, look.color);
+        else if (look.hasLevels) rack(ctx, levels, span, depth, look.color);
+        else if (look.code === 'FLOOR') floorZone(ctx, item, frame, levels, look.color);
+        else palletSpot(ctx, levels, span, depth, item.capacity_pallets);
         // An invisible box the pointer finds: the element as a whole.
         const hit = new THREE.Mesh(this.box(), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
         hit.scale.set(item.width_m, Math.max(height, 0.3), item.length_m);
@@ -399,102 +394,6 @@ export class Plan3D {
         hit.userData = { id: item.id, height: Math.max(height, 0.3) };
         this.pickables.push(hit);
         this.content.add(hit);
-    }
-
-    /** Pallet racking: uprights, a pair of beams under each level above the floor, and its loads. */
-    rack(put, levels, span, depth, color) {
-        const bays = Math.max(1, Math.ceil(span / RACK_BAY_M));
-        const posts = Array.from({ length: bays + 1 }, (_, k) => -span / 2 + (span / bays) * k);
-        const total = levels.reduce((sum, level) => sum + level.height, 0);
-        const sides = [-depth / 2 + 0.05, depth / 2 - 0.05];
-        const bases = levelBases(levels.map((level) => level.height));
-        posts.forEach((a) => sides.forEach((b) => put(this.parts.uprights, a, 0, b, 0.08, total, 0.08)));
-        // Ties across each frame, so a frame reads as one piece.
-        posts.forEach((a) => {
-            for (let y = 0.3; y < total; y += 1.2) put(this.parts.uprights, a, y, 0, 0.04, 0.04, depth - 0.1);
-        });
-        [...bases.slice(1), total - 0.12].forEach((y) => {
-            for (let k = 0; k < bays; k++) {
-                sides.forEach((b) => put(this.parts.beams, (posts[k] + posts[k + 1]) / 2, y - 0.12, b,
-                    span / bays - 0.08, 0.12, 0.05, color));
-            }
-        });
-        levels.forEach((level, i) => {
-            const places = Math.max(1, Math.round(span / (PALLET.width + 0.15)));
-            const filled = filledOf(places, level.pct);
-            spread(span, places).slice(0, filled).forEach((a, k) => {
-                this.pallet(put, a, bases[i], 0, Math.min(PALLET.width, span / places - 0.1), Math.min(PALLET.depth, depth - 0.1),
-                    Math.min(level.height - 0.3, 1.5), k);
-            });
-        });
-    }
-
-    /** Shelving: posts, a board at each level and on top, and cartons on each board. */
-    shelf(put, levels, span, depth, color) {
-        const bays = Math.max(1, Math.ceil(span / SHELF_BAY_M));
-        const total = levels.reduce((sum, level) => sum + level.height, 0);
-        const bases = levelBases(levels.map((level) => level.height));
-        for (let k = 0; k <= bays; k++) {
-            const a = -span / 2 + (span / bays) * k;
-            [-depth / 2 + 0.03, depth / 2 - 0.03].forEach((b) => put(this.parts.uprights, a, 0, b, 0.05, total, 0.05));
-        }
-        [...bases.map((y) => y + 0.08), total - 0.03].forEach((y) => put(this.parts.boards, 0, y, 0, span, 0.03, depth, color));
-        levels.forEach((level, i) => {
-            const places = Math.max(1, Math.floor(span / CARTON_M));
-            const filled = filledOf(places, level.pct);
-            const size = Math.min(span / places - 0.05, CARTON_M - 0.05);
-            spread(span, places).slice(0, filled).forEach((a, k) => {
-                put(this.parts.loads, a, bases[i] + 0.11, 0, size, Math.max(0.1, (level.height - 0.15) * 0.7), depth * 0.8, this.cardboard(k));
-            });
-        });
-    }
-
-    /** A floor zone: its area marked in its kind's colour, with pallets on it as full as it is. */
-    floorZone(item, frame, put, levels, color) {
-        const plate = new THREE.Mesh(new THREE.PlaneGeometry(item.width_m, item.length_m).rotateX(-Math.PI / 2),
-            new THREE.MeshStandardMaterial({ color, transparent: true, opacity: 0.32, depthWrite: false }));
-        plate.applyMatrix4(frame);
-        plate.position.y = 0.012;
-        const edge = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([
-            [-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => new THREE.Vector3((a * item.width_m) / 2, 0.02, (b * item.length_m) / 2))),
-            new THREE.LineBasicMaterial({ color }));
-        edge.applyMatrix4(frame);
-        this.content.add(plate, edge);
-        const along = item.width_m >= item.length_m;
-        const span = along ? item.width_m : item.length_m;
-        const depth = along ? item.length_m : item.width_m;
-        const rows = Math.max(1, Math.floor(depth / (PALLET.depth + 0.3)));
-        const columns = Math.max(1, Math.floor(span / (PALLET.width + 0.3)));
-        const filled = filledOf(rows * columns, levels[0].pct);
-        const across = spread(depth, rows);
-        spread(span, columns).forEach((a, column) => across.forEach((b, row) => {
-            const k = column * rows + row;
-            if (k < filled) this.pallet(put, a, 0, b, PALLET.width, PALLET.depth, Math.min(levels[0].height * 0.8, 1.5), k);
-        }));
-    }
-
-    /** Pallet spots on the floor: the pallets, loaded as full as the spot is. */
-    palletSpot(put, levels, span, depth, capacity) {
-        const places = capacity > 0 ? capacity : Math.max(1, Math.round(span / (PALLET.width + 0.1)));
-        const filled = filledOf(places, levels[0].pct);
-        spread(span, places).forEach((a, k) => {
-            const width = Math.min(PALLET.width, span / places - 0.05);
-            if (k < filled) this.pallet(put, a, 0, 0, width, Math.min(PALLET.depth, depth), Math.min(levels[0].height * 0.85, 1.5), k);
-            else put(this.parts.pallets, a, 0, 0, width, PALLET.height, Math.min(PALLET.depth, depth));
-        });
-    }
-
-    /** One pallet with its wrapped load on top. */
-    pallet(put, a, y, b, width, depth, loadHeight, k) {
-        put(this.parts.pallets, a, y, b, width, PALLET.height, depth);
-        put(this.parts.loads, a, y + PALLET.height, b, width * 0.94, Math.max(0.2, loadHeight), depth * 0.95, this.cardboard(k));
-    }
-
-    /** The load's colour, a little different from its neighbour so the loads read apart. */
-    cardboard(k) {
-        const color = new THREE.Color(LOAD_COLOR);
-        color.offsetHSL(0, 0, ((k * 37) % 7 - 3) * 0.012);
-        return color;
     }
 
     /** Draws every part of a kind at once, one instance each. */
@@ -521,6 +420,7 @@ export class Plan3D {
             });
             mesh.castShadow = mesh.receiveShadow = true;
             this.content.add(mesh);
+            if (kind === 'loads') this.loads = { mesh, parts: list };
         });
     }
 
@@ -728,14 +628,35 @@ export class Plan3D {
         this.canvas.addEventListener('pointerdown', (event) => {
             down = [event.clientX, event.clientY];
             this.flight = null;
+            // A load taken with the mouse is carried, and the view stops turning meanwhile.
+            const label = this.onCarry && event.button === 0 ? this.loadAt(event) : null;
+            if (label) {
+                this.carry = { ...label, moved: false };
+                this.controls.enabled = false;
+            }
         });
         this.canvas.addEventListener('pointerup', (event) => {
+            const moved = down && Math.hypot(event.clientX - down[0], event.clientY - down[1]) > 5;
+            if (this.carry) {
+                const carried = this.carry;
+                this.endCarry();
+                if (moved) {
+                    const target = this.hitAt(event);
+                    if (target) this.onCarry(carried.label, target);
+                    return;
+                }
+            }
             // A drag turns the view; only a click selects.
-            if (!down || Math.hypot(event.clientX - down[0], event.clientY - down[1]) > 5) return;
+            if (!down || moved) return;
             const item = this.hitAt(event);
             if (this.onSelect) this.onSelect(item ? item.id : null);
         });
+        this.canvas.addEventListener('pointercancel', () => this.endCarry());
         this.canvas.addEventListener('pointermove', (event) => {
+            if (this.carry) {
+                this.carryTo(event, down);
+                return;
+            }
             if (event.pointerType !== 'mouse' || event.buttons) return;
             this.hover(event);
         });
@@ -752,6 +673,59 @@ export class Plan3D {
                 this.onDrop(this.hitAt(event), event);
             });
         }
+    }
+
+    /** The load under the pointer, with the location it stands in; null on anything else. */
+    loadAt(event) {
+        if (!this.loads) return null;
+        const rect = this.canvas.getBoundingClientRect();
+        const raycaster = new THREE.Raycaster();
+        raycaster.setFromCamera(new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1,
+                                                  -((event.clientY - rect.top) / rect.height) * 2 + 1), this.camera);
+        const hit = raycaster.intersectObject(this.loads.mesh, false)[0];
+        const part = hit ? this.loads.parts[hit.instanceId] : null;
+        return part && part.label ? { label: part.label, from: part.id } : null;
+    }
+
+    /** The carried load follows the pointer on the floor, and the element it would land on is outlined. */
+    carryTo(event, down) {
+        if (!this.carry.moved && Math.hypot(event.clientX - down[0], event.clientY - down[1]) <= 5) return;
+        this.carry.moved = true;
+        this.tip.hidden = true;
+        this.canvas.style.cursor = 'grabbing';
+        if (!this.ghost) {
+            this.ghost = new THREE.Mesh(this.box(), new THREE.MeshBasicMaterial({
+                color: this.palette.selected, transparent: true, opacity: 0.45, depthTest: false }));
+            this.ghost.scale.set(1.1, 1.0, 0.95);
+            this.ghost.renderOrder = ON_TOP;
+            this.landing = new THREE.LineSegments(new THREE.EdgesGeometry(this.box()),
+                new THREE.LineBasicMaterial({ color: this.palette.selected, depthTest: false }));
+            this.landing.matrixAutoUpdate = false;
+            this.landing.renderOrder = ON_TOP;
+            this.scene.add(this.ghost, this.landing);
+        }
+        const rect = this.canvas.getBoundingClientRect();
+        const raycaster = new THREE.Raycaster();
+        raycaster.setFromCamera(new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1,
+                                                  -((event.clientY - rect.top) / rect.height) * 2 + 1), this.camera);
+        const spot = raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+        this.ghost.visible = Boolean(spot);
+        if (spot) this.ghost.position.copy(spot);
+        const target = this.hitAt(event);
+        const hit = target ? this.pickables.find((one) => one.userData.id === target.id) : null;
+        this.landing.visible = Boolean(hit);
+        if (hit) {
+            hit.updateMatrixWorld(true);
+            this.landing.matrix.copy(hit.matrixWorld).multiply(new THREE.Matrix4().makeScale(1.04, 1.04, 1.04));
+        }
+    }
+
+    endCarry() {
+        this.carry = null;
+        if (this.controls) this.controls.enabled = true;
+        if (this.canvas) this.canvas.style.cursor = '';
+        if (this.ghost) this.ghost.visible = false;
+        if (this.landing) this.landing.visible = false;
     }
 
     hover(event) {
