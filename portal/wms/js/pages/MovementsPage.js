@@ -195,17 +195,11 @@ export async function mountMovements(host, { go, view }) {
             </form>`;
         const form = panel.querySelector('#swapForm');
         form.querySelector('#swapCancel').addEventListener('click', () => contents(null));
-        form.addEventListener('submit', async (event) => {
+        form.addEventListener('submit', (event) => {
             event.preventDefault();
-            try {
-                const made = await WmsService.swap({ first_label: first, second_label: form.elements.second.value,
-                                                     vehicle_id: chosenVehicle() });
-                notify(`Intercambio hecho.${tripsText(made)}`, 'success');
-            } catch (error) {
-                notify(errorText(error, 'El servicio no respondió: nada se movió.'), 'error');
-                return;
-            }
-            await reload();
+            confirmMove(form, 'Intercambiando…', () => WmsService.swap({
+                first_label: first, second_label: form.elements.second.value, vehicle_id: chosenVehicle() }),
+            (made) => `Intercambio hecho.${tripsText(made)}`);
         });
     }
 
@@ -229,20 +223,39 @@ export async function mountMovements(host, { go, view }) {
             </form>`;
         const form = panel.querySelector('#moveForm');
         form.querySelector('#moveCancel').addEventListener('click', () => contents(null));
-        form.addEventListener('submit', async (event) => {
+        form.addEventListener('submit', (event) => {
             event.preventDefault();
             const quantity = Number(String(form.elements.quantity.value).replace(',', '.'));
             if (!(quantity > 0)) return;
-            try {
-                const made = await WmsService.move({ from_label: origin, to_label: form.elements.to.value, sku: item.sku,
-                                                     lot: item.lot, quantity, vehicle_id: chosenVehicle() });
-                notify(`Movido.${tripsText(made)}`, 'success');
-            } catch (error) {
-                notify(errorText(error, 'El servicio no respondió: nada se movió.'), 'error');
-                return;
-            }
-            await reload();
+            confirmMove(form, 'Moviendo…', () => WmsService.move({
+                from_label: origin, to_label: form.elements.to.value, sku: item.sku, lot: item.lot, quantity,
+                vehicle_id: chosenVehicle() }), (made) => `Movido.${tripsText(made)}`);
         });
+    }
+
+    /**
+     * Sends a move or a swap once: the form is locked from the click until the
+     * warehouse is read again, so a second click cannot send it twice while
+     * the answer or the reload takes its time.
+     */
+    async function confirmMove(form, busyLabel, send, said) {
+        if (form.dataset.sending) return;
+        form.dataset.sending = '1';
+        // The busy state first: it remembers the button as it was, enabled.
+        const done = window.SD_UI.setButtonBusy(form.querySelector('[type="submit"]'), busyLabel);
+        form.querySelectorAll('button, input, select').forEach((field) => { field.disabled = true; });
+        try {
+            const made = await send();
+            notify(said(made), 'success');
+        } catch (error) {
+            notify(errorText(error, 'El servicio no respondió: nada se movió.'), 'error');
+            delete form.dataset.sending;
+            form.querySelectorAll('button, input, select').forEach((field) => { field.disabled = false; });
+            done();
+            return;
+        }
+        panel.innerHTML = '<p class="muted">Hecho. Actualizando el almacén…</p>';
+        await reload();
     }
 
     const svg = host.querySelector('#planHost svg');

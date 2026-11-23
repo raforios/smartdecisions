@@ -89,8 +89,9 @@ export class PlanEditor {
      * @param {HTMLElement} options.host - Where the SVG goes.
      * @param {number} options.width - The plan's width, in metres.
      * @param {number} options.length - The plan's length, in metres.
-     * @param {Function} options.look - item → {fill, stroke, label, sub, kind, used}; an
-     *     element's `#rrggbb` fill is drawn light, and `used` (0 to 100) fills it in that colour.
+     * @param {Function} options.look - item → {fill, stroke, label, sub, kind, used, glow}; an
+     *     element's `#rrggbb` fill is drawn light, `used` (0 to 100) fills it in that colour,
+     *     and `glow` makes it pulse: what the page wants seen at once.
      * @param {boolean} [options.readOnly]
      * @param {Function} [options.onSelect] - item | null.
      * @param {Function} [options.onDrop] - (item, x, y) after a valid drop.
@@ -322,6 +323,7 @@ export class PlanEditor {
         const classes = ['plan-item', `is-${look.kind}`];
         if (item.id === this.selectedId) classes.push('is-selected');
         if (blocked) classes.push('is-blocked');
+        if (look.glow) classes.push('is-glowing');
         const centre = centreOf(item);
         const group = node('g', { class: classes.join(' '), tabindex: this.readOnly ? -1 : 0,
                                   'data-id': item.id,

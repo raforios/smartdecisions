@@ -84,7 +84,7 @@ export function reasonText(code) {
     return (ERRORS[code] || 'No entró').replace(/\.$/, '');
 }
 
-async function call(path, options = {}) {
+async function ask(path, options = {}) {
     const headers = Object.assign(
         { Accept: 'application/json' },
         options.body ? { 'Content-Type': 'application/json' } : {},
@@ -107,6 +107,33 @@ async function call(path, options = {}) {
         throw error;
     }
     return payload;
+}
+
+// What changes only when someone edits the layout: the facilities, their
+// warehouses, the kinds of element, the coding and a warehouse's plan. Every
+// page reads them again, and each read is a round trip; kept for a few
+// minutes, a page reads only what moves (stock, receipts, orders). Any change
+// sent to the service forgets them all, so the user's own edits show at once;
+// another user's, within those minutes at most.
+const KEPT_READS = [/^\/facilities$/, /^\/facilities\/[^/]+\/warehouses$/, /^\/element-types$/, /^\/coding$/,
+                    /^\/warehouses\/[^/]+\/layout$/];
+const KEEP_MS = 3 * 60000;
+const kept = new Map();
+
+/** A call to the service; the reads above come from what was kept while it is fresh. */
+function call(path, options = {}) {
+    if ((options.method || 'GET').toUpperCase() !== 'GET') {
+        kept.clear();
+        return ask(path, options);
+    }
+    if (!KEPT_READS.some((pattern) => pattern.test(path))) return ask(path, options);
+    const hit = kept.get(path);
+    if (hit && Date.now() - hit.at < KEEP_MS) return hit.answer;
+    // The promise is kept, so two parts of a page asking at once share one round trip.
+    const answer = ask(path, options);
+    kept.set(path, { at: Date.now(), answer });
+    answer.catch(() => kept.delete(path));
+    return answer;
 }
 
 const send = (method, body) => ({ method, body: JSON.stringify(body) });

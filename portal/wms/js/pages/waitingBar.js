@@ -20,12 +20,15 @@ export function waitingBar(warehouse, text) {
 
 /** The click: runs what waits and says what ran. */
 export function wireWaiting(host, warehouse, reload) {
-    host.querySelector('#runWaiting')?.addEventListener('click', async () => {
+    host.querySelector('#runWaiting')?.addEventListener('click', async (event) => {
+        // Locked until the page is read again: a second click would run it twice.
+        const done = window.SD_UI.setButtonBusy(event.currentTarget, 'Ejecutando…');
         let ran;
         try {
             ran = await WmsService.runWaiting(warehouse.id);
         } catch (error) {
             notify(errorText(error, 'El servicio no respondió: no se ejecutó nada.'), 'error');
+            done();
             return;
         }
         notify(`Ejecutado: ${ran.receipts} ingreso(s) ubicados y ${ran.orders} salida(s) retiradas`

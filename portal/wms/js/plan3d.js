@@ -129,6 +129,9 @@ export class Plan3D {
             this.frame = requestAnimationFrame(loop);
             if (this.host.hidden) return;
             this.tween();
+            // What the page points out pulses, as on the 2D plan.
+            const beat = 0.12 + 0.22 * Math.abs(Math.sin(performance.now() / 420));
+            (this.pulse || []).forEach((material) => { material.opacity = beat; });
             this.controls.update();
             this.renderer.render(this.scene, this.camera);
         };
@@ -491,6 +494,7 @@ export class Plan3D {
     /** The elements the page points out, outlined in the plan's colour for them. */
     drawMarks() {
         const marked = new Set(this.extras.marked);
+        this.pulse = [];
         this.pickables.filter((hit) => marked.has(hit.userData.id)).forEach((hit) => {
             hit.updateMatrixWorld(true);
             const matrix = hit.matrixWorld.clone().multiply(new THREE.Matrix4().makeScale(1.03, 1.03, 1.03));
@@ -498,6 +502,7 @@ export class Plan3D {
                 new THREE.LineBasicMaterial({ color: this.palette.selected, depthTest: false }));
             const glow = new THREE.Mesh(this.box(), new THREE.MeshBasicMaterial({
                 color: this.palette.selected, transparent: true, opacity: 0.18, depthWrite: false }));
+            this.pulse.push(glow.material);
             [outline, glow].forEach((shape) => {
                 shape.matrixAutoUpdate = false;
                 shape.matrix.copy(matrix);

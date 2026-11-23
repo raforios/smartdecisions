@@ -45,7 +45,8 @@ function linesMarkup(receipt) {
                 ${line.packages ? `<span class="muted small">(${line.packages} paq. + ${line.units} u.)</span>` : ''}</span>
             ${pending > 0 ? `<span class="badge badge-warn">${pending} u. ${waits}</span>` : ''}
             ${line.placements?.length ? `<p class="placed-in">Ubicado en: ${line.placements.map((part) =>
-                `<span class="code">${escapeHtml(part.code)}</span> ${part.quantity}`).join(' · ')}</p>` : ''}
+                `<span class="code" data-label="${escapeHtml(part.label_id)}" title="Ver en el plano">${escapeHtml(part.code)}</span> ${
+                    part.quantity}`).join(' · ')}</p>` : ''}
         </div>`;
     }).join('')}</div>`;
 }
@@ -70,7 +71,10 @@ export async function mountInbound(host, { go, view }) {
         WmsService.listInbound(current.id).then((answer) => answer.items)]);
     const warehouse = layout.warehouse;
     const byLabel = new Map(stock.locations.map((one) => [one.label_id, one]));
-    let selectedId = sessionStorage.getItem('wms_receipt');
+    // The receipt chosen before; on a first visit the latest one, so where it went shows at once.
+    // An empty value is the user's own choice of none.
+    const latest = [...receipts].sort((one, other) => String(other.received_at).localeCompare(String(one.received_at)))[0];
+    let selectedId = sessionStorage.getItem('wms_receipt') ?? latest?.request_id ?? '';
     let receipt = receipts.find((one) => one.request_id === selectedId) || null;
     const waiting = receipts.filter(isWaiting).length;
 
@@ -114,7 +118,7 @@ export async function mountInbound(host, { go, view }) {
         outline: warehouse.outline, locked: true,
         look: (item) => (item.entity === 'AISLE'
             ? { kind: 'aisle', fill: 'var(--plan-aisle)', stroke: 'var(--plan-aisle-line)', label: aislePart(layout.coding, item) }
-            : { kind: 'element', fill: typeOf(item).color,
+            : { kind: 'element', fill: typeOf(item).color, glow: placedHere(item),
                 stroke: placedHere(item) || holds(item) ? 'var(--plan-selected)' : 'var(--plan-element-line)',
                 label: `${planLabel(warehouse, layout.coding, item.code)}${placedHere(item) ? ' ◆' : holds(item) ? ' ●' : ''}`,
                 used: occupancyOf(item, byLabel).average, title: occupancyTitle(item, byLabel) }),
@@ -129,9 +133,12 @@ export async function mountInbound(host, { go, view }) {
             panel.innerHTML = '<p class="muted">Selecciona un elemento para ver qué guarda.</p>';
             return;
         }
+        // The locations the selected receipt placed something in stand out.
+        const placed = new Set((receipt?.lines || []).flatMap((line) => (line.placements || []).map((part) => part.label_id)));
         panel.innerHTML = `<h3>${escapeHtml(typeOf(item).name || '')}</h3>${item.locations.map((spot) => {
             const held = byLabel.get(spot.label_id);
-            return `<p class="panel-label">${escapeHtml(spot.code)}${held ? ` · ${held.used_volume_pct}% lleno` : ''}</p>
+            return `<p class="panel-label${placed.has(spot.label_id) ? ' is-placed' : ''}">${escapeHtml(spot.code)}${
+                held ? ` · ${held.used_volume_pct}% lleno` : ''}${placed.has(spot.label_id) ? ' · aquí quedó el ingreso' : ''}</p>
                 ${held ? `<ul class="change-list">${held.items.map((one) => `<li><strong>${productMarkup(one)}</strong>
                     ${one.lot ? `lote ${escapeHtml(one.lot)}` : ''}${one.expiry_date ? ` · vence ${escapeHtml(one.expiry_date)}` : ''}
                     · ${one.quantity} u.</li>`).join('')}</ul>`
@@ -143,12 +150,24 @@ export async function mountInbound(host, { go, view }) {
     host.querySelector('#receiptRows').addEventListener('click', (event) => {
         const row = event.target.closest('tr[data-id]');
         if (!row) return;
-        selectedId = row.dataset.id;
+        // A second click on the same receipt closes it.
+        selectedId = row.dataset.id === selectedId ? '' : row.dataset.id;
         sessionStorage.setItem('wms_receipt', selectedId);
-        receipt = receipts.find((one) => one.request_id === selectedId);
+        receipt = receipts.find((one) => one.request_id === selectedId) || null;
         host.querySelector('#receiptRows').innerHTML = receiptsMarkup(receipts, selectedId);
         host.querySelector('#receiptLines').innerHTML = linesMarkup(receipt);
         editor.render();
+        contents(items.find((one) => one.id === editor.selectedId) || null);
+    });
+    // A location where a line was placed, clicked: its element chosen on the plan, with what it holds.
+    host.querySelector('#receiptLines').addEventListener('click', (event) => {
+        const code = event.target.closest('.code[data-label]');
+        if (!code) return;
+        const element = items.find((one) => one.entity === 'ELEMENT'
+            && one.locations.some((spot) => spot.label_id === code.dataset.label));
+        if (!element) return;
+        editor.select(element.id);
+        host.querySelector('.plan-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
     host.querySelector('#warehousePick').addEventListener('change', (event) => {
         selection.warehouse = event.target.value;
