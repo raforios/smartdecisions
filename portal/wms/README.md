@@ -10,9 +10,8 @@ its walls drawn and enforced, and each element carries the height of each
 of its levels. «Crear el ejemplo» creates the sample facility, its three
 warehouses and the inside of the first one on the service.
 
-Published at `https://wms-vender.com` (also `www.wms-vender.com`), VENDER's look, and at
-`https://wms.bearsoft.com.bo`, BearSoft's look — the same CloudFront `E3DFC400U5HW7L`; the
-domain picks the look (`js/brand.js`).
+Published at `https://wms-vender.com` and every `*.wms-vender.com` (`www`, `proani`…), with
+VENDER's look (CloudFront `E3DFC400U5HW7L`); the domain picks the look (`js/brand.js`).
 
 Leaflet 1.9.4 comes from cdnjs (`index.html`): satellite imagery from Esri
 to mark the ground, OpenStreetMap as the other base layer.

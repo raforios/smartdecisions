@@ -4,15 +4,20 @@
  * (`/me`); it is remembered, so the sign-in page and the first paint of the
  * next visit already look right, and the demo's entry (`vender.html`) sets
  * it before anyone signs in. Each of the two domains has its own look, over
- * all of that: wms-vender.com is VENDER's and wms.bearsoft.com.bo is
- * BearSoft's, whoever signs in. The colours live in css/brand-vender.css;
+ * all of that: wms-vender.com and its subdomains are VENDER's and
+ * wms.bearsoft.com.bo is BearSoft's, whoever signs in. The colours live in css/brand-vender.css;
  * here only the switch, the logo and the tab icon.
  */
 const STORAGE_KEY = 'wms_brand';
 const DEFAULT_BRAND = 'BEARSOFT';
-// The look each domain shows; the first paint of index.html and login.html reads the same names.
-const DOMAIN_LOOKS = { 'wms-vender.com': 'VENDER', 'www.wms-vender.com': 'VENDER', 'wms.bearsoft.com.bo': 'BEARSOFT' };
-const domainBrand = () => DOMAIN_LOOKS[window.location.hostname] || null;
+// The look each domain shows: VENDER's on wms-vender.com and every client's subdomain of it
+// (proani.wms-vender.com…), BearSoft's on wms.bearsoft.com.bo. The first paint of index.html and
+// login.html reads the same rule.
+const domainBrand = () => {
+    const host = window.location.hostname;
+    if (/(^|\.)wms-vender\.com$/.test(host)) return 'VENDER';
+    return host === 'wms.bearsoft.com.bo' ? 'BEARSOFT' : null;
+};
 const LOOKS = {
     VENDER: { logo: 'assets/vender-logo.png',
               icons: { '32x32': 'assets/vender-favicon-32.png', '64x64': 'assets/vender-favicon-64.png' } }
