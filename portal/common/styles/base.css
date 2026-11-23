@@ -434,6 +434,26 @@ main p, main li { font-size: var(--fs-text); }
     .session-chip { display: none; }
 }
 
+/* The notice of a newer version, at the foot of a module page (common/js/session/newVersion.js). */
+.sd-update-bar {
+    position: fixed;
+    left: 50%;
+    bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    max-width: calc(100% - 2rem);
+    padding: 0.7rem 0.9rem 0.7rem 1.1rem;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-lg);
+    font-size: var(--fs-text);
+}
+
 /* --- "Tu actividad": what the account already has, above the modules ------ */
 .activity-card { margin-bottom: 1.75rem; }
 

@@ -47,6 +47,7 @@ corriendo el `SettingsPage.js` anterior después de desplegar.
 
 ```bash
 cd portal/billing
+printf '{"version": "%s"}\n' "$(date -u +%Y%m%dT%H%M%SZ)" > version.json
 aws s3 sync . s3://bearsoft-smartbilling-portal/ --exclude README.md --exclude ".*" \
     --cache-control no-cache --profile deploy_ml --no-progress
 aws cloudfront create-invalidation --distribution-id EWVWU4A03ZZ4Z \
@@ -61,8 +62,16 @@ Bucket `bearsoft-wms-portal`, distribución `E3DFC400U5HW7L`
 `deploy_ml`. Igual que SmartBilling: módulos ES con `--cache-control no-cache`.
 El symlink `common` se sube como carpeta (`aws s3 sync` sigue symlinks).
 
+**`version.json` en cada publicación (SmartBilling y WMS).** Lleva la fecha y
+hora de la publicación; el portal abierto lo compara cada 5 minutos y al
+volver a la pestaña (`common/js/session/newVersion.js`) y, si cambió, ofrece
+recargar. Se escribe antes del `sync`, nunca se versiona (`.gitignore`), y
+publicar sin escribirlo deja a las pestañas abiertas con el código anterior
+sin aviso.
+
 ```bash
 cd portal/wms
+printf '{"version": "%s"}\n' "$(date -u +%Y%m%dT%H%M%SZ)" > version.json
 aws s3 sync . s3://bearsoft-wms-portal/ --exclude README.md --exclude ".*" --exclude "*/.*" \
     --cache-control no-cache --profile deploy_ml --no-progress
 aws cloudfront create-invalidation --distribution-id E3DFC400U5HW7L \

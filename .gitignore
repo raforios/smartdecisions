@@ -61,3 +61,5 @@ idea/*
 
 # PACTO GLOBAL
 pacto_global/*
+# Written by each portal deploy: the version an open tab compares with.
+portal/*/version.json

@@ -6,6 +6,7 @@
  */
 import { clearSession, getEmail, getRole, isTokenExpired } from '../common/js/session/auth.js';
 import { mountSessionChip } from '../common/js/session/countdown.js';
+import { watchNewVersion } from '../common/js/session/newVersion.js';
 import { applyBrand, rememberedBrand } from './brand.js';
 import { LOGIN_PATH } from './config.js';
 import { escapeHtml } from './ui.js';
@@ -142,6 +143,7 @@ const start = async () => {
     closeMenu = frame.closeMenu;
     frame.topbar.querySelector('#logoutButton').addEventListener('click', logout);
     mountSessionChip('sessionChip');
+    watchNewVersion('WMS');
     // The frame was drawn with BearSoft's logo: the remembered look first, then the company's.
     applyBrand(rememberedBrand());
     // Without an answer the remembered look stays; nothing else depends on it.
