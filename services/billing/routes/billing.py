@@ -280,7 +280,7 @@ async def receive_purchase_endpoint(
     current_user: str = Depends(get_current_user)
 ) -> PurchaseNoteOut:
     ''' Endpoint to record a delivery from a supplier. '''
-    message = f'Shop {owner} received a delivery from {note.supplier_name}.'
+    message = f'Shop {owner} received a delivery from supplier {note.supplier_id}.'
     logger.info(message)
     return await receive_purchase_controller(
         db = db, owner = owner, note = note,
