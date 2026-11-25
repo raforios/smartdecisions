@@ -29,6 +29,7 @@ from controllers.common import (
     API_ORIGIN,
     CompanionSpec,
     load_sales_frame,
+    retire_replaced_file,
     rows_frame,
     store_companion
 )
@@ -37,6 +38,7 @@ from controllers.sales_load import create_sales_dataset, push_sales
 from controllers.stock import SPEC as STOCK
 from controllers.visits import SPEC as VISITS
 from schemas.channels import (
+    CollectionsLiveSchema,
     CollectionsPushSchema,
     ObjectivesPushSchema,
     SalesPushSchema,
@@ -49,6 +51,7 @@ from schemas.channels import (
 )
 from schemas.commercial import (
     CollectionsResponse,
+    CollectionsSummary,
     ObjectivesResponse,
     IngestResponse,
     PurchasesResponse,
@@ -62,6 +65,7 @@ from services.objectives_load import prepare_rows as prepare_objectives
 from services.objectives_load import validate_rows as validate_objectives
 from services.commercial import fill_product_ids
 from services.commercial_utils import (
+    attach_to_dataset,
     get_owned_dataset,
     list_datasets_for_owner,
     read_stored_frame
@@ -680,11 +684,37 @@ async def live_purchases_controller(
                        pipeline = (fill_product_ids, validate_purchases, auth_token))
 
 
+def _clear_collections(
+    dynamodb_resource: ServiceResource,
+    dataset: dict[str, Any],
+    auth_token: str
+) -> CollectionsResponse:
+    '''
+        Leaves the dataset with no payments and removes their file through FILES.
+
+        Args:
+            dynamodb_resource (ServiceResource): The DynamoDB resource.
+            dataset (dict[str, Any]): The dataset.
+            auth_token (str): The caller's Authorization header, forwarded to FILES.
+
+        Returns:
+            CollectionsResponse: The dataset with nothing collected.
+    '''
+    name = COLLECTIONS.name
+    attach_to_dataset(dynamodb_resource = dynamodb_resource,
+                      dataset_id = str(dataset['dataset_id']),
+                      payload = {f'{name}_s3_key': None,
+                                 f'{name}_summary': CollectionsSummary().model_dump(),
+                                 f'{name}_issues': []})
+    retire_replaced_file(dataset.get(f'{name}_s3_key'), auth_token)
+    return CollectionsResponse(dataset_id = str(dataset['dataset_id']), status = 'validated')
+
+
 @handle_service_errors('COMMERCIAL')
 @audit_event('COMMERCIAL', 'Collections', 'UPLOAD')
 async def live_collections_controller(
     dynamodb_resource: ServiceResource,
-    push: CollectionsPushSchema,
+    push: CollectionsLiveSchema,
     current_user: str,
     auth_token: str,
     request: Request # pylint: disable=unused-argument
@@ -693,11 +723,12 @@ async def live_collections_controller(
         The payments SmartBilling collects, into the latest dataset, so
         Receivables reads what is really owed. SmartBilling sends every active
         payment of the shop each time, replacing the previous ones, so a
-        cancelled payment leaves without a message of its own.
+        cancelled payment leaves without a message of its own, and an empty
+        photo leaves the dataset with no payments.
 
         Args:
             dynamodb_resource (ServiceResource): The DynamoDB resource.
-            push (CollectionsPushSchema): Mode and rows.
+            push (CollectionsLiveSchema): The whole photo of the payments.
             current_user (str): Authenticated caller, owner of the dataset.
             auth_token (str): The caller's Authorization header, forwarded to FILES.
             request (Request): Incoming request, used by the decorators.
@@ -708,6 +739,8 @@ async def live_collections_controller(
     dataset = _latest_owned(dynamodb_resource, current_user)
     if dataset is None:
         return CollectionsResponse(dataset_id = '', status = 'failed')
+    if not push.rows:
+        return _clear_collections(dynamodb_resource, dataset, auth_token)
     return await _push(dynamodb_resource = dynamodb_resource, dataset = dataset, push = push,
                        spec = COLLECTIONS,
                        pipeline = (lambda frame: frame, validate_collections, auth_token))

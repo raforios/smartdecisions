@@ -92,15 +92,13 @@ def share_collections(
 ) -> None:
     '''
         Sends the photo of the shop's payments to SmartDecisions, when the
-        shop wants it. With no payment left there is nothing to send: the
-        contract asks for at least one row.
+        shop wants it; empty too, so the last payment cancelled leaves
+        SmartDecisions with none, as it leaves the shop.
 
         Args:
             db (Session): The database session.
             owner (str): The shop.
             request (Request | None): The incoming request, for the token.
     '''
-    rows = collection_rows(db, owner)
-    if rows:
-        share_if_wanted(db, owner, request,
-                        (LIVE_QUEUE_URL, COLLECTIONS_PATH, {'mode': REPLACE, 'rows': rows}))
+    share_if_wanted(db, owner, request, (LIVE_QUEUE_URL, COLLECTIONS_PATH,
+                                         {'mode': REPLACE, 'rows': collection_rows(db, owner)}))

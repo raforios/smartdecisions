@@ -30,6 +30,7 @@ from controllers.channels import (
     push_visits_controller
 )
 from schemas.channels import (
+    CollectionsLiveSchema,
     CollectionsPushSchema,
     PurchasesPushSchema,
     ObjectivesPushSchema,
@@ -285,12 +286,13 @@ async def live_purchases_endpoint(
     description = (
         'For a system that collects the credit sales —SmartBilling—: every '
         'active payment of the company goes to its most recent dataset, with '
-        'REPLACE, so a cancelled payment simply stops being there.'
+        'REPLACE, so a cancelled payment simply stops being there; an empty '
+        'photo leaves the dataset with no payments.'
     )
 )
 async def live_collections_endpoint(
     request: Request,
-    push: CollectionsPushSchema,
+    push: CollectionsLiveSchema,
     dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
     authorization: str = Header(None),
     current_user: str = Depends(get_current_owner)

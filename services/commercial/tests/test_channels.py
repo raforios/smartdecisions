@@ -22,6 +22,7 @@ from controllers import stock as stock_controllers
 from services.load_files import read_file
 from schemas.channels import (
     CollectionRowSchema,
+    CollectionsLiveSchema,
     SaleRowSchema,
     SalesPushSchema,
     SalesRowsSchema,
@@ -774,6 +775,24 @@ def test_live_sales_go_to_the_latest_dataset_or_create_one(monkeypatch: pytest.M
     assert calls == [('push', 'ds-1', LoadMode.APPEND), ('create', 1)]
 
 
+def test_an_empty_photo_of_payments_leaves_the_dataset_with_none(
+    monkeypatch: pytest.MonkeyPatch
+):
+    '''The last payment cancelled in SmartBilling: the dataset keeps no payments either.'''
+    attached, retired = [], []
+    monkeypatch.setattr(channels, '_latest_owned',
+                        lambda *_args: {'dataset_id': 'DS-1', 'collections_s3_key': 'old.csv'})
+    monkeypatch.setattr(channels, 'attach_to_dataset',
+                        lambda **kwargs: attached.append(kwargs['payload']))
+    monkeypatch.setattr(channels, 'retire_replaced_file',
+                        lambda key, _token: retired.append(key))
+    answer = asyncio.run(channels.live_collections_controller(
+        dynamodb_resource = None, push = CollectionsLiveSchema(), current_user = OWNER,
+        auth_token = 'Bearer t', request = None))
+    assert (answer.dataset_id, answer.status) == ('DS-1', 'validated')
+    assert attached[0]['collections_s3_key'] is None and retired == ['old.csv']
+
+
 def test_live_stock_purchases_and_collections_go_to_the_latest_dataset(
     monkeypatch: pytest.MonkeyPatch
 ):
@@ -796,7 +815,7 @@ def test_live_stock_purchases_and_collections_go_to_the_latest_dataset(
         purchase_date = '2026-11-08', supplier = 'Droguería', product_id = 'P1',
         product_name = 'Leche', quantity = 5, unit_cost = 7, currency = 'BOB')])
 
-    collections = CollectionsPushSchema(mode = LoadMode.REPLACE, rows = [CollectionRowSchema(
+    collections = CollectionsLiveSchema(rows = [CollectionRowSchema(
         order_id = 'A-000001', payment_date = '2026-11-08', paid_amount = 100)])
 
     def _call(

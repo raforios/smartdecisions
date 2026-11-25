@@ -178,6 +178,16 @@ class CollectionsPushSchema(BaseModel):
     rows: list[CollectionRowSchema] = Field(..., min_length = 1)
 
 
+class CollectionsLiveSchema(BaseModel):
+    '''
+        Every active payment SmartBilling holds of the company's credit sales:
+        the whole photo, which replaces the stored one. It may come empty —the
+        last payment was cancelled— and then the company has no payments.
+    '''
+    mode: LoadMode = LoadMode.REPLACE
+    rows: list[CollectionRowSchema] = Field(default_factory = list)
+
+
 class ObjectivesPushSchema(BaseModel):
     """
         The monthly objectives an ERP posts for a sales dataset.

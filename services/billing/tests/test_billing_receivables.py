@@ -231,6 +231,23 @@ def test_the_payments_of_a_credit_sale_reach_smartdecisions_as_one_photo(db):
         (billing_bridge_collections.COLLECTIONS_PATH, {'mode': 'REPLACE', 'rows': rows})]
 
 
+def test_the_last_payment_cancelled_leaves_an_empty_photo(db):
+    '''SmartDecisions is told there is nothing collected, as the shop holds it.'''
+    _stocked(db)
+    sale = billing_sales.issue_sale(db, OWNER, SaleNoteIn(
+        lines = [SaleLineIn(sku = 'PARA500', quantity = 2)], buyer = BUYER,
+        payments = [Payment(method = CREDIT, amount = 12.0)],
+        installments = [InstallmentIn(due_date = _days(15), amount = 12.0)]), CASHIER)
+    account = billing_receivables.collect(db, OWNER, sale.receivable_id,
+                                          CollectionIn(installment_number = 1, amount = 4.0),
+                                          CASHIER)
+    billing_receivables.cancel_collection(db, OWNER, account.collections[0].collection_id,
+                                          CASHIER)
+    _switch(db, True)
+    queued = _shared(billing_bridge_collections.share_collections, db)
+    assert [call[1]['body'] for call in queued] == [{'mode': 'REPLACE', 'rows': []}]
+
+
 def test_the_receivable_controllers_return_their_models(db):
     '''Each endpoint returns its model; collecting and cancelling are audited.'''
     sale = _credit_sale(db)
