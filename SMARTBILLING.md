@@ -104,8 +104,16 @@ venta o de la devolución abierta; aviso al comprador por correo.
   nota A-000001, kárdex, cierre con diferencia 0, Cajas y Tablero. Arreglado
   en el camino: la recepción respondía 500 (log con un campo que ya no
   existe), el ticket mostraba la forma de pago en código y el kárdex el id del
-  lote en vez de su código. Siguen el 10 (flujo completo de punta a punta, con los envíos a COMMERCIAL
-  y FINANCE) y el 11 (volver a probar con el SIN en el piloto lo que ya
+  lote en vez de su código. **Paso 10 hecho el 25-nov:** los envíos a
+  COMMERCIAL (ventas, productos, compras, stock) y a FINANCE llegan, y los
+  cobros de las ventas a crédito viajan como una foto que reemplaza a la
+  anterior (`/collections/live`), con el pago inicial incluido y también
+  vacía, para que COMMERCIAL sea reflejo de BILLING. Probado en vivo con la
+  nota A-000002 (Bs 20 al contado y Bs 40 en dos cuotas): venta, cobro de una
+  cuota y su anulación, y en cada paso COMMERCIAL guardó la foto nueva y borró
+  la anterior. Arreglado en el camino: tres acciones de auditoría pasaban los
+  15 caracteres de EVENTS y la anulación de un cobro quedaba sin registro.
+  Sigue el 11 (volver a probar con el SIN en el piloto lo que ya
   funcionaba: emisión, anulación y su reversión, notas, contingencia
   automática y paquetes).
 
