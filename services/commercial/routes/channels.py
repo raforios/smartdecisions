@@ -12,6 +12,7 @@ from core.db_connection import GET_DB_DEPENDENCY
 from core.logger_config import custom_logger as logger
 from core.security import get_current_owner
 from controllers.channels import (
+    live_collections_controller,
     live_purchases_controller,
     live_sales_controller,
     live_stock_controller,
@@ -274,6 +275,34 @@ async def live_purchases_endpoint(
     return await live_purchases_controller(dynamodb_resource = dynamodb_resource, push = push,
                                            current_user = current_user,
                                            auth_token = authorization, request = request)
+
+
+@router.post(
+    '/collections/live',
+    response_model = CollectionsResponse,
+    status_code = status.HTTP_200_OK,
+    summary = 'Payments as they are collected',
+    description = (
+        'For a system that collects the credit sales —SmartBilling—: every '
+        'active payment of the company goes to its most recent dataset, with '
+        'REPLACE, so a cancelled payment simply stops being there.'
+    )
+)
+async def live_collections_endpoint(
+    request: Request,
+    push: CollectionsPushSchema,
+    dynamodb_resource: ServiceResource = Depends(GET_DB_DEPENDENCY),
+    authorization: str = Header(None),
+    current_user: str = Depends(get_current_owner)
+) -> CollectionsResponse:
+    '''
+        Endpoint receiving the live payments.
+    '''
+    message = f'User: {current_user}. Receiving {len(push.rows)} live payment(s).'
+    logger.info(message)
+    return await live_collections_controller(dynamodb_resource = dynamodb_resource, push = push,
+                                             current_user = current_user,
+                                             auth_token = authorization, request = request)
 
 
 @router.post(

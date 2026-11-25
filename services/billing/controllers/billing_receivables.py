@@ -13,6 +13,7 @@ from core.utils import audit_event, handle_service_errors
 from schemas.billing_cash import AccountStatus
 from schemas.billing_receivables import CollectionIn, ReceivableOut, ReceivablesResponse
 from services import billing_receivables
+from services.billing_bridge_collections import share_collections
 
 SERVICE = 'BILLING'
 
@@ -52,14 +53,17 @@ async def collect_controller(
     db: Session,
     owner: str,
     target: tuple[str, CollectionIn],
-    request: Request, # pylint: disable=unused-argument
+    request: Request,
     current_user: str
 ) -> ReceivableOut:
     '''
-        Collects an instalment at the collector's till.
+        Collects an instalment at the collector's till, and hands the
+        shop's payments to SmartDecisions when the shop wants it.
     '''
     receivable_id, collection = target
-    return billing_receivables.collect(db, owner, receivable_id, collection, current_user)
+    receivable = billing_receivables.collect(db, owner, receivable_id, collection, current_user)
+    share_collections(db, owner, request)
+    return receivable
 
 
 @handle_service_errors(SERVICE)
@@ -68,10 +72,13 @@ async def cancel_collection_controller(
     db: Session,
     owner: str,
     collection_id: str,
-    request: Request, # pylint: disable=unused-argument
+    request: Request,
     current_user: str
 ) -> ReceivableOut:
     '''
-        Cancels a collection of the user's open till.
+        Cancels a collection of the user's open till, and hands the shop's
+        payments to SmartDecisions when the shop wants it.
     '''
-    return billing_receivables.cancel_collection(db, owner, collection_id, current_user)
+    receivable = billing_receivables.cancel_collection(db, owner, collection_id, current_user)
+    share_collections(db, owner, request)
+    return receivable

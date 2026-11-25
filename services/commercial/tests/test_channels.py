@@ -774,7 +774,9 @@ def test_live_sales_go_to_the_latest_dataset_or_create_one(monkeypatch: pytest.M
     assert calls == [('push', 'ds-1', LoadMode.APPEND), ('create', 1)]
 
 
-def test_live_stock_and_purchases_go_to_the_latest_dataset(monkeypatch: pytest.MonkeyPatch):
+def test_live_stock_purchases_and_collections_go_to_the_latest_dataset(
+    monkeypatch: pytest.MonkeyPatch
+):
     '''
         SmartBilling's shelf and purchases land on the latest dataset with
         their own contract; a company with no sales yet has nowhere to put them.
@@ -794,6 +796,9 @@ def test_live_stock_and_purchases_go_to_the_latest_dataset(monkeypatch: pytest.M
         purchase_date = '2026-11-08', supplier = 'Droguería', product_id = 'P1',
         product_name = 'Leche', quantity = 5, unit_cost = 7, currency = 'BOB')])
 
+    collections = CollectionsPushSchema(mode = LoadMode.REPLACE, rows = [CollectionRowSchema(
+        order_id = 'A-000001', payment_date = '2026-11-08', paid_amount = 100)])
+
     def _call(
         controller,
         push
@@ -804,7 +809,9 @@ def test_live_stock_and_purchases_go_to_the_latest_dataset(monkeypatch: pytest.M
 
     monkeypatch.setattr(channels, '_latest_owned', lambda *_args: None)
     assert _call(channels.live_stock_controller, stock).status == 'failed' and not pushed
+    assert _call(channels.live_collections_controller, collections).status == 'failed'
     monkeypatch.setattr(channels, '_latest_owned', lambda *_args: {'dataset_id': 'DS-1'})
     assert _call(channels.live_stock_controller, stock).dataset_id == 'DS-1'
     _call(channels.live_purchases_controller, purchases)
-    assert pushed == [('DS-1', 'stock'), ('DS-1', 'purchases')]
+    _call(channels.live_collections_controller, collections)
+    assert pushed == [('DS-1', 'stock'), ('DS-1', 'purchases'), ('DS-1', 'collections')]

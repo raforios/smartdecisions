@@ -359,6 +359,12 @@ para que no diverjan del validador.
 **El frontend lo despliega Claude. El backend lo despliega Rafael.** Nunca
 ejecutar `build_and_deploy.sh`; se enumeran los servicios pendientes al terminar.
 
+**Todo `services/ci/api/` es nuestro** (Rafael, 25-nov-2026): los scripts de
+despliegue e integración continua de BearSoft (`start.sh`,
+`build_and_deploy.sh`, `setup_api_domain.sh` y los demás); si hace falta
+modificar algo ahí, se modifica. Lo de BINARIA vive aparte, en
+`services/ci/` (fuera de `api/`), y no le aplican nuestros cambios.
+
 ---
 
 ## 11. Antes de entregar

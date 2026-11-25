@@ -678,3 +678,36 @@ async def live_purchases_controller(
     return await _push(dynamodb_resource = dynamodb_resource, dataset = dataset, push = push,
                        spec = PURCHASES,
                        pipeline = (fill_product_ids, validate_purchases, auth_token))
+
+
+@handle_service_errors('COMMERCIAL')
+@audit_event('COMMERCIAL', 'Collections', 'UPLOAD')
+async def live_collections_controller(
+    dynamodb_resource: ServiceResource,
+    push: CollectionsPushSchema,
+    current_user: str,
+    auth_token: str,
+    request: Request # pylint: disable=unused-argument
+) -> CollectionsResponse:
+    '''
+        The payments SmartBilling collects, into the latest dataset, so
+        Receivables reads what is really owed. SmartBilling sends every active
+        payment of the shop each time, replacing the previous ones, so a
+        cancelled payment leaves without a message of its own.
+
+        Args:
+            dynamodb_resource (ServiceResource): The DynamoDB resource.
+            push (CollectionsPushSchema): Mode and rows.
+            current_user (str): Authenticated caller, owner of the dataset.
+            auth_token (str): The caller's Authorization header, forwarded to FILES.
+            request (Request): Incoming request, used by the decorators.
+
+        Returns:
+            CollectionsResponse: Summary of what is stored and this push's issues.
+    '''
+    dataset = _latest_owned(dynamodb_resource, current_user)
+    if dataset is None:
+        return CollectionsResponse(dataset_id = '', status = 'failed')
+    return await _push(dynamodb_resource = dynamodb_resource, dataset = dataset, push = push,
+                       spec = COLLECTIONS,
+                       pipeline = (lambda frame: frame, validate_collections, auth_token))

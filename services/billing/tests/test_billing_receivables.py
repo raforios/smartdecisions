@@ -37,6 +37,7 @@ from schemas.billing_receivables import (
 from schemas.billing_returns import ReturnError
 from services import (
     billing_bridge,
+    billing_bridge_collections,
     billing_cash,
     billing_receivables,
     billing_sales,
@@ -54,6 +55,7 @@ from tests.test_billing_returns import ( # pylint: disable=unused-import
     _adjustments,
     _return
 )
+from tests.test_billing_bridge import _shared, _switch
 from tests.test_billing_sale_invoice import _invoicing_shop, _sent # pylint: disable=unused-import
 
 BUYER = Buyer(name = 'Ana Quispe', document = '4567890', document_type = 1)
@@ -203,6 +205,30 @@ def test_a_sale_on_credit_reaches_smartdecisions_as_credit(db):
     '''The terms say credit; the method, what was paid at once.'''
     row = billing_bridge.sale_rows(_credit_sale(db))[0]
     assert (row['payment_terms'], row['payment_method']) == ('CREDIT', 'CASH')
+
+
+def test_the_payments_of_a_credit_sale_reach_smartdecisions_as_one_photo(db):
+    '''
+        What was paid at the counter and each active collection travel
+        together, replacing the previous photo; a cancelled one is not there.
+    '''
+    sale = _credit_sale(db)
+    billing_receivables.collect(db, OWNER, sale.receivable_id,
+                                CollectionIn(installment_number = 1, amount = 4.0), CASHIER)
+    account = billing_receivables.collect(
+        db, OWNER, sale.receivable_id,
+        CollectionIn(installment_number = 2, amount = 6.0,
+                     payment_method = PaymentMethod.BANK_TRANSFER), CASHIER)
+    billing_receivables.cancel_collection(db, OWNER, account.collections[1].collection_id,
+                                          CASHIER)
+    rows = billing_bridge_collections.collection_rows(db, OWNER)
+    assert [(row['order_id'], row['paid_amount'], row['payment_method'], row['collector'])
+            for row in rows] == [(sale.number, 2.0, 'CASH', CASHIER),
+                                 (sale.number, 4.0, 'CASH', CASHIER)]
+    _switch(db, True)
+    queued = _shared(billing_bridge_collections.share_collections, db)
+    assert [(call[1]['path'], call[1]['body']) for call in queued] == [
+        (billing_bridge_collections.COLLECTIONS_PATH, {'mode': 'REPLACE', 'rows': rows})]
 
 
 def test_the_receivable_controllers_return_their_models(db):

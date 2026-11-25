@@ -50,6 +50,7 @@ from services.billing_bridge import (
     share_sale,
     share_stock
 )
+from services.billing_bridge_collections import share_collections
 from services.billing_movements import share_movement
 
 SERVICE = 'BILLING'
@@ -246,6 +247,10 @@ async def issue_sale_controller(
     '''
     sale = billing_sales.issue_sale(db, owner, note, current_user)
     share_sale(db, owner, sale, request)
+    if sale.receivable_id:
+        # After its sale: in the shop's FIFO line SmartDecisions already has
+        # the invoice the payment at the counter belongs to.
+        share_collections(db, owner, request)
     share_movement(db, owner, sale.created_at, request)
     return sale
 
@@ -267,6 +272,8 @@ async def cancel_sale_controller(
     sale = billing_sales.cancel_sale(db, owner, cancellation.sale_id,
                                      current_user, cancellation.reason_code)
     share_cancellation(db, owner, sale.sale_id, request)
+    if sale.receivable_id:
+        share_collections(db, owner, request)
     share_movement(db, owner, sale.created_at, request)
     return sale
 
