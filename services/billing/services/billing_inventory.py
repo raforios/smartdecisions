@@ -251,7 +251,7 @@ def _movements_out(
     movements: list[InventoryMovement]
 ) -> list[MovementOut]:
     '''
-        Entries of the stock card as the API returns them, with their SKU.
+        Entries of the stock card as the API returns them, with their SKU and lot code.
 
         Args:
             db (Session): The database session.
@@ -260,10 +260,12 @@ def _movements_out(
         Returns:
             list[MovementOut]: The entries.
     '''
-    skus = dict(db.execute(select(Lot.id, Product.sku).join(Product).where(
-        Lot.id.in_([movement.lot_id for movement in movements]))).all()) if movements else {}
+    lots = {lot_id: (sku, lot_code) for lot_id, sku, lot_code in db.execute(
+        select(Lot.id, Product.sku, Lot.lot_code).join(Product).where(
+            Lot.id.in_([movement.lot_id for movement in movements]))).all()} if movements else {}
     return [MovementOut(id = movement.id, branch_id = movement.branch_id,
-                        lot_id = movement.lot_id, sku = skus[movement.lot_id],
+                        lot_id = movement.lot_id, sku = lots[movement.lot_id][0],
+                        lot_code = lots[movement.lot_id][1],
                         movement_type = movement.movement_type, quantity = movement.quantity,
                         adjustment_id = movement.adjustment_id,
                         transfer_id = movement.transfer_id, created_by = movement.created_by,

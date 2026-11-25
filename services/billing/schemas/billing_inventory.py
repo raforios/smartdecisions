@@ -103,6 +103,7 @@ class MovementOut(BaseModel):
     id: int
     branch_id: int
     lot_id: int
+    lot_code: str | None = None
     sku: str
     movement_type: MovementType
     quantity: float

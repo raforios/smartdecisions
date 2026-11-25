@@ -11,7 +11,7 @@
  * needs, which is why the page size is declared in millimetres with `auto`
  * height. Fixing it to A4 is what makes a till spit out three blank pages.
  */
-import { BillingService, errorText } from '../services/BillingService.js';
+import { BillingService, PAYMENT_LABELS, errorText } from '../services/BillingService.js';
 import { notify } from '../ui.js';
 
 // The third legend of the RND 102100000011: it says whether the invoice was
@@ -165,8 +165,9 @@ export function ticketHtml(sale, settings, width = 'MM_80', qrSvg = '') {
     </table>
     <div class="rule"></div>
     <div>Forma de pago: ${escape((sale.payments?.length > 1
-        ? sale.payments.map((part) => `${part.method} ${money(part.amount)}`)
-        : [sale.payment_method]).join(' · '))}</div>
+        ? sale.payments.map((part) =>
+            `${PAYMENT_LABELS[part.method] || part.method} ${money(part.amount)}`)
+        : [PAYMENT_LABELS[sale.payment_method] || sale.payment_method]).join(' · '))}</div>
     ${sale.notes ? `<div>${escape(sale.notes)}</div>` : ''}
     <div class="foot">
         ${settings.ticket_footer ? escape(settings.ticket_footer) : '¡Gracias por su compra!'}

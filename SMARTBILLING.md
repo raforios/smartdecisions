@@ -99,8 +99,12 @@ venta o de la devolución abierta; aviso al comprador por correo.
   Caja, Compras, Ventas y Catálogo—, en código).
 - **Desplegado el 24-nov:** backend sobre PostgreSQL (las tablas las crea
   el servicio al arrancar) y portal publicado; la configuración de The
-  Pharma ya está guardada. Falta recorrer en vivo Caja, Catálogo, Compras y
-  Ventas (orden de Rafael, 25-nov: después de dejar listo el WMS). Siguen el 10 (flujo completo de punta a punta, con los envíos a COMMERCIAL
+  Pharma ya está guardada. **Recorrido en vivo del paso 9 hecho el 25-nov**
+  con The Pharma: proveedores y sus tipos, catálogo, caja, recepción C-000001,
+  nota A-000001, kárdex, cierre con diferencia 0, Cajas y Tablero. Arreglado
+  en el camino: la recepción respondía 500 (log con un campo que ya no
+  existe), el ticket mostraba la forma de pago en código y el kárdex el id del
+  lote en vez de su código. Siguen el 10 (flujo completo de punta a punta, con los envíos a COMMERCIAL
   y FINANCE) y el 11 (volver a probar con el SIN en el piloto lo que ya
   funcionaba: emisión, anulación y su reversión, notas, contingencia
   automática y paquetes).

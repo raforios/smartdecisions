@@ -795,7 +795,9 @@ manage_api_gateway() {
     local DEFAULT_CORS_METHODS="GET,POST,OPTIONS,PUT,PATCH,DELETE"
     local CORS_METHODS_JSON
     CORS_METHODS_JSON=$(echo "${CORS_ALLOW_METHODS:-$DEFAULT_CORS_METHODS}" | tr -d ' ' | sed 's/,/","/g')
-    local CORS_CONFIGURATION="AllowOrigins=[\"*\"],AllowMethods=[\"${CORS_METHODS_JSON}\"],AllowHeaders=[\"*\"],MaxAge=86400"
+    # Headers named one by one, as in setup_api_domain.sh: the "*" wildcard
+    # never covers Authorization.
+    local CORS_CONFIGURATION="AllowOrigins=[\"*\"],AllowMethods=[\"${CORS_METHODS_JSON}\"],AllowHeaders=[\"authorization\",\"content-type\",\"accept\"],MaxAge=86400"
 
     if [ -z "$API_ID" ]; then
         echo "API Gateway HTTP no existente. Creando nueva API '$API_NAME' con target '$LAMBDA_ARN_TARGET'..."

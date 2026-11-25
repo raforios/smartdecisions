@@ -126,16 +126,17 @@ def test_a_transfer_moves_units_from_one_branch_to_another(db):
 
 
 def test_the_stock_card_records_a_purchase_a_sale_and_its_cancellation(db):
-    '''Every unit that moves is on the card, with who moved it.'''
+    '''Every unit that moves is on the card, with who moved it and the lot's code.'''
     _register(db)
     _receive(db, [PurchaseLineIn(sku = 'PARA500', quantity = 10, unit_cost = 3.0,
-                                 sale_price = 6.0, expiry_date = LATER)])
+                                 sale_price = 6.0, expiry_date = LATER, lot_code = 'L-2611')])
     sale = _sell(db, [SaleLineIn(sku = 'PARA500', quantity = 2)])
     billing_sales.cancel_sale(db, OWNER, sale.sale_id, CASHIER)
     card = billing_inventory.list_movements(db, OWNER, MovementQuery(sku = 'PARA500'))
     assert [(move.movement_type, move.quantity) for move in card.items] == [
         (MovementType.PURCHASE, 10), (MovementType.SALE, -2), (MovementType.SALE_REVERSAL, 2)]
     assert card.items[1].created_by == CASHIER
+    assert {move.lot_code for move in card.items} == {'L-2611'}
     assert not billing_inventory.list_movements(db, OWNER, MovementQuery(sku = 'NONE')).items
 
 

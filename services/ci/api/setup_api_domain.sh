@@ -44,7 +44,10 @@ REGION="us-east-1"
 PROFILE="deploy_ml"
 DOMAIN="api.bearsoft.com.bo"
 GATEWAY_NAME="bearsoft-gateway"
-CORS_CONFIGURATION='AllowOrigins=["*"],AllowMethods=["GET","POST","PUT","PATCH","DELETE","OPTIONS"],AllowHeaders=["*"],MaxAge=86400'
+# The headers are named one by one: the "*" wildcard never covers
+# Authorization, the header that carries the token on every call of the
+# portals, and browsers are dropping the exemption that still lets it pass.
+CORS_CONFIGURATION='AllowOrigins=["*"],AllowMethods=["GET","POST","PUT","PATCH","DELETE","OPTIONS"],AllowHeaders=["authorization","content-type","accept"],MaxAge=86400'
 
 # Prefijo de ruta -> Lambda (el FUNCTION_NAME de su deploy.config).
 # Los prefijos son los de las rutas de cada servicio; si un servicio agrega un

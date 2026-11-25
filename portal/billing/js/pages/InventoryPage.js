@@ -76,7 +76,7 @@ async function paintMovements(host) {
                        <th class="numeric">Unidades</th><th>Quién</th></tr></thead>
             <tbody>${page.items.map((move) => `
                 <tr><td>${stamp(move.created_at)}</td><td>${escapeHtml(move.sku)}</td>
-                    <td>${move.lot_id}</td>
+                    <td>${escapeHtml(move.lot_code || `Lote ${move.lot_id}`)}</td>
                     <td>${escapeHtml(MOVEMENT_LABELS[move.movement_type] || move.movement_type)}</td>
                     <td class="numeric">${move.quantity > 0 ? '+' : ''}${money(move.quantity, 0)}</td>
                     <td>${escapeHtml(move.created_by || '')}</td></tr>`).join('')}</tbody>
