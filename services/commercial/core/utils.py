@@ -29,7 +29,7 @@ import inspect
 import json
 import mimetypes
 import time
-from datetime import date, datetime
+from datetime import date, datetime, time as dt_time
 from zoneinfo import ZoneInfo
 from functools import wraps
 from typing import Any
@@ -107,7 +107,7 @@ class CustomJSONEncoder(json.JSONEncoder):
         self,
         o
     ):
-        if isinstance(o, (date, datetime)):
+        if isinstance(o, (date, datetime, dt_time)):
             return o.isoformat()
         if isinstance(o, decimal.Decimal):
             return float(o)

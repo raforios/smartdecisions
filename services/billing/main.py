@@ -97,9 +97,9 @@ async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
 
 
 APP_CONFIG = {
-    'title': 'Supplies Service',
+    'title': 'Billing Service',
     'description': '''
-        Billing for pharmacies, on DynamoDB and multi-tenant: the owner of
+        Billing for pharmacies, on PostgreSQL and multi-tenant: the owner of
         every row is the shop the token names.
 
         1. **Catálogo y lotes**: each SKU carries its batches, and each batch
@@ -146,7 +146,7 @@ def root() -> dict[str, Any]:
         'Server Date Time': today.isoformat(),
         'Last Update': date.today().isoformat(),
         'Application': 'Python - FastAPI',
-        'Database': 'AWS DynamoDB',
+        'Database': 'PostgreSQL',
         'Owner': f'BearSoft {copyright_symbol} {today.year}',
     }
     return output

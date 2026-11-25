@@ -6,6 +6,8 @@
     recorder.
 '''
 import asyncio
+import json
+from datetime import time
 from unittest.mock import patch
 
 import pytest
@@ -281,6 +283,22 @@ def test_the_shop_endpoints_return_their_models_and_audit_changes(
     assert audited == [('Shop', 'UPSERT'), ('InvoiceSettings', 'UPDATE'),
                        ('Branch', 'CREATE'), ('Branch', 'UPDATE'),
                        ('PointOfSale', 'CREATE'), ('PointOfSale', 'UPDATE')]
+
+
+def test_the_audit_record_of_a_shop_carries_its_till_alert_time(db):
+    '''The shop saved with a time of day reaches EVENTS as text, not as an error.'''
+    sent = []
+
+    async def _capture(
+        audit_data,
+        authorization # pylint: disable=unused-argument
+    ):
+        sent.append(audit_data)
+
+    with patch.object(utils, 'send_audit_event', _capture):
+        _call(shop_controllers.save_shop_controller, db = db,
+              shop = ShopIn(trade_name = 'Farmacia Central', cash_alert_time = time(20, 0)))
+    assert json.loads(sent[0]['new_values'])['cash_alert_time'] == '20:00:00'
 
 
 def test_the_catalogue_master_endpoints_return_their_models_and_audit_changes(

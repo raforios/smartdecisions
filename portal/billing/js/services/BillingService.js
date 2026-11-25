@@ -57,6 +57,7 @@ export const ERRORS = {
     LEGEND_NOT_FOUND: 'El SIN no tiene leyendas para la actividad del producto: revisa sus códigos.',
     PURCHASE_NOT_FOUND: 'Esa nota de compra no existe.',
     SHOP_NOT_FOUND: 'Todavía no configuraste el comercio.',
+    SETTINGS_NOT_FOUND: 'Todavía no configuraste el comercio.',
     RETURN_WINDOW_INVALID: 'Para aceptar cambios o devoluciones elige el plazo: 24 o 48 horas.',
     POINT_OF_SALE_NOT_FOUND: 'El comercio no tiene un punto de venta activo.',
     ROLE_NOT_ALLOWED: 'Tu rol no permite esta acción.',

@@ -110,6 +110,10 @@ nombrados por funcionalidad.
      lugar de lo común.
 3. **No se inventan módulos de infraestructura** con nombres genéricos
    (`settings.py`, `config.py`, `text_catalog.py`). Lo común ya existe.
+4. **Las apps móviles viven en `mobile/`** (Rafael, 24-nov-2026), en la raíz
+   del repo, independientes de `services/` y de `portal/`: la del WMS en
+   `mobile/wms/`, en Flutter para Android, distribuida como APK desde S3.
+   La llave de firma nunca entra al repo.
 
 ---
 

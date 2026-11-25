@@ -91,9 +91,18 @@ venta o de la devolución abierta; aviso al comprador por correo.
   pago de cuotas de las cuentas por pagar) y el 7c (21-nov: la orden de compra
   con fecha de entrega y plan de pagos, las boletas de pago con sus estados,
   la apertura de caja bloqueada por lo vencido y los tipos de egreso que
-  exigen factura). Sigue el 5b (cambios y devoluciones). Sin desplegar; al
-  desplegarlo se comprueba en vivo que lo ya probado con el SIN sigue igual
-  sobre las tablas nuevas.
+  exigen factura) y el 5b (21-nov: plazo de 24 o 48 horas con sus dos
+  interruptores, producto fallado con ajuste DEFECT, cambio con la factura
+  anulada y una nueva, devolución parcial de una nota interna) y el 8
+  (22-nov: el resto del SIAT sobre las tablas nuevas, sin la capa de
+  transición) y el 9 (22-nov: el portal sobre el API nuevo —Configuración,
+  Caja, Compras, Ventas y Catálogo—, en código).
+- **Despliegue (24-nov):** Rafael despliega el backend; las tablas las crea
+  el servicio al arrancar. Con él se publica el portal y se prueba en vivo.
+  Siguen el 10 (flujo completo de punta a punta, con los envíos a COMMERCIAL
+  y FINANCE) y el 11 (volver a probar con el SIN en el piloto lo que ya
+  funcionaba: emisión, anulación y su reversión, notas, contingencia
+  automática y paquetes).
 
 ## Pendiente para retomar
 
