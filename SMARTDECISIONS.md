@@ -193,8 +193,8 @@ En síntesis lo que es para hoy a futuro es con el cambio de hoy, las vistas ini
   con el encoder de auditoría que serializa horas del día (commit
   `e2318ea3`); BILLING (24-nov) con su portal publicado. COMMERCIAL, FINANCE
   y BILLING ya no esperan al cierre de la fase 12.
-- **Orden de trabajo (Rafael, 25-nov):** WMS listo para la presentación a
-  DETESIM (~27-nov) → SmartBilling: recorrido en vivo del paso 9 y pasos 10
+- **Orden de trabajo (Rafael, 25-nov):** WMS desplegado y recorrido
+  (la presentación a DETESIM fue el 23-nov) → SmartBilling: recorrido en vivo del paso 9 y pasos 10
   y 11 (`SMARTBILLING.md`) → carga inicial y app del WMS (`docs/wms/plan.md`)
   → lo que falta de 12.1 → chat (12.2 en adelante). Pacto Global, en pausa.
 
