@@ -97,9 +97,10 @@ venta o de la devolución abierta; aviso al comprador por correo.
   (22-nov: el resto del SIAT sobre las tablas nuevas, sin la capa de
   transición) y el 9 (22-nov: el portal sobre el API nuevo —Configuración,
   Caja, Compras, Ventas y Catálogo—, en código).
-- **Despliegue (24-nov):** Rafael despliega el backend; las tablas las crea
-  el servicio al arrancar. Con él se publica el portal y se prueba en vivo.
-  Siguen el 10 (flujo completo de punta a punta, con los envíos a COMMERCIAL
+- **Desplegado el 24-nov:** backend sobre PostgreSQL (las tablas las crea
+  el servicio al arrancar) y portal publicado; la configuración de The
+  Pharma ya está guardada. Falta recorrer en vivo Caja, Catálogo, Compras y
+  Ventas (orden de Rafael, 25-nov: después de dejar listo el WMS). Siguen el 10 (flujo completo de punta a punta, con los envíos a COMMERCIAL
   y FINANCE) y el 11 (volver a probar con el SIN en el piloto lo que ya
   funcionaba: emisión, anulación y su reversión, notas, contingencia
   automática y paquetes).

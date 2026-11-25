@@ -186,6 +186,18 @@ En síntesis lo que es para hoy a futuro es con el cambio de hoy, las vistas ini
 > Lo escribe Claude cada vez que se detiene esperando algo. Sólo hechos
 > comprobados; el detalle vive en `docs/smartdecisions/plan.md`.
 
+**25-nov-2026.**
+
+- **Desplegados y comprobados en AWS (salud 200, sin errores en CloudWatch):**
+  AI, QUOTES, COMMERCIAL, MINING_ANALYSIS y FINANCE (25-nov) y WMS (25-nov),
+  con el encoder de auditoría que serializa horas del día (commit
+  `e2318ea3`); BILLING (24-nov) con su portal publicado. COMMERCIAL, FINANCE
+  y BILLING ya no esperan al cierre de la fase 12.
+- **Orden de trabajo (Rafael, 25-nov):** WMS listo para la presentación a
+  DETESIM (~27-nov) → SmartBilling: recorrido en vivo del paso 9 y pasos 10
+  y 11 (`SMARTBILLING.md`) → carga inicial y app del WMS (`docs/wms/plan.md`)
+  → lo que falta de 12.1 → chat (12.2 en adelante). Pacto Global, en pausa.
+
 **10-nov-2026.** El boilerplate de los 10 servicios propios vive en `core/`
 (`services/` queda para la lógica de negocio); pruebas y Pylint 10.00 en los 10.
 Falta que Rafael despliegue los 10.
