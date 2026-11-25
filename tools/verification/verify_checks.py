@@ -618,6 +618,54 @@ def _audited_controllers(service: Path) -> tuple[set[str], set[str]]:
     return logged, audited
 
 
+def _audit_field_limits() -> dict[str, int]:
+    '''
+        The lengths EVENTS accepts for each field of an audit record, read
+        from its own schema so the check never drifts from it.
+
+        Returns:
+            dict[str, int]: {field: max_length}.
+    '''
+    source = (ROOT / 'services' / 'events' / 'schemas' / 'audit.py').read_text(encoding = 'utf-8')
+    block = source.split('class AuditRecordCreateSchema', 1)[1].split('\nclass ', 1)[0]
+    return {name: int(limit) for name, limit in
+            re.findall(r'(\w+): [^=\n]+= Field\([^)]*max_length = (\d+)', block)}
+
+
+def _oversized_audit_values(service: Path) -> list[str]:
+    '''
+        The `audit_event` entity names and actions EVENTS would reject for
+        their length. EVENTS answers 422 and the decorator only logs it, so
+        the change goes through with no audit trail and no test notices.
+
+        Args:
+            service (Path): Service directory.
+
+        Returns:
+            list[str]: 'controller: value' for each one over its limit.
+    '''
+    limits = _audit_field_limits()
+    fields = (('entity_name', 1), ('action', 2))
+    hits = []
+    for path in (service / 'controllers').glob('*.py'):
+        tree = ast.parse(path.read_text(encoding = 'utf-8'))
+        for node in tree.body:
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            for decorator in node.decorator_list:
+                if not (isinstance(decorator, ast.Call)
+                        and getattr(decorator.func, 'id', None) == 'audit_event'):
+                    continue
+                for field, position in fields:
+                    if len(decorator.args) <= position:
+                        continue
+                    value = decorator.args[position]
+                    if isinstance(value, ast.Constant) and isinstance(value.value, str) \
+                            and len(value.value) > limits.get(field, len(value.value)):
+                        hits.append(f'{node.name}: {value.value}')
+    return hits
+
+
 def _controllers_by_verb(service: Path) -> dict[str, set[str]]:
     '''
         The controllers each route calls, grouped by HTTP verb.
@@ -687,4 +735,8 @@ def check_events(service: Path) -> tuple[bool, str]:
     if missing_audit:
         problems.append(f'sin audit: {", ".join(missing_audit[:4])}'
                         + (f' … +{len(missing_audit) - 4}' if len(missing_audit) > 4 else ''))
+    oversized = _oversized_audit_values(service)
+    if oversized:
+        problems.append(f'EVENTS lo rechaza por largo: {", ".join(oversized[:4])}'
+                        + (f' … +{len(oversized) - 4}' if len(oversized) > 4 else ''))
     return not problems, '; '.join(problems) if problems else 'none'

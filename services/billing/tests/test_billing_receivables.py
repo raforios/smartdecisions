@@ -277,7 +277,7 @@ def test_the_receivable_controllers_return_their_models(db):
     assert isinstance(listed, ReceivablesResponse)
     assert isinstance(one, ReceivableOut)
     assert cancelled.balance == 10.0
-    assert audited == [('Receivable', 'COLLECT'), ('Receivable', 'CANCEL_COLLECTION')]
+    assert audited == [('Receivable', 'COLLECT'), ('Receivable', 'CANCEL_COLLECT')]
 
 
 def _invoiced_credit_sale(db):

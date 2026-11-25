@@ -20,7 +20,7 @@ SERVICE = 'BILLING'
 
 
 @handle_service_errors(SERVICE)
-@audit_event(SERVICE, 'Sale', 'REVERT_CANCELLATION', id_field = 'sale_id')
+@audit_event(SERVICE, 'Sale', 'REVERT_CANCEL', id_field = 'sale_id')
 async def revert_sale_cancellation_controller(
     db: Session,
     owner: str,
@@ -40,7 +40,7 @@ async def revert_sale_cancellation_controller(
 
 
 @handle_service_errors(SERVICE)
-@audit_event(SERVICE, 'CreditNote', 'REVERT_CANCELLATION', id_field = 'credit_note_id')
+@audit_event(SERVICE, 'CreditNote', 'REVERT_CANCEL', id_field = 'credit_note_id')
 async def revert_credit_note_cancellation_controller(
     db: Session,
     owner: str,

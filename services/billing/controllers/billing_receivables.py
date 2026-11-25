@@ -67,7 +67,7 @@ async def collect_controller(
 
 
 @handle_service_errors(SERVICE)
-@audit_event(SERVICE, 'Receivable', 'CANCEL_COLLECTION', id_field = 'receivable_id')
+@audit_event(SERVICE, 'Receivable', 'CANCEL_COLLECT', id_field = 'receivable_id')
 async def cancel_collection_controller(
     db: Session,
     owner: str,
