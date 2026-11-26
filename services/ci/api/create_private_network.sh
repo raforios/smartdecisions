@@ -49,6 +49,32 @@ PRIVATE_CIDRS=("10.40.10.0/24" "10.40.11.0/24")
 NAT_INSTANCE_TYPE="t4g.nano"
 NAT_AMI_OWNER="568608671756"
 NAT_AMI_NAME="fck-nat-al2023-*-arm64-ebs"
+# Dentro de la VPC la MTU es 9001 y hacia internet 1500: sin ajustar el MSS,
+# todo pedido con cuerpo grande (una factura al SIN) pierde paquetes y TCP
+# tarda ~30 s en achicarlos, más que el límite de API Gateway. La regla se
+# instala al primer arranque y un servicio de systemd la repone en cada
+# reinicio, después de que fck-nat arma su NAT.
+NAT_MSS_RULE="FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1460"
+NAT_USER_DATA=$(cat <<EOF
+#!/bin/sh
+cat > /etc/systemd/system/nat-mss-clamp.service <<UNIT
+[Unit]
+Description=Clamp TCP MSS of forwarded traffic to fit the 1500 MTU of the internet path
+After=network-online.target fck-nat.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c "iptables -t mangle -C ${NAT_MSS_RULE} 2>/dev/null || iptables -t mangle -A ${NAT_MSS_RULE}"
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now nat-mss-clamp.service
+EOF
+)
 
 # --- Base de datos ---
 DB_INSTANCE_ID="bearsoft-postgres"
@@ -177,6 +203,7 @@ if [ -z "$NAT_INSTANCE" ]; then
     NAT_INSTANCE=$(aws_cli ec2 run-instances --image-id "$NAT_AMI" \
         --instance-type "$NAT_INSTANCE_TYPE" --subnet-id "$PUBLIC_SUBNET" \
         --security-group-ids "$NAT_SG" --associate-public-ip-address \
+        --user-data "$NAT_USER_DATA" \
         --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=${PROJECT}-nat},{Key=Project,Value=${PROJECT}}]" \
         --query 'Instances[0].InstanceId' --output text)
     aws_cli ec2 wait instance-running --instance-ids "$NAT_INSTANCE"
