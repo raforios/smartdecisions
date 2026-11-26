@@ -44,6 +44,8 @@ PRODUCT_FIELDS = ('sku', 'description', 'manufacturer_id', 'unit', 'barcode', 'm
                   'suggested_price',
                   'requires_prescription', 'is_active', 'sin_activity_code',
                   'sin_product_code', 'sin_unit_code')
+# Without these three codes the SIN rejects the invoice.
+SIN_CODES = ('sin_activity_code', 'sin_product_code', 'sin_unit_code')
 
 
 def find_product(
@@ -99,6 +101,9 @@ def product_record(product: Product) -> dict[str, Any]:
     record.update(
         laboratory = product.manufacturer.name,
         category = product.category.name if product.category else None,
+        # The screen must be able to show what is still un-homologated before
+        # the SIN rejects the first invoice, not after.
+        ready_to_invoice = all(getattr(product, code) for code in SIN_CODES),
         created_at = product.created_at.isoformat(timespec = 'seconds'),
         updated_at = (product.updated_at.isoformat(timespec = 'seconds')
                       if product.updated_at else None)

@@ -223,6 +223,21 @@ def test_the_suggested_price_is_the_products_and_can_change(db):
     assert (product.suggested_price, product.sale_price) == (5.0, 4.0)
 
 
+def test_a_product_answers_ready_to_invoice_once_it_has_its_three_sin_codes(db):
+    '''Saving the codes answers the same as reading the product back.'''
+    created = billing.create_product(db, OWNER, ProductIn(
+        sku = 'IBU400', description = 'Ibuprofeno 400 mg', manufacturer_id = _laboratory(db),
+        sin_activity_code = '620000'
+    ))
+
+    changed = billing.update_product(db, OWNER, 'IBU400', ProductPatch(
+        sin_product_code = '99100', sin_unit_code = 57))
+
+    assert created.ready_to_invoice is False
+    assert changed.ready_to_invoice is True
+    assert billing_stock.get_product(db, OWNER, 'IBU400').ready_to_invoice is True
+
+
 # --- FEFO --------------------------------------------------------------------
 
 def test_the_batch_that_expires_first_leaves_first(db):
