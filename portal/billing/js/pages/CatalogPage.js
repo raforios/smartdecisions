@@ -13,6 +13,63 @@ const EXPIRY_WARNING_DAYS = 60;
 
 let products = [];
 
+/** The SIN catalogues the three codes are chosen from, as the last sync left them. */
+let sin = { activities: [], products: [], units: [] };
+
+async function loadSinCatalogs() {
+    const read = (name) => BillingService.siatCatalog(name)
+        .then((catalog) => catalog.entries)
+        // A shop that never synced has no catalogue yet: the fields say so.
+        .catch(() => []);
+    const [activities, sinProducts, units] = await Promise.all([
+        read('ACTIVITIES'), read('PRODUCTS_AND_SERVICES'), read('UNITS_OF_MEASURE')
+    ]);
+    sin = { activities, products: sinProducts, units };
+}
+
+function options(entries, selected) {
+    return '<option value="">—</option>' + entries.map((entry) => `<option value="${
+        escapeHtml(entry.code)}" ${String(entry.code) === String(selected ?? '') ? 'selected' : ''}>${
+        escapeHtml(entry.code)} · ${escapeHtml(entry.description)}</option>`).join('');
+}
+
+/** The SIN's products hang from an activity: only those of the chosen one are offered. */
+function productOptions(activity, selected) {
+    return options(sin.products.filter((entry) => entry.activity_code === activity), selected);
+}
+
+/**
+ * The three codes the SIN asks of every invoiced product, as selects fed by
+ * the synced catalogues.
+ */
+function sinFields(product = {}) {
+    if (!sin.activities.length) {
+        return `<p class="muted small">Para elegir los códigos del SIN, primero sincroniza
+            los catálogos en Configuración.</p>`;
+    }
+    return `
+        <div class="field-row sin-codes">
+            <label class="field"><span>Actividad del SIN</span>
+                <select class="sin-activity">${options(sin.activities, product.sin_activity_code)}</select></label>
+            <label class="field" style="flex: 2 1 260px"><span>Producto del SIN</span>
+                <select class="sin-product">${productOptions(product.sin_activity_code,
+                                                             product.sin_product_code)}</select></label>
+            <label class="field"><span>Unidad del SIN</span>
+                <select class="sin-unit">${options(sin.units, product.sin_unit_code)}</select></label>
+        </div>`;
+}
+
+/** What the three selects hold, as the API takes it; null when one is left empty. */
+function sinValues(container) {
+    const value = (selector) => container.querySelector(selector)?.value || null;
+    const unit = value('.sin-unit');
+    return {
+        sin_activity_code: value('.sin-activity'),
+        sin_product_code: value('.sin-product'),
+        sin_unit_code: unit === null ? null : Number(unit)
+    };
+}
+
 function daysTo(isoDate) {
     if (!isoDate) return null;
     const target = new Date(`${isoDate}T00:00:00`);
@@ -49,7 +106,8 @@ function rowHtml(product) {
                     ? `<span class="muted">sugerido ${money(product.suggested_price)}</span>` : ''}</td>
             <td>${product.next_expiry ? expiryChip(product.next_expiry)
                                       : '<span class="muted">—</span>'}</td>
-            <td>${product.is_active ? '' : '<span class="badge badge-muted">de baja</span>'}</td>
+            <td>${product.is_active ? '' : '<span class="badge badge-muted">de baja</span>'}
+                ${product.ready_to_invoice ? '' : '<span class="badge badge-warn">sin códigos del SIN</span>'}</td>
         </tr>
         <tr class="lots-row detail-row" data-sku="${escapeHtml(product.sku)}" hidden><td colspan="5"></td></tr>`;
 }
@@ -82,7 +140,11 @@ async function showLots(host, sku, holder) {
         </div>`;
     try {
         const lots = await BillingService.lots(sku, { only_available: false });
-        holder.innerHTML = suggested + (lots.items.length ? `
+        const codes = `
+            <div class="sin-holder">${sinFields(product)}
+                ${sin.activities.length ? '<button class="btn btn-save btn-small save-sin" data-btn-icon="check">Guardar códigos del SIN</button>' : ''}
+            </div>`;
+        holder.innerHTML = suggested + codes + (lots.items.length ? `
             <table class="data-table">
                 <thead>
                     <tr><th>Lote</th><th>Vence</th><th class="numeric">Quedan</th>
@@ -175,12 +237,24 @@ export async function mountCatalog(host) {
                 <label class="field"><span>Precio sugerido por el proveedor</span>
                     <input type="number" id="suggested_price" min="0" step="any"></label>
             </div>
+            <div id="new-sin"></div>
             <button class="btn btn-save" id="create" data-btn-icon="check">Registrar</button>
             <button class="btn btn-cancel" id="cancel" data-btn-icon="close">Cancelar</button>
         </section>`;
 
-    products = (await BillingService.listProducts()).items;
+    [products] = await Promise.all([
+        BillingService.listProducts().then((page) => page.items), loadSinCatalogs()
+    ]);
     render(host, '');
+    host.querySelector('#new-sin').innerHTML = sinFields();
+    // Choosing an activity narrows the SIN's products to its own.
+    const narrow = (event) => {
+        if (!event.target.classList.contains('sin-activity')) return;
+        event.target.closest('.sin-codes').querySelector('.sin-product').innerHTML =
+            productOptions(event.target.value, null);
+    };
+    host.querySelector('#new-form').addEventListener('change', narrow);
+    host.querySelector('#catalog-body').addEventListener('change', narrow);
     // The laboratory is a registered supplier whose type manufactures.
     const [suppliers, types, categories] = await Promise.all([
         BillingService.listSuppliers().then((page) => page.items),
@@ -225,7 +299,8 @@ export async function mountCatalog(host) {
                 barcode: field('barcode') || null,
                 min_stock: Number(host.querySelector('#min_stock').value) || 0,
                 suggested_price: field('suggested_price') === ''
-                    ? null : Number(field('suggested_price'))
+                    ? null : Number(field('suggested_price')),
+                ...sinValues(host.querySelector('#new-sin'))
             });
             notify(`${field('description')} registrado.`, 'success');
             await mountCatalog(host);
@@ -245,6 +320,28 @@ export async function mountCatalog(host) {
             if (!lots.hidden && !lots.dataset.loaded) {
                 await showLots(host, row.dataset.sku, lots.querySelector('td'));
                 lots.dataset.loaded = '1';
+            }
+            return;
+        }
+
+        const saveSin = event.target.closest('.save-sin');
+        if (saveSin) {
+            const sku = saveSin.closest('.lots-row').dataset.sku;
+            const codes = sinValues(saveSin.closest('.sin-holder'));
+            if (Object.values(codes).some((value) => value === null)) {
+                notify('Elige la actividad, el producto y la unidad del SIN.', 'error');
+                return;
+            }
+            const done = setBusy(saveSin, '…');
+            try {
+                await BillingService.updateProduct(sku, codes);
+                notify('Códigos del SIN guardados.', 'success');
+                products = (await BillingService.listProducts()).items;
+                render(host, host.querySelector('#filter').value);
+            } catch (error) {
+                notify(errorText(error, 'No se pudieron guardar los códigos del SIN.'), 'error');
+            } finally {
+                done();
             }
             return;
         }
