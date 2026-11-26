@@ -118,10 +118,17 @@ venta o de la devolución abierta; aviso al comprador por correo.
   1 (A-000003) aceptada, anulada y revertida; nota de crédito-débito 1
   aceptada, anulada y revertida; fuera de línea con facturas 2 y 3, evento
   significativo 10086593 y paquete validado, las dos aceptadas. Queda abierto:
-  la recepción (factura, nota, paquete) tarda ~31 s desde la VPC (0,8 s en
-  octubre, fuera de la VPC) y API Gateway corta a los 30 s, así que el
-  portal muestra error aunque el SIN aceptó; los productos no tienen en el
-  portal dónde cargar sus códigos del SIN.
+  la recepción (factura, nota, paquete) tarda ~32 s y API Gateway corta a los
+  30 s, así que el portal muestra error aunque el SIN aceptó (riesgo de
+  duplicar la venta). Medido en la NAT con tcpdump: el pedido sale entero en
+  0,1 s y el SIN tarda 31,9 s en contestar; en octubre contestaba en 0,8 s.
+  **Siguiente:** volver a medir el 26-nov; si el SIN sigue lento, emitir en
+  dos tiempos (el cobro responde enseguida, el envío al SIN corre en otra
+  invocación y el portal consulta el estado; el ticket se imprime con el
+  resultado, porque la tercera leyenda cambia entre en línea y fuera de
+  línea). `SIAT_TIMEOUT_SECONDS` queda en 30: bajarlo mandaría toda factura a
+  fuera de línea mientras el SIN tarde 32 s. Los códigos del SIN de cada
+  producto ya se eligen en el Catálogo.
 
 ## Pendiente para retomar
 
