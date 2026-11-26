@@ -113,9 +113,15 @@ venta o de la devolución abierta; aviso al comprador por correo.
   cuota y su anulación, y en cada paso COMMERCIAL guardó la foto nueva y borró
   la anterior. Arreglado en el camino: tres acciones de auditoría pasaban los
   15 caracteres de EVENTS y la anulación de un cobro quedaba sin registro.
-  Sigue el 11 (volver a probar con el SIN en el piloto lo que ya
-  funcionaba: emisión, anulación y su reversión, notas, contingencia
-  automática y paquetes).
+  **Paso 11 probado el 25-nov contra el piloto**, con token delegado nuevo
+  (el anterior daba «API KEY NO VALIDO»): catálogos sincronizados; factura
+  1 (A-000003) aceptada, anulada y revertida; nota de crédito-débito 1
+  aceptada, anulada y revertida; fuera de línea con facturas 2 y 3, evento
+  significativo 10086593 y paquete validado, las dos aceptadas. Queda abierto:
+  la recepción (factura, nota, paquete) tarda ~31 s desde la VPC (0,8 s en
+  octubre, fuera de la VPC) y API Gateway corta a los 30 s, así que el
+  portal muestra error aunque el SIN aceptó; los productos no tienen en el
+  portal dónde cargar sus códigos del SIN.
 
 ## Pendiente para retomar
 
