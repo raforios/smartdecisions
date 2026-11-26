@@ -49,11 +49,11 @@ PRIVATE_CIDRS=("10.40.10.0/24" "10.40.11.0/24")
 NAT_INSTANCE_TYPE="t4g.nano"
 NAT_AMI_OWNER="568608671756"
 NAT_AMI_NAME="fck-nat-al2023-*-arm64-ebs"
-# Dentro de la VPC la MTU es 9001 y hacia internet 1500: sin ajustar el MSS,
-# todo pedido con cuerpo grande (una factura al SIN) pierde paquetes y TCP
-# tarda ~30 s en achicarlos, más que el límite de API Gateway. La regla se
-# instala al primer arranque y un servicio de systemd la repone en cada
-# reinicio, después de que fck-nat arma su NAT.
+# Dentro de la VPC la MTU es 9001 y hacia internet 1500: el MSS ajustado hace
+# que las conexiones que cruzan la NAT usen segmentos que caben en el camino,
+# sin depender de que cada servidor de afuera responda bien al descubrimiento
+# de MTU. La regla se instala al primer arranque y un servicio de systemd la
+# repone en cada reinicio, después de que fck-nat arma su NAT.
 NAT_MSS_RULE="FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1460"
 NAT_USER_DATA=$(cat <<EOF
 #!/bin/sh
