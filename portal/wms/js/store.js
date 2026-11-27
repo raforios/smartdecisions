@@ -218,6 +218,31 @@ export async function warehouseLayout(warehouse) {
     };
 }
 
+/**
+ * A proposed layout for an empty warehouse being built, as the editor's
+ * items: nothing is saved until the user saves the plan.
+ *
+ * @param {string} warehouseId - The warehouse.
+ * @param {object} draft - The kind of element, its measures and the room kept free.
+ * @returns {Promise<object[]>} Aisles and elements, with `entity`.
+ */
+export async function proposeLayout(warehouseId, draft) {
+    const [proposal, types] = await Promise.all([WmsService.proposeLayout(warehouseId, draft), elementTypes()]);
+    const aisles = proposal.aisles.map((one) => ({
+        id: one.key, entity: 'AISLE', number: one.number, name: `Pasillo ${one.number}`,
+        pos_x_m: one.pos_x_m, pos_y_m: one.pos_y_m, width_m: one.width_m, length_m: one.length_m,
+        bay_m: one.bay_m, rotation_deg: one.rotation_deg || 0 }));
+    const elements = proposal.elements.map((one) => ({
+        id: crypto.randomUUID(), entity: 'ELEMENT',
+        type: types.find((kind) => kind.element_type_id === one.element_type_id).code,
+        aisle_id: one.aisle_key, number: one.number, pos_x_m: one.pos_x_m, pos_y_m: one.pos_y_m,
+        width_m: one.width_m, length_m: one.length_m, rotation_deg: one.rotation_deg || 0,
+        level_heights: one.levels.map((level) => level.height_m),
+        capacity_pallets: one.levels[0]?.capacity_pallets ?? null,
+        capacity_weight_kg: one.levels[0]?.capacity_weight_kg ?? null }));
+    return [...aisles, ...elements];
+}
+
 /** The id the service gave an element, or null for one made in the browser. */
 const storedId = (id) => {
     const match = /^e(\d+)$/.exec(String(id));

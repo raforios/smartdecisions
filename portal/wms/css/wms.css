@@ -52,6 +52,8 @@
 
 .plan-tools { display: grid; gap: 1.1rem; }
 .tool-group { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem; }
+/* The generator's explanation takes its own line inside the row of fields. */
+.tool-group .generator-note { flex-basis: 100%; margin: 0; }
 .tool-title { flex-basis: 100%; margin: 0; font-size: var(--fs-label); font-weight: 700; text-transform: uppercase;
               letter-spacing: 0.08em; color: var(--muted); }
 .tool-group .field input { width: 6rem; }

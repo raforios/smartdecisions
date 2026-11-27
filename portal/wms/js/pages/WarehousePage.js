@@ -20,7 +20,10 @@ import { aislePriorities, freeOffset, OPENING_KINDS, openingProblem } from '../p
 import { attachPlan3D } from '../planSwitch.js';
 import { WmsService, errorText } from '../services/WmsService.js';
 import { bindKind, openingFrom, openingPanelMarkup, openingToolMarkup } from './openingsPanel.js';
-import { elementTypes, listFacilities, listWarehouses, savePlan, warehouseLayout } from '../store.js';
+import { bindGeneratorKind, draftFrom, generatorMarkup } from './generatorPanel.js';
+import {
+    elementTypes, listFacilities, listWarehouses, proposeLayout, savePlan, warehouseLayout
+} from '../store.js';
 import {
     escapeHtml, guardLeave, metres, notify, numberOf, pendingCount, saveBar, selection
 } from '../ui.js';
@@ -92,6 +95,7 @@ export async function mountWarehouse(host, { go, view }) {
         <div class="plan-layout">
             <section class="card plan-card">
                 <div class="plan-tools">
+                    ${!warehouse.in_use && !saved.length ? generatorMarkup(types) : ''}
                     <form id="addElement" class="tool-group" novalidate>
                         <p class="tool-title">Nuevo elemento</p>
                         <label class="field"><span>Tipo</span>
@@ -564,6 +568,35 @@ export async function mountWarehouse(host, { go, view }) {
             propose([...draft, aisle], 'Agregar');
         });
     });
+    // The base layout: only for an empty warehouse being built, and only on request.
+    const generator = host.querySelector('#generateLayout');
+    if (generator) {
+        bindGeneratorKind(generator, types);
+        generator.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            if (!generator.reportValidity()) return;
+            if (pendingCount(savedOpenings, openings)) {
+                notify('Guarda primero las puertas y ventanas: la propuesta deja libre el frente de las guardadas.', 'error');
+                return;
+            }
+            if (pendingCount(saved, draft)) {
+                notify('Ya hay una propuesta o cambios sin guardar en el plano: descártalos para generar otra.', 'error');
+                return;
+            }
+            let items;
+            try {
+                items = await proposeLayout(warehouse.id, draftFrom(generator, types));
+            } catch (error) {
+                notify(errorText(error, 'El servicio no respondió: no se generó la propuesta.'), 'error');
+                return;
+            }
+            const aisles = items.filter((one) => one.entity === 'AISLE').length;
+            views.show('2D');
+            commit(arrange(items));
+            notify(`Propuesta lista: ${aisles} pasillo${aisles === 1 ? '' : 's'} y ${items.length - aisles} elementos.
+                Ajústala y guárdala; hasta entonces no se guarda nada.`, 'success');
+        });
+    }
     const openingForm = host.querySelector('#addOpening');
     bindKind(openingForm, true);
     openingForm.addEventListener('submit', (event) => {
