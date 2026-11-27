@@ -84,6 +84,7 @@ All of them require `Authorization: Bearer <jwt>` unless stated otherwise.
 | `POST` | `/v1/wms/direct/outbound` | The same for a dispatch order: taken out at once |
 | `GET` | `/v1/wms/direct/pending` | For VENDER: the direct documents not confirmed yet (`RECEIPT` or `ORDER`, the WMS's `document_id`, VENDER's codes and the lines) |
 | `POST` | `/v1/wms/direct/confirm` | For VENDER: gives a direct document its `Id` (`kind` as `RECEIPT`/`ORDER` or `INGRESO`/`SALIDA`); from then on VENDER's message with that `Id` is a resend. `DOCUMENT_NOT_FOUND`, `ALREADY_CONFIRMED`, `ID_TAKEN` |
+| `GET` | `/v1/wms/reports/movements` | Receipts and orders between `date_from` and `date_to` by VENDER's date (`warehouse_id` optional; a facility's member, only its own): by document, each line with what VENDER sent and what was placed or taken out; by product, the totals; and the inconsistencies that arrived those days. `DATES_REVERSED` |
 | `GET` | `/v1/wms/codes?value=` | What a code read is: a location (by its label or its code), a product with its presentation (VENDER's barcode is the unit's), or `UNKNOWN` with `CODE_UNKNOWN` |
 | `GET` | `/v1/wms/products/{product_id}/codes` | A product's codes: VENDER's barcode (`from_vender`, changed only in the catalog) and the client's |
 | `POST` | `/v1/wms/products/{product_id}/codes` | Gives a product a code: its presentation (`UNIT`, `PACKAGE`) and kind (`BARCODE`, `QR`, `CLIENT`). `CODE_TAKEN` when a product (also as VENDER's barcode) or a location already has it |

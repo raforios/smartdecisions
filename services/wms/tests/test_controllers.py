@@ -17,6 +17,7 @@ from controllers import wms_inbound as inbound_controllers
 from controllers import wms_layout as layout_controllers
 from controllers import wms_members as members_controllers
 from controllers import wms_outbound as outbound_controllers
+from controllers import wms_report as report_controllers
 from controllers import wms_stock as stock_controllers
 from schemas.wms import (
     CallerOut,
@@ -68,6 +69,7 @@ from schemas.wms_layout import (
 )
 from schemas.wms_outbound import INVENTORY_BREAK, OutboundAccepted, OutboundListResponse
 from schemas.wms_outbound import OutboundBody, OutboundStatusOut
+from schemas.wms_report import MovementsReport, ReportQuery
 from schemas.wms_stock import MoveIn, MovementsResponse, WaitingRun
 from schemas.wms_stock import MovesDone, SuggestionsResponse, SwapIn, VehicleIn, VehicleOut
 from schemas.wms_stock import VehiclesResponse
@@ -387,6 +389,16 @@ def test_the_direct_endpoints_return_their_models(
     assert isinstance(received, InboundAccepted) and isinstance(taken, OutboundAccepted)
     assert isinstance(pending, PendingResponse) and len(pending.items) == 2
     assert isinstance(confirmed, ConfirmOut) and audited[-1] == ('DirectDocument', 'CONFIRM')
+
+
+def test_the_report_endpoint_returns_its_model(db):
+    '''The receipts and orders of some days.'''
+    _warehouse(db)
+    report = asyncio.run(report_controllers.movements_report_controller(
+        db = db, owner = CLIENT, query = ReportQuery(date_from = '2026-11-01',
+                                                     date_to = '2026-11-30'),
+        request = None, current_user = MANAGER))
+    assert isinstance(report, MovementsReport) and report.documents == []
 
 
 def test_the_outbound_endpoints_return_their_models(
