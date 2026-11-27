@@ -24,11 +24,11 @@ function rowsMarkup(items, state) {
     const pending = state === 'PENDING';
     return `
         <div class="table-wrapper"><table class="data-table">
-            <thead><tr><th>Llegó</th><th>Id VENDER</th><th>N.º WMS</th><th>Almacén VENDER</th><th>Proveedor</th>
-                <th>Diferencias (registrado → reenviado)</th>${pending ? '<th></th>' : '<th>Decidió</th><th>Cuándo</th>'}</tr></thead>
+            <thead><tr><th>Llegó</th><th>Ingreso</th><th>Almacén VENDER</th><th>Proveedor</th>
+                <th>Registrado → reenviado</th>${pending ? '<th></th>' : '<th>Decidió</th>'}</tr></thead>
             <tbody>${items.map((one) => `
                 <tr data-id="${one.replacement_id}"><td class="nowrap">${stamp(one.sent_at)}</td>
-                    <td class="nowrap">${escapeHtml(one.vender_id || '—')}</td><td>${one.request_id}</td>
+                    <td class="nowrap">${escapeHtml(one.vender_id || '—')}<br><span class="muted">N.º WMS ${one.request_id}</span></td>
                     <td>${escapeHtml(one.vender_warehouse_code)}</td><td>${escapeHtml(one.supplier_name)}</td>
                     <td>${differencesMarkup(one.differences)}</td>
                     ${pending ? `<td class="nowrap">
@@ -36,7 +36,7 @@ function rowsMarkup(items, state) {
                             aria-label="Confirmar">${icon('check')}</button>
                         <button type="button" class="btn-icon refuse" data-tip="Rechazar: el ingreso queda como estaba"
                             aria-label="Rechazar">${icon('trash')}</button></td>`
-                        : `<td>${escapeHtml(one.decided_by || '—')}</td><td class="nowrap">${one.decided_at ? stamp(one.decided_at) : '—'}</td>`}
+                        : `<td>${escapeHtml(one.decided_by || '—')}<br><span class="muted nowrap">${one.decided_at ? stamp(one.decided_at) : '—'}</span></td>`}
                 </tr>`).join('')}
             </tbody></table></div>`;
 }
@@ -55,7 +55,7 @@ export async function mountReplacements(host) {
                 ${Object.entries(STATES).map(([id, label]) => `<button type="button" class="btn ${id === state ? 'btn-primary' : 'btn-ghost'}"
                     data-state="${id}" aria-pressed="${id === state}">${label}</button>`).join('')}
             </div>
-            <div id="replacementRows"><p class="muted">Cargando…</p></div>
+            <div id="replacementRows" class="results"><p class="muted">Cargando…</p></div>
         </section>`;
     const target = host.querySelector('#replacementRows');
     const show = async () => {

@@ -375,3 +375,6 @@
    the form past its card. */
 .panel-form > * { min-width: 0; }
 .direct-line input, .direct-line select { width: 100%; min-width: 6rem; }
+
+/* Results loaded under a row of buttons start with the same air as a table. */
+.form-actions + .results { margin-top: 1.25rem; }
