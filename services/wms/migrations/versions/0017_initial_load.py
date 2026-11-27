@@ -4,12 +4,17 @@
     The initial load of a warehouse that already works: a receipt VENDER
     marks as such waits «to place» until the walk finds it (the FOUND
     movements), and an order may take out what is not found yet, with no
-    location, from the line of the initial load it came from.
+    location, from the line of the initial load it came from. The walk
+    reads products by their codes: besides VENDER's barcode, the client's,
+    per presentation and kind.
 
     Revision: 0017_initial_load, after 0016_document_id.
 '''
 from alembic import op
 import sqlalchemy as sa
+
+from core.db_connection import Base
+import models.wms  # pylint: disable=unused-import
 
 revision = '0017_initial_load'
 down_revision = '0016_document_id'
@@ -18,13 +23,17 @@ depends_on = None
 
 RESERVATIONS = 'wms_outbound_reservations'
 SOURCE_CHECK = 'ck_wms_reservation_source'
+CODES = 'wms_product_codes'
 
 
 def upgrade() -> None:
     '''
-        The mark on the receipts, the reservation's source, and the FOUND kind.
+        The mark on the receipts, the reservation's source, the FOUND kind
+        and the products' codes.
     '''
     bind = op.get_bind()
+    if CODES not in sa.inspect(bind).get_table_names():
+        Base.metadata.create_all(bind = bind, tables = [Base.metadata.tables[CODES]])
     present = {column['name'] for column in sa.inspect(bind).get_columns('wms_inbound_requests')}
     if 'initial_load' not in present:
         op.add_column('wms_inbound_requests', sa.Column(
@@ -45,9 +54,10 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     '''
-        Back without the initial load; FOUND stays in the type (PostgreSQL
-        cannot drop an enum value).
+        Back without the initial load nor the codes; FOUND stays in the
+        type (PostgreSQL cannot drop an enum value).
     '''
+    op.drop_table(CODES)
     op.execute(sa.text(f'DELETE FROM {RESERVATIONS} WHERE level_id IS NULL'))
     with op.batch_alter_table(RESERVATIONS) as batch:
         batch.drop_constraint(SOURCE_CHECK, type_ = 'check')

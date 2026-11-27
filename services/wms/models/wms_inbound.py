@@ -25,6 +25,7 @@ from sqlalchemy.orm import relationship
 from core.db_connection import Base
 from models.wms_columns import DocumentColumns, VenderColumns, created_stamp, enum_of, metres
 from models.wms_columns import parent, user
+from schemas.wms_codes import CodeKind, CodePresentation
 from schemas.wms_inbound import InboundStatus
 
 
@@ -152,3 +153,23 @@ class InboundLine(Base):  # pylint: disable=too-few-public-methods
     placements = relationship('Movement', viewonly = True)
     # What orders took of an initial load's line before it was found.
     unlocated = relationship('Reservation', viewonly = True)
+
+
+class ProductCode(Base):  # pylint: disable=too-few-public-methods
+    '''
+        A code a product is read by, besides VENDER's barcode: the
+        presentation it stands for and how it is written. Unique per client.
+    '''
+    __tablename__ = 'wms_product_codes'
+    __table_args__ = (UniqueConstraint('client', 'code'),)
+
+    id = Column(Integer, primary_key = True)
+    client = Column(String(120), nullable = False, index = True)
+    product_id = parent('wms_products', cascade = True)
+    code = Column(String(60), nullable = False)
+    presentation = Column(enum_of(CodePresentation), nullable = False)
+    kind = Column(enum_of(CodeKind), nullable = False)
+    created_by = user()
+    created_at = created_stamp()
+
+    product = relationship('Product')

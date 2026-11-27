@@ -80,6 +80,10 @@ All of them require `Authorization: Bearer <jwt>` unless stated otherwise.
 | `PUT` | `/v1/wms/vehicles/{vehicle_id}` | Changes a vehicle's name or capacity |
 | `GET` | `/v1/wms/warehouses/{warehouse_id}/stock-levels` | The stock alarm of a warehouse for sale: each product that moved through it, what is available (what it holds) and its level against the catalog's minimum and maximum (`BELOW_MIN`, `NEAR_MIN` within `WMS_STOCK_WARNING_PCT` above the minimum, `NORMAL`, `ABOVE_MAX`) |
 | `DELETE` | `/v1/wms/vehicles/{vehicle_id}` | Takes a vehicle out of use; the row stays, inactive |
+| `GET` | `/v1/wms/codes?value=` | What a code read is: a location (by its label or its code), a product with its presentation (VENDER's barcode is the unit's), or `UNKNOWN` with `CODE_UNKNOWN` |
+| `GET` | `/v1/wms/products/{product_id}/codes` | A product's codes: VENDER's barcode (`from_vender`, changed only in the catalog) and the client's |
+| `POST` | `/v1/wms/products/{product_id}/codes` | Gives a product a code: its presentation (`UNIT`, `PACKAGE`) and kind (`BARCODE`, `QR`, `CLIENT`). `CODE_TAKEN` when a product (also as VENDER's barcode) or a location already has it |
+| `DELETE` | `/v1/wms/product-codes/{code_id}` | Takes a code off its product; answers the product's codes left |
 | `POST` | `/v1/wms/initial-load/found` | The walk of an initial load registers what it found: the location by its label, the product by SKU, its lot and units or packages. A FOUND movement into the location, off what is to place of that product and lot (oldest receipt first); beyond it, a surplus. `NOT_IN_INITIAL_LOAD` when VENDER sent none for that warehouse |
 | `GET` | `/v1/wms/warehouses/{warehouse_id}/initial-load` | The progress of the initial load and its differences with VENDER: per product and lot, and in total, what VENDER sent, what was found, what orders took before it was found, what is still to place and the surplus |
 | `GET` | `/v1/wms/warehouses/{warehouse_id}/movements` | The kárdex of a warehouse: every placement, move and pick, the latest first |
@@ -111,6 +115,7 @@ Inside a warehouse everything is in metres on the warehouse's own plan: x along 
 | `wms_vender_warehouses` | A warehouse as VENDER keeps it: VENDER's id, code, description, point, whether it is for sale; `wms_warehouses.vender_warehouse_id` matches a layout's warehouse to it |
 | `wms_products` | A product of the client's catalog by VENDER's id and SKU: its name when the catalog gives it, supplier, factor, barcode, outer measures of the unit and the package, active (withdrawn, never deleted) |
 | `wms_lots` | Its lots with their dates |
+| `wms_product_codes` | The client's codes of a product, besides VENDER's barcode: code (unique per client), presentation, kind, who and when |
 | `wms_integration_messages`, `wms_integration_issues` | Each message VENDER sent: kind, channel, who, when, how many entered, the receipt or order it created or the code it was refused with; and each item it set aside with its reason |
 | `wms_inbound_requests` | A receipt from VENDER: VENDER's warehouse, the warehouse it ran in (empty while it waits), supplier, VENDER's id (unique per client), date, description, status, and whether it is the initial load of a warehouse that already works (never placed by itself) |
 | `wms_inbound_lines` | Its lines: product, lot, units and packages (a line a resend left out stays with nothing) |

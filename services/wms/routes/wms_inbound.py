@@ -15,19 +15,24 @@ from core.db_connection import GET_DB_TRANSACTION
 from core.logger_config import custom_logger as logger
 from core.security import get_current_owner, get_current_user
 from controllers.wms_inbound import (
+    add_code_controller,
     inbound_status_controller,
+    list_codes_controller,
     list_inbound_controller,
     list_messages_controller,
     list_products_controller,
     list_wms_suppliers_controller,
     list_vender_warehouses_controller,
+    read_code_controller,
     receive_catalog_controller,
     receive_catalog_file_controller,
     receive_inbound_controller,
     receive_suppliers_controller,
-    receive_vender_warehouses_controller
+    receive_vender_warehouses_controller,
+    remove_code_controller
 )
 from routes.wms_members import load_caller
+from schemas.wms_codes import CodeIn, CodesResponse, ReadCode, ReadOut
 from schemas.wms_integration import MessagesResponse
 from schemas.wms_inbound import (
     CatalogAccepted,
@@ -151,6 +156,84 @@ async def list_products_endpoint(
     ''' Endpoint for the client's products, with their supplier and measures. '''
     return await list_products_controller(
         db = db, owner = owner, request = request, current_user = current_user
+    )
+
+
+PRODUCT_ID = Path(..., ge = 1, description = 'The product.')
+CODE_ID = Path(..., ge = 1, description = 'The product\'s code.')
+
+
+def code_target(
+    product_id: int = PRODUCT_ID,
+    code: CodeIn = Body(...)
+) -> tuple[int, CodeIn]:
+    '''
+        Which product gets the code.
+
+        Returns:
+            tuple[int, CodeIn]: What the controller receives.
+    '''
+    return product_id, code
+
+
+@router.get('/codes', response_model = ReadOut)
+async def read_code_endpoint(
+    request: Request,
+    value: ReadCode = Query(..., description = 'The code read: a label, a location or a product.'),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(get_current_owner),
+    current_user: str = Depends(get_current_user)
+) -> ReadOut:
+    ''' Endpoint to tell what a code read is: a location, a product, or nothing known. '''
+    return await read_code_controller(
+        db = db, owner = owner, value = value, request = request, current_user = current_user
+    )
+
+
+@router.get('/products/{product_id}/codes', response_model = CodesResponse)
+async def list_codes_endpoint(
+    request: Request,
+    product_id: int = PRODUCT_ID,
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(get_current_owner),
+    current_user: str = Depends(get_current_user)
+) -> CodesResponse:
+    ''' Endpoint for a product's codes: VENDER's barcode and the client's. '''
+    return await list_codes_controller(
+        db = db, owner = owner, product_id = product_id, request = request,
+        current_user = current_user
+    )
+
+
+@router.post('/products/{product_id}/codes', response_model = CodesResponse)
+async def add_code_endpoint(
+    request: Request,
+    target: tuple[int, CodeIn] = Depends(code_target),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(get_current_owner),
+    current_user: str = Depends(get_current_user)
+) -> CodesResponse:
+    ''' Endpoint to give a product a code: from the catalog, or a code the walk did not know. '''
+    message = f'{current_user} gives product {target[0]} the code {target[1].code} for {owner}.'
+    logger.info(message)
+    return await add_code_controller(
+        db = db, owner = owner, target = target, request = request, current_user = current_user
+    )
+
+
+@router.delete('/product-codes/{code_id}', response_model = CodesResponse)
+async def remove_code_endpoint(
+    request: Request,
+    code_id: int = CODE_ID,
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(get_current_owner),
+    current_user: str = Depends(get_current_user)
+) -> CodesResponse:
+    ''' Endpoint to take a code off its product. '''
+    message = f'{current_user} takes code {code_id} off its product for {owner}.'
+    logger.info(message)
+    return await remove_code_controller(
+        db = db, owner = owner, code_id = code_id, request = request, current_user = current_user
     )
 
 

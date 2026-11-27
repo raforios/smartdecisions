@@ -23,8 +23,10 @@ from schemas.wms_inbound import (
     VenderWarehousesIn,
     VenderWarehousesResponse
 )
+from schemas.wms_codes import CodeIn, CodesResponse, ReadOut
 from schemas.wms_integration import MessageChannel, MessageFrom, MessageKind, MessagesResponse
-from services import wms_catalog, wms_inbound, wms_inbound_records, wms_integration
+from services import wms_catalog, wms_codes, wms_inbound, wms_inbound_records
+from services import wms_integration
 from services import wms_placement, wms_vender
 
 SERVICE = 'WMS'
@@ -196,3 +198,62 @@ async def list_messages_controller(
         What VENDER sent on a day, and what each message did.
     '''
     return wms_integration.list_messages(db, owner, day)
+
+
+@handle_service_errors(SERVICE)
+async def read_code_controller(
+    db: Session,
+    owner: str,
+    value: str,
+    request: Request, # pylint: disable=unused-argument
+    current_user: str # pylint: disable=unused-argument
+) -> ReadOut:
+    '''
+        What a code read is: a location, a product, or nothing known.
+    '''
+    return wms_codes.read_code(db, owner, value.strip())
+
+
+@handle_service_errors(SERVICE)
+async def list_codes_controller(
+    db: Session,
+    owner: str,
+    product_id: int,
+    request: Request, # pylint: disable=unused-argument
+    current_user: str # pylint: disable=unused-argument
+) -> CodesResponse:
+    '''
+        A product's codes.
+    '''
+    return wms_codes.list_codes(db, owner, product_id)
+
+
+@handle_service_errors(SERVICE)
+@audit_event(SERVICE, 'ProductCode', 'CREATE', id_field = 'product_id')
+async def add_code_controller(
+    db: Session,
+    owner: str,
+    target: tuple[int, CodeIn],
+    request: Request, # pylint: disable=unused-argument
+    current_user: str
+) -> CodesResponse:
+    '''
+        Gives a product a code.
+    '''
+    product_id, code = target
+    return wms_codes.add_code(db, (owner, product_id), code, current_user)
+
+
+@handle_service_errors(SERVICE)
+@audit_event(SERVICE, 'ProductCode', 'DELETE', id_field = 'product_id')
+async def remove_code_controller(
+    db: Session,
+    owner: str,
+    code_id: int,
+    request: Request, # pylint: disable=unused-argument
+    current_user: str
+) -> CodesResponse:
+    '''
+        Takes a code off its product.
+    '''
+    return wms_codes.remove_code(db, owner, code_id, current_user)

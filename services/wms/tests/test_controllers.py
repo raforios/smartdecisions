@@ -45,6 +45,7 @@ from schemas.wms_inbound import (
     SuppliersResponse,
     VenderWarehousesResponse
 )
+from schemas.wms_codes import CodeIn, CodeKind, CodePresentation, CodesResponse, ReadOut
 from schemas.wms_initial_load import FoundIn, FoundOut, InitialLoadOut
 from schemas.wms_integration import MessagesResponse
 from schemas.wms_layout import (
@@ -68,7 +69,7 @@ from schemas.wms_stock import MoveIn, MovementsResponse, WaitingRun
 from schemas.wms_stock import MovesDone, SuggestionsResponse, SwapIn, VehicleIn, VehicleOut
 from schemas.wms_stock import VehiclesResponse
 from schemas.wms_stock import StockLevelsOut, WarehouseStockOut
-from services import wms, wms_catalog, wms_labels, wms_members, wms_stock
+from services import wms, wms_catalog, wms_inbound, wms_labels, wms_members, wms_stock
 from tests.test_wms_inbound import (
     catalog,
     matched_warehouse,
@@ -339,6 +340,27 @@ def test_the_initial_load_endpoints_return_their_models(
     assert isinstance(found, FoundOut) and found.to_place == 6
     assert isinstance(progress, InitialLoadOut) and progress.found == 4
     assert audited[-1] == ('Movement', 'FOUND')
+
+
+def test_the_code_endpoints_return_their_models(
+    db,
+    audited
+):
+    '''A code given, listed, read and taken off.'''
+    common = {'db': db, 'owner': CLIENT, 'request': None, 'current_user': MANAGER}
+    _warehouse(db)
+    product_id = wms_inbound.list_products(db, CLIENT).items[0].product_id
+    added = asyncio.run(inbound_controllers.add_code_controller(target = (product_id, CodeIn(
+        code = 'C-1', presentation = CodePresentation.UNIT, kind = CodeKind.CLIENT)), **common))
+    listed = asyncio.run(inbound_controllers.list_codes_controller(
+        product_id = product_id, **common))
+    read = asyncio.run(inbound_controllers.read_code_controller(value = 'C-1', **common))
+    left = asyncio.run(inbound_controllers.remove_code_controller(
+        code_id = next(one.code_id for one in added.items if one.code == 'C-1'), **common))
+
+    assert isinstance(added, CodesResponse) and isinstance(listed, CodesResponse)
+    assert isinstance(read, ReadOut) and read.product.product_id == product_id
+    assert isinstance(left, CodesResponse) and audited[-1] == ('ProductCode', 'DELETE')
 
 
 def test_the_outbound_endpoints_return_their_models(
