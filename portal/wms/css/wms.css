@@ -368,4 +368,5 @@
 /* Reporte de ingresos y salidas: quantities line up, and a line VENDER and
    the warehouse do not agree on stands out. */
 .data-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.data-table td.nowrap { white-space: nowrap; }
 .data-table td.num.is-off { color: var(--danger); font-weight: 700; }

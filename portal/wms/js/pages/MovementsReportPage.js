@@ -21,18 +21,18 @@ const REASONS = {
 };
 const VIEWS = {
     documents: {
-        label: 'Por documento',
+        label: 'Por documento', file: 'por_documento',
         headers: ['Fecha', 'Tipo', 'Id VENDER', 'N.º WMS', 'Origen', 'Almacén VENDER', 'Proveedor', 'Cliente', 'Estado',
                   'Línea', 'Código', 'Producto', 'Lote', 'Enviado (u.)', 'Hecho (u.)', 'Diferencia (u.)'],
         widths: [11, 9, 14, 9, 14, 14, 26, 26, 18, 7, 16, 30, 14, 13, 13, 14]
     },
     products: {
-        label: 'Por producto',
+        label: 'Por producto', file: 'por_producto',
         headers: ['Código', 'Producto', 'Ingresado (u.)', 'Ubicado (u.)', 'Pedido (u.)', 'Retirado (u.)', 'Neto (u.)'],
         widths: [16, 34, 14, 14, 14, 14, 14]
     },
     inconsistencies: {
-        label: 'Inconsistencias',
+        label: 'Inconsistencias', file: 'inconsistencias',
         headers: ['Llegó', 'Tipo', 'Id VENDER', 'N.º WMS', 'Motivo', 'Enviado por', 'Código', 'Lote', 'Registrado (u.)',
                   'Reenviado (u.)'],
         widths: [18, 9, 14, 9, 44, 26, 16, 14, 15, 15]
@@ -68,14 +68,19 @@ const EMPTY = {
     inconsistencies: 'Ninguna inconsistencia llegó entre esos días.'
 };
 
-// The quantity columns of each view, right-aligned and with thousands.
+// The quantity columns of each view, right-aligned and with thousands; the
+// dates, ids, codes and lots stay on one line.
 const NUMERIC = { documents: [13, 14, 15], products: [2, 3, 4, 5, 6], inconsistencies: [8, 9] };
+const ONE_LINE = { documents: [0, 2, 10, 12], products: [0], inconsistencies: [0, 2, 6, 7] };
 
 function tableMarkup(view, rows) {
     if (!rows.length) return `<p class="muted">${EMPTY[view]}</p>`;
     const numeric = new Set(NUMERIC[view]);
+    const oneLine = new Set(ONE_LINE[view]);
     const cell = (value, index) => {
-        if (!numeric.has(index)) return `<td>${escapeHtml(value === '' ? '—' : value)}</td>`;
+        if (!numeric.has(index)) {
+            return `<td${oneLine.has(index) ? ' class="nowrap"' : ''}>${escapeHtml(value === '' ? '—' : value)}</td>`;
+        }
         const off = view === 'documents' && index === 15 && value !== 0;
         return `<td class="num${off ? ' is-off' : ''}">${number(value)}</td>`;
     };
@@ -161,8 +166,8 @@ export async function mountMovementsReport(host) {
         paint();
     }));
     download.addEventListener('click', () => {
-        const { label, headers, widths } = VIEWS[view];
-        downloadSheet(`reporte_${view}_${report.date_from}_${report.date_to}.xlsx`, {
+        const { label, file, headers, widths } = VIEWS[view];
+        downloadSheet(`ingresos_salidas_${file}_${report.date_from}_${report.date_to}.xlsx`, {
             name: label, headers, widths, rows: shown()
         });
     });
