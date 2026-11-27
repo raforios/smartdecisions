@@ -238,6 +238,8 @@ export const WmsService = {
     directPending: () => call('/direct/pending'),
     movementsReport: (dateFrom, dateTo, warehouseId) => call(`/reports/movements?${new URLSearchParams({
         date_from: dateFrom, date_to: dateTo, ...(warehouseId ? { warehouse_id: warehouseId } : {}) })}`),
+    indicators: (dateFrom, dateTo, warehouseId) => call(`/reports/indicators?${new URLSearchParams({
+        date_from: dateFrom, date_to: dateTo, ...(warehouseId ? { warehouse_id: warehouseId } : {}) })}`),
     listMessages: (day) => call(`/integration-messages?day=${encodeURIComponent(day)}`),
     listInbound: (warehouseId) => call(`/inbound?warehouse_id=${encodeURIComponent(warehouseId)}`),
     warehouseStock: (warehouseId) => call(`/warehouses/${warehouseId}/stock`),

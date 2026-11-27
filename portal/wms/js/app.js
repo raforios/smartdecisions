@@ -14,6 +14,7 @@ import { WmsService, errorText } from './services/WmsService.js';
 import { mountFacilities } from './pages/FacilitiesPage.js';
 import { mountFacilityPlan } from './pages/FacilityPlanPage.js';
 import { mountWarehouse } from './pages/WarehousePage.js';
+import { mountIndicators } from './pages/IndicatorsPage.js';
 import { mountHistory } from './pages/HistoryPage.js';
 import { mountInbound } from './pages/InboundPage.js';
 import { mountOutbound } from './pages/OutboundPage.js';
@@ -48,7 +49,8 @@ const MENU = [
             { id: 'direct', label: 'Documento sin conexión', mount: mountDirect },
             { id: 'movements', label: 'Movimientos', mount: mountMovements },
             { id: 'stock', label: 'Existencias', mount: mountStockReport },
-            { id: 'report', label: 'Reporte de ingresos y salidas', mount: mountMovementsReport }
+            { id: 'report', label: 'Reporte de ingresos y salidas', mount: mountMovementsReport },
+            { id: 'indicators', label: 'Indicadores', mount: mountIndicators }
         ] }
     ] }
 ];

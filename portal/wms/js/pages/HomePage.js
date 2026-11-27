@@ -145,6 +145,7 @@ export async function mountHome(host, { go, view }) {
                 <button type="button" class="btn btn-primary" data-btn-icon="download" id="goInbound">Ingresos</button>
                 <button type="button" class="btn btn-primary" data-btn-icon="upload" id="goOutbound">Salidas</button>
                 <button type="button" class="btn btn-primary" data-btn-icon="refresh" id="goMovements">Movimientos</button>
+                <button type="button" class="btn btn-secondary" data-btn-icon="pulse" id="goIndicators">Indicadores</button>
             </div></div>
         <div class="sd-grid sd-grid-quarters">
             <div class="sd-stat"><p class="sd-stat-label">Ubicaciones</p><p class="sd-stat-value">${levels.length}</p>
@@ -190,4 +191,5 @@ export async function mountHome(host, { go, view }) {
     host.querySelector('#goInbound').addEventListener('click', () => go('inbound'));
     host.querySelector('#goOutbound').addEventListener('click', () => go('outbound'));
     host.querySelector('#goMovements').addEventListener('click', () => go('movements'));
+    host.querySelector('#goIndicators').addEventListener('click', () => go('indicators'));
 }
