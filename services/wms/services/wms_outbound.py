@@ -19,8 +19,11 @@
     to take the order out; nobody confirms it. What is not in stock yet waits
     while a receipt into the same VENDER warehouse still brings it: whatever
     is placed later is taken out for the orders waiting for it, the oldest
-    first. An order with nothing left to wait for closes, completed or short;
-    short is an inventory break, and VENDER reads it in the status.
+    first. While a warehouse's initial load is walked, what is not placed
+    yet is taken out of what is still to place, with no location, so the
+    balance matches VENDER's. An order with nothing left to wait for
+    closes, completed or short; short is an inventory break, and VENDER
+    reads it in the status.
     An order resent under VENDER's id is never applied, since it was taken
     out as it arrived: with nothing different it is a duplicate, and with
     other quantities it is refused and kept as an inconsistency; with
@@ -52,8 +55,9 @@ from schemas.wms_stock import MovementKind
 from services.wms import code_order
 from services.wms_discrepancies import another_document, differences, find_sent
 from services.wms_discrepancies import record_discrepancy, totals
-from services.wms_inbound import DocumentCheck, check_document, line_reason, placed_of
+from services.wms_inbound import DocumentCheck, check_document, consumed_of, line_reason
 from services.wms_inbound import products_of, units_of
+from services.wms_initial_load import load_lines, to_place_of
 from services.wms_stock import Spot, holdings, spots_of
 from services.wms_vender import ready_warehouse
 
@@ -130,6 +134,31 @@ def _candidates(
     return sorted(found, key = order)
 
 
+def _to_place(
+    db: Session,
+    line: OutboundLine
+) -> list[InboundLine]:
+    '''
+        The lines of the initial load of the order's VENDER warehouse that
+        still have the line's product to place: the lot it asks for first,
+        then oldest expiry first.
+
+        Args:
+            db (Session): The database session.
+            line (OutboundLine): The order's line.
+    '''
+    order = db.get(OutboundOrder, line.order_id)
+    sources = [one for one in load_lines(db, order.client, order.vender_warehouse_id)
+               if one.product_id == line.product_id and to_place_of(one) > _EPSILON]
+
+    def rank(source: InboundLine) -> tuple:
+        expiry = source.lot.expiry_date if source.lot else None
+        other = bool(line.lot_code) and (source.lot is None or source.lot.lot_code != line.lot_code)
+        return (other, expiry is None, expiry or '')
+
+    return sorted(sources, key = rank)
+
+
 def _take(
     db: Session,
     line: OutboundLine,
@@ -138,7 +167,9 @@ def _take(
 ) -> None:
     '''
         Takes out what the line still waits for where its product is: each
-        part a movement out of its location.
+        part a movement out of its location; then, while the warehouse's
+        initial load is walked, from what is still to place, with no
+        location.
 
         Args:
             db (Session): The database session.
@@ -158,6 +189,15 @@ def _take(
         db.add(Movement(client = client, kind = MovementKind.PICK, product_id = line.product_id,
                         lot_id = lot_id, from_level_id = spot.level.id, quantity = take,
                         reservation_id = part.id, created_by = user))
+        remaining = round(remaining - take, 3)
+    for source in _to_place(db, line) if remaining > _EPSILON else []:
+        take = round(min(to_place_of(source), remaining), 3)
+        if take <= _EPSILON:
+            continue
+        line.reservations.append(Reservation(source_line_id = source.id, lot_id = source.lot_id,
+                                             quantity = take))
+        db.flush()
+        db.expire(source)
         remaining = round(remaining - take, 3)
     db.flush()
 
@@ -233,7 +273,7 @@ def _on_the_way(
                InboundRequest.vender_warehouse_id == order.vender_warehouse_id,
                InboundRequest.status.in_((InboundStatus.RECEIVED, InboundStatus.IN_PROGRESS)),
                InboundLine.product_id.in_([line.product_id for line in order.lines]))).all()
-    return {line.product_id for line in lines if units_of(line) - placed_of(line) > _EPSILON}
+    return {line.product_id for line in lines if units_of(line) - consumed_of(line) > _EPSILON}
 
 
 def _advance(

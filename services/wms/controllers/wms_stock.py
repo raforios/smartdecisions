@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from fastapi import Request
 
 from core.utils import audit_event, handle_service_errors
+from schemas.wms_initial_load import FoundIn, FoundOut, InitialLoadOut
 from schemas.wms_stock import (
     MoveIn,
     MovementsResponse,
@@ -19,8 +20,8 @@ from schemas.wms_stock import (
     WaitingRun,
     WarehouseStockOut
 )
-from services import wms, wms_levels, wms_moves, wms_placement, wms_stock, wms_suggestions
-from services import wms_vehicles
+from services import wms, wms_initial_load, wms_levels, wms_moves, wms_placement, wms_stock
+from services import wms_suggestions, wms_vehicles
 
 SERVICE = 'WMS'
 
@@ -187,3 +188,32 @@ async def stock_levels_controller(
         The stock levels of a warehouse's products.
     '''
     return wms_levels.stock_levels(db, owner, warehouse_id)
+
+
+@handle_service_errors(SERVICE)
+@audit_event(SERVICE, 'Movement', 'FOUND')
+async def register_found_controller(
+    db: Session,
+    owner: str,
+    found: FoundIn,
+    request: Request, # pylint: disable=unused-argument
+    current_user: str
+) -> FoundOut:
+    '''
+        Registers what the walk of an initial load found in a location.
+    '''
+    return wms_initial_load.register_found(db, owner, found, current_user)
+
+
+@handle_service_errors(SERVICE)
+async def initial_load_controller(
+    db: Session,
+    owner: str,
+    warehouse_id: int,
+    request: Request, # pylint: disable=unused-argument
+    current_user: str # pylint: disable=unused-argument
+) -> InitialLoadOut:
+    '''
+        The progress of a warehouse's initial load and its differences with VENDER.
+    '''
+    return wms_initial_load.initial_load(db, owner, warehouse_id)

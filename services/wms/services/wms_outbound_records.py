@@ -19,7 +19,8 @@ def _line_view(
     codes: dict[int, tuple[str, str]]
 ) -> OutboundLineView:
     '''
-        A line with the locations it is taken from, in units.
+        A line with the locations it is taken from, in units, and what is
+        taken from the initial load still to place, with no location.
 
         Args:
             line (OutboundLine): The line.
@@ -36,7 +37,7 @@ def _line_view(
             code = codes.get(one.level_id, ('', ''))[1],
             lot = one.lot.lot_code if one.lot else None,
             expiry_date = one.lot.expiry_date if one.lot else None,
-            quantity = round(float(one.quantity), 3)
+            quantity = round(float(one.quantity), 3), to_place = one.level_id is None
         ) for one in line.reservations])
 
 

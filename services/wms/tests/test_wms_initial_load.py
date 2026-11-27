@@ -1,0 +1,121 @@
+'''
+    The initial load of a warehouse that already works.
+
+    What they protect: a receipt VENDER marks as the initial load is never
+    placed by itself and waits to place; what the walk finds comes off it,
+    the rest beyond is a surplus, and the receipt completes once nothing is
+    left; an order meanwhile takes what is placed first and the rest from
+    what is still to place, with no location; the progress says per
+    product and lot what VENDER sent, what was found, what went out, what
+    is still to place and the surplus; a resend cannot lower it below what
+    was found.
+'''
+import pytest
+
+from core.exceptions import InvalidInputError, RegisterNotFoundError
+from schemas.wms_inbound import InboundError, InboundIn, InboundStatus
+from schemas.wms_initial_load import FoundIn, LoadError
+from schemas.wms_outbound import OutboundStatus
+from schemas.wms_stock import MoveError
+from services import wms, wms_initial_load, wms_inbound, wms_outbound, wms_outbound_records
+from services import wms_placement, wms_stock
+from tests.layout_fixtures import CLIENT, MANAGER, _database  # pylint: disable=unused-import
+from tests.test_wms_inbound import VENDER, receipt
+from tests.test_wms_outbound import order
+from tests.test_wms_placement import _held, _warehouse
+
+WALKER = 'operario@proani.com.bo'
+
+
+def _load(
+    db,
+    quantity: float,
+    reference: str = 'CI-1'
+) -> InboundIn:
+    '''VENDER's initial load: chicken feed of lot L-2611-07, sent and accepted.'''
+    data = InboundIn.model_validate({**receipt(reference, quantity).model_dump(),
+                                     'initial_load': True})
+    return wms_placement.receive_receipt(db, CLIENT, data, VENDER)
+
+
+def _label(
+    db,
+    code: str
+) -> str:
+    '''The label of a location of warehouse 1, by its code.'''
+    warehouse = wms.find_warehouse(db, CLIENT, 1)
+    return next(spot.level.label_id for spot in wms_stock.spots_of(db, CLIENT, [warehouse])
+                if spot.code == code)
+
+
+def _found(
+    db,
+    code: str,
+    units: float,
+    **changes
+):
+    data = FoundIn(label_id = _label(db, code), sku = 'NUT-GALL-40', lot = 'L-2611-07',
+                   units = units, **changes)
+    return wms_initial_load.register_found(db, CLIENT, data, WALKER)
+
+
+def test_the_walk_takes_the_initial_load_off_what_is_to_place(db):
+    '''100 sent: nothing placed; 60 and 50 found: 40 then nothing to place, 10 surplus.'''
+    warehouse_id, _ = _warehouse(db)
+    accepted = _load(db, 100)
+    assert (accepted.status, _held(db, warehouse_id)) == (InboundStatus.RECEIVED, {})
+
+    first = _found(db, 'A1P1R1N1', 60)
+    assert (first.code, first.quantity, first.to_place, first.surplus) == ('A1P1R1N1', 60, 40, 0)
+    second = _found(db, 'A1P1R1N2', 50)
+    assert (second.to_place, second.surplus) == (0, 10)
+    assert _held(db, warehouse_id) == {'A1P1R1N1': [('NUT-GALL-40', 60)],
+                                       'A1P1R1N2': [('NUT-GALL-40', 50)]}
+    status = wms_inbound.inbound_status(db, CLIENT, int(accepted.request_id))
+    assert status.status is InboundStatus.COMPLETED
+
+    progress = wms_initial_load.initial_load(db, CLIENT, warehouse_id)
+    assert (progress.expected, progress.found, progress.to_place, progress.surplus) == (
+        100, 110, 0, 10)
+    assert [(one.sku, one.lot, one.expected, one.found) for one in progress.lines] == [
+        ('NUT-GALL-40', 'L-2611-07', 100, 110)]
+    lowered = _load(db, 50)
+    assert (lowered.status, lowered.reason) == (
+        InboundStatus.REJECTED, InboundError.STOCK_ALREADY_TAKEN)
+
+
+def test_an_order_during_the_walk_takes_what_is_placed_and_then_what_is_to_place(db):
+    '''30 found of 100: an order of 50 takes the 30 from R1 N1 and 20 with no location.'''
+    warehouse_id, _ = _warehouse(db)
+    _load(db, 100)
+    _found(db, 'A1P1R1N1', 30)
+    accepted = wms_outbound.receive_outbound(db, CLIENT, order('PD-1', 50), VENDER)
+
+    assert accepted.status is OutboundStatus.COMPLETED
+    guide = wms_outbound_records.list_outbound(db, CLIENT, None).items[0].lines[0].locations
+    assert [(one.code, one.quantity, one.to_place) for one in guide] == [
+        ('A1P1R1N1', 30, False), ('', 20, True)]
+    assert _held(db, warehouse_id) == {}
+    progress = wms_initial_load.initial_load(db, CLIENT, warehouse_id)
+    assert (progress.found, progress.taken_out, progress.to_place, progress.surplus) == (
+        30, 20, 50, 0)
+
+
+def test_what_cannot_be_registered_is_refused(db):
+    '''No initial load, no quantity, an unknown product or location.'''
+    _warehouse(db)
+    with pytest.raises(InvalidInputError) as no_load:
+        _found(db, 'A1P1R1N1', 5)
+    assert no_load.value.detail == LoadError.NOT_IN_INITIAL_LOAD.value
+    _load(db, 10)
+    with pytest.raises(InvalidInputError) as nothing:
+        _found(db, 'A1P1R1N1', 0)
+    assert nothing.value.detail == LoadError.QUANTITY_REQUIRED.value
+    with pytest.raises(RegisterNotFoundError) as unknown:
+        wms_initial_load.register_found(db, CLIENT, FoundIn(
+            label_id = _label(db, 'A1P1R1N1'), sku = 'NO-EXISTE', units = 1), WALKER)
+    assert unknown.value.detail == MoveError.PRODUCT_NOT_FOUND.value
+    with pytest.raises(RegisterNotFoundError) as nowhere:
+        wms_initial_load.register_found(db, CLIENT, FoundIn(
+            label_id = 'NO-EXISTE', sku = 'NUT-GALL-40', units = 1), MANAGER)
+    assert nowhere.value.detail == MoveError.LOCATION_NOT_FOUND.value

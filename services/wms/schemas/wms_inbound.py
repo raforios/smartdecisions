@@ -319,8 +319,12 @@ class DocumentIn(BaseModel):
 class InboundIn(DocumentIn):
     '''
         A receipt from VENDER: goods of one supplier into one warehouse.
+        `initial_load` marks what a warehouse that already works holds: it
+        is not placed by itself, the walk registers where it stands.
     '''
     kind: Annotated[Literal['INGRESO'], BeforeValidator(as_upper)]
+    initial_load: bool = Field(False, validation_alias = AliasChoices(
+        'initial_load', 'initialLoad'))
 
 
 class LineDifference(BaseModel):

@@ -126,13 +126,16 @@ class OutboundStatusOut(BaseModel):
 
 class PickLocation(BaseModel):
     '''
-        A location the guide takes part of a line from, in units.
+        A location the guide takes part of a line from, in units; while the
+        initial load is walked, part may come from what is still to place,
+        with no location (`to_place`, empty label and code).
     '''
     label_id: str
     code: str
     lot: str | None
     expiry_date: date | None
     quantity: float = Field(..., description = 'Taken from here.')
+    to_place: bool = Field(False, description = 'From the initial load, not found yet.')
 
 
 class OutboundLineView(LineAsked):

@@ -19,6 +19,8 @@
     order or was moved), the resend is not applied and is kept as an
     inconsistency. One that names another warehouse or supplier, or a
     product the receipt did not have, is another document: refused as wrong.
+    The initial load of a warehouse that already works is never placed
+    here: the walk registers where it stands (`wms_initial_load`).
 '''
 import math
 
@@ -40,7 +42,8 @@ from schemas.wms_stock import MovementKind, WaitingRun
 from services.wms import code_order, find_warehouse
 from services.wms_discrepancies import Key, another_document, differences, find_sent
 from services.wms_discrepancies import record_discrepancy, totals
-from services.wms_inbound import build_lines, check_document, find_request, placed_of
+from services.wms_inbound import build_lines, check_document, consumed_of, find_request
+from services.wms_inbound import placed_of
 from services.wms_inbound import receipt_lines, receive_inbound, units_of
 from services.wms_outbound import fill_pending, line_figures, run_order
 from services.wms_stock import Spot, fits, holdings, products_by_id, spots_of, unit_of
@@ -54,12 +57,13 @@ _OPEN = (InboundStatus.RECEIVED, InboundStatus.IN_PROGRESS)
 
 def _pending(line: InboundLine) -> float:
     '''
-        What is still to place of a line, in units.
+        What is still to place of a line, in units: neither placed nor, in
+        an initial load, taken out by an order before it was found.
 
         Args:
             line (InboundLine): The line.
     '''
-    return round(units_of(line) - placed_of(line), 3)
+    return round(units_of(line) - consumed_of(line), 3)
 
 
 def _centre(spot: Spot) -> tuple[float, float]:
@@ -345,8 +349,10 @@ def _short_of_stock(
     for key, lines in _by_key(request).items():
         units, packages = asked.get(key, (0.0, 0.0))
         wanted = packages * lines[0].product.factor + units
-        excess = sum(placed_of(line) for line in lines) - wanted
-        if excess > _EPSILON and excess > _held_by(db, lines) + _EPSILON:
+        excess = sum(consumed_of(line) for line in lines) - wanted
+        # What the walk of an initial load found stands where it stood: never taken back.
+        covered = 0.0 if request.initial_load else _held_by(db, lines)
+        if excess > _EPSILON and excess > covered + _EPSILON:
             return True
     return False
 
@@ -438,7 +444,7 @@ def receive_receipt(
         return accepted
     request = find_request(db, client, int(accepted.request_id))
     warehouse = ready_warehouse(db, request.vender_warehouse)
-    if (request.status in _OPEN and warehouse is not None
+    if (request.status in _OPEN and warehouse is not None and not request.initial_load
             and request.warehouse_id in (None, warehouse.id)):
         put_away(db, request, warehouse, user)
     return accepted.model_copy(update = {'status': request.status})
@@ -475,7 +481,7 @@ def run_waiting(
     receipts = db.scalars(select(InboundRequest).where(
         InboundRequest.client == client,
         InboundRequest.vender_warehouse_id == warehouse.vender_warehouse_id,
-        InboundRequest.status.in_(_OPEN),
+        InboundRequest.status.in_(_OPEN), InboundRequest.initial_load.is_(False),
         or_(InboundRequest.warehouse_id.is_(None), InboundRequest.warehouse_id == warehouse.id))
         .order_by(InboundRequest.received_at, InboundRequest.id)).all()
     placed = sum(put_away(db, request, warehouse, user) > _EPSILON for request in receipts)

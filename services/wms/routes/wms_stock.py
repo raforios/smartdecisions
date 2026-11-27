@@ -13,9 +13,11 @@ from core.logger_config import custom_logger as logger
 from core.security import get_current_owner, get_current_user
 from controllers.wms_stock import (
     create_vehicle_controller,
+    initial_load_controller,
     list_movements_controller,
     list_vehicles_controller,
     move_controller,
+    register_found_controller,
     remove_vehicle_controller,
     run_waiting_controller,
     stock_levels_controller,
@@ -26,6 +28,7 @@ from controllers.wms_stock import (
 )
 from routes.wms import WAREHOUSE_ID
 from routes.wms_members import load_caller
+from schemas.wms_initial_load import FoundIn, FoundOut, InitialLoadOut
 from schemas.wms_stock import (
     MoveIn,
     MovementsResponse,
@@ -106,6 +109,37 @@ async def swap_endpoint(
     logger.info(message)
     return await swap_controller(
         db = db, owner = owner, swapped = swapped, request = request, current_user = current_user
+    )
+
+
+@router.post('/initial-load/found', response_model = FoundOut)
+async def register_found_endpoint(
+    request: Request,
+    found: FoundIn,
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(get_current_owner),
+    current_user: str = Depends(get_current_user)
+) -> FoundOut:
+    ''' Endpoint to register what the walk of an initial load found in a location. '''
+    message = f'{current_user} found {found.sku} in {found.label_id} for {owner}.'
+    logger.info(message)
+    return await register_found_controller(
+        db = db, owner = owner, found = found, request = request, current_user = current_user
+    )
+
+
+@router.get('/warehouses/{warehouse_id}/initial-load', response_model = InitialLoadOut)
+async def initial_load_endpoint(
+    request: Request,
+    warehouse_id: int = WAREHOUSE_ID,
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(get_current_owner),
+    current_user: str = Depends(get_current_user)
+) -> InitialLoadOut:
+    ''' Endpoint for the progress of a warehouse's initial load and its differences with VENDER. '''
+    return await initial_load_controller(
+        db = db, owner = owner, warehouse_id = warehouse_id,
+        request = request, current_user = current_user
     )
 
 

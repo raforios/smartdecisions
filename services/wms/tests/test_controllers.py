@@ -36,6 +36,7 @@ from schemas.wms_inbound import (
     CatalogAccepted,
     CatalogFileIn,
     InboundAccepted,
+    InboundIn,
     InboundListResponse,
     InboundStatus,
     InboundStatusOut,
@@ -44,6 +45,7 @@ from schemas.wms_inbound import (
     SuppliersResponse,
     VenderWarehousesResponse
 )
+from schemas.wms_initial_load import FoundIn, FoundOut, InitialLoadOut
 from schemas.wms_integration import MessagesResponse
 from schemas.wms_layout import (
     AisleIn,
@@ -66,7 +68,7 @@ from schemas.wms_stock import MoveIn, MovementsResponse, WaitingRun
 from schemas.wms_stock import MovesDone, SuggestionsResponse, SwapIn, VehicleIn, VehicleOut
 from schemas.wms_stock import VehiclesResponse
 from schemas.wms_stock import StockLevelsOut, WarehouseStockOut
-from services import wms, wms_catalog, wms_labels, wms_members
+from services import wms, wms_catalog, wms_labels, wms_members, wms_stock
 from tests.test_wms_inbound import (
     catalog,
     matched_warehouse,
@@ -315,6 +317,28 @@ def test_the_stock_endpoints_return_their_models(
     assert isinstance(stock, WarehouseStockOut) and len(stock.locations) == 1
     assert isinstance(levels, StockLevelsOut) and levels.for_sale
     assert audited[-1] == ('Warehouse', 'RUN_WAITING')
+
+
+def test_the_initial_load_endpoints_return_their_models(
+    db,
+    audited
+):
+    '''What the walk found, and the progress of the initial load.'''
+    common = {'db': db, 'owner': CLIENT, 'request': None, 'current_user': MANAGER}
+    warehouse_id, _ = _warehouse(db)
+    asyncio.run(inbound_controllers.receive_inbound_controller(inbound = InboundIn.model_validate(
+        {**receipt('CI-1', 10).model_dump(), 'initial_load': True}), **common))
+    warehouse = wms.find_warehouse(db, CLIENT, warehouse_id)
+    spot = wms_stock.spots_of(db, CLIENT, [warehouse])[0]
+    found = asyncio.run(stock_controllers.register_found_controller(found = FoundIn(
+        label_id = spot.level.label_id, sku = 'NUT-GALL-40', lot = 'L-2611-07', units = 4),
+        **common))
+    progress = asyncio.run(stock_controllers.initial_load_controller(
+        warehouse_id = warehouse_id, **common))
+
+    assert isinstance(found, FoundOut) and found.to_place == 6
+    assert isinstance(progress, InitialLoadOut) and progress.found == 4
+    assert audited[-1] == ('Movement', 'FOUND')
 
 
 def test_the_outbound_endpoints_return_their_models(

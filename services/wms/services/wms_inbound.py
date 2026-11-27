@@ -283,7 +283,7 @@ def receive_inbound(
     request = InboundRequest(
         client = client, vender_warehouse_id = vender_warehouse.id, supplier_id = supplier.id,
         document_date = data.document_date, description = data.description,
-        vender_id = data.vender_id, received_by = user)
+        vender_id = data.vender_id, initial_load = data.initial_load, received_by = user)
     request.lines.extend(build_lines(db, entering))
     db.add(request)
     db.flush()
@@ -304,6 +304,17 @@ def placed_of(line: InboundLine) -> float:
     '''
     return round(sum(float(one.quantity) if one.to_level_id else -float(one.quantity)
                      for one in line.placements), 3)
+
+
+def consumed_of(line: InboundLine) -> float:
+    '''
+        How many units of a line are no longer waiting: placed, or taken out
+        by an order before the walk of an initial load found them.
+
+        Args:
+            line (InboundLine): The line.
+    '''
+    return round(placed_of(line) + sum(float(one.quantity) for one in line.unlocated), 3)
 
 
 def line_progress(line: InboundLine) -> LineProgress:

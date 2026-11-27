@@ -15,13 +15,15 @@ from pydantic import BaseModel, Field
 
 class MovementKind(str, Enum):
     '''
-        What a movement did: placed what arrived, moved it, took it out, or
-        corrected a count.
+        What a movement did: placed what arrived, moved it, took it out,
+        corrected a count, or registered what the walk of an initial load
+        found where it already stood.
     '''
     PUTAWAY = 'PUTAWAY'
     RELOCATE = 'RELOCATE'
     PICK = 'PICK'
     ADJUST = 'ADJUST'
+    FOUND = 'FOUND'
 
 
 class WaitingRun(BaseModel):

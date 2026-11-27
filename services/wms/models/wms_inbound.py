@@ -104,10 +104,14 @@ class InboundRequest(DocumentColumns, Base):  # pylint: disable=too-few-public-m
     '''
         A receipt from VENDER, of one supplier into one warehouse (the one
         of the layout matched to VENDER's warehouse it names). A resend of
-        its id with other quantities replaces its lines.
+        its id with other quantities replaces its lines. The initial load
+        of a warehouse that already works (VENDER marks it) is never placed
+        by itself: its lines wait «to place» until the walk finds them.
     '''
     __tablename__ = 'wms_inbound_requests'
     __table_args__ = (UniqueConstraint('client', 'vender_id'),)
+
+    initial_load = Column(Boolean, nullable = False, default = False)
 
     status = Column(enum_of(InboundStatus), nullable = False, default = InboundStatus.RECEIVED)
     received_by = user()
@@ -146,3 +150,5 @@ class InboundLine(Base):  # pylint: disable=too-few-public-methods
     lot = relationship('Lot')
     # What was placed for the line and, when a resend lowered it, taken back.
     placements = relationship('Movement', viewonly = True)
+    # What orders took of an initial load's line before it was found.
+    unlocated = relationship('Reservation', viewonly = True)

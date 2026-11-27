@@ -69,14 +69,19 @@ class Reservation(Base):  # pylint: disable=too-few-public-methods
     '''
         What was taken out for a line from a location, in base units: one
         step of the guide the warehouse follows. The movement that took it
-        out points to it.
+        out points to it. While a warehouse's initial load is walked, what
+        is not found yet is taken out of its «to place», with no location:
+        the line of the initial load it came from instead, and no movement.
     '''
     __tablename__ = 'wms_outbound_reservations'
-    __table_args__ = (CheckConstraint('quantity > 0', name = 'ck_wms_reservation_quantity'),)
+    __table_args__ = (CheckConstraint('quantity > 0', name = 'ck_wms_reservation_quantity'),
+                      CheckConstraint('(level_id IS NULL) <> (source_line_id IS NULL)',
+                                      name = 'ck_wms_reservation_source'))
 
     id = Column(Integer, primary_key = True)
     line_id = parent('wms_outbound_lines', cascade = True)
-    level_id = parent('wms_element_levels')
+    level_id = parent('wms_element_levels', nullable = True)
+    source_line_id = parent('wms_inbound_lines', nullable = True)
     lot_id = parent('wms_lots', nullable = True)
     quantity = Column(Numeric(14, 3), nullable = False)
 
