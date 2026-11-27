@@ -219,6 +219,9 @@ export const WmsService = {
     listProducts: () => call('/products'),
     listSuppliers: () => call('/suppliers'),
     listVenderWarehouses: () => call('/vender-warehouses'),
+    directReceipt: (body) => call('/direct/inbound', send('POST', body)),
+    directOrder: (body) => call('/direct/outbound', send('POST', body)),
+    directPending: () => call('/direct/pending'),
     movementsReport: (dateFrom, dateTo, warehouseId) => call(`/reports/movements?${new URLSearchParams({
         date_from: dateFrom, date_to: dateTo, ...(warehouseId ? { warehouse_id: warehouseId } : {}) })}`),
     listMessages: (day) => call(`/integration-messages?day=${encodeURIComponent(day)}`),
