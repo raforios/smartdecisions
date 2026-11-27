@@ -98,10 +98,12 @@ class DocumentColumns:  # pylint: disable=too-few-public-methods
     '''
         What a receipt and an order share: the client, VENDER's warehouse
         it names and the warehouse of the layout it ran in, the supplier,
-        the date and description VENDER sent, and the idempotency key and
-        hash that make a resend harmless. The warehouse it ran in is kept,
-        not derived from VENDER's: it is empty while the document waits for
-        a warehouse in use, and the match may change after it ran.
+        and VENDER's id, date and description of the document; the id,
+        unique per kind of document, tells a resend from a new one. The
+        warehouse it ran in is kept, not derived from VENDER's: it is empty
+        while the document waits for a warehouse in use, and the match may
+        change after it ran. Documents from before VENDER sent the id have
+        none.
     '''
     id = Column(Integer, primary_key = True, index = True)
     client = Column(String(120), nullable = False, index = True)
@@ -110,5 +112,4 @@ class DocumentColumns:  # pylint: disable=too-few-public-methods
     supplier_id = parent('wms_suppliers')
     document_date = Column(Date, nullable = False)
     description = Column(Text, nullable = True)
-    idempotency_key = Column(String(120), nullable = True)
-    request_hash = Column(String(64), nullable = False)
+    vender_id = Column(String(60), nullable = True)

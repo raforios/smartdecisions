@@ -35,17 +35,16 @@ SERVICE = 'WMS'
 async def receive_inbound_controller(
     db: Session,
     owner: str,
-    target: tuple[InboundIn, str | None],
+    inbound: InboundIn,
     request: Request, # pylint: disable=unused-argument
     current_user: str
 ) -> InboundAccepted:
     '''
         Accepts a receipt from VENDER.
     '''
-    inbound, idempotency_key = target
     return wms_integration.take_message(
         db, MessageFrom(client = owner, user = current_user, kind = MessageKind.RECEIPT),
-        lambda: wms_placement.receive_receipt(db, owner, inbound, idempotency_key, current_user))
+        lambda: wms_placement.receive_receipt(db, owner, inbound, current_user))
 
 
 @handle_service_errors(SERVICE)

@@ -87,6 +87,10 @@ VenderId = Annotated[int, Field(ge = 1, validation_alias = AliasChoices('Id', 'i
                                                                      'vender_id'))]
 # A count of units or packages; what VENDER leaves out is none.
 Count = Annotated[float, Field(ge = 0)]
+# VENDER's id of a receipt or an order, as text whatever VENDER sends.
+DocumentId = Annotated[str, BeforeValidator(_as_text), Field(
+    min_length = 1, max_length = 60, validation_alias = AliasChoices('Id', 'id', 'ID',
+                                                                    'vender_id'))]
 
 
 class InboundError(str, Enum):
@@ -108,6 +112,8 @@ class InboundError(str, Enum):
     EMPTY_FILE = 'EMPTY_FILE'
     DUPLICATE_REQUEST = 'DUPLICATE_REQUEST'
     REQUEST_NOT_FOUND = 'REQUEST_NOT_FOUND'
+    RESENT_WITH_DIFFERENCES = 'RESENT_WITH_DIFFERENCES'
+    STOCK_ALREADY_TAKEN = 'STOCK_ALREADY_TAKEN'
 
 
 class InboundStatus(str, Enum):
@@ -296,9 +302,11 @@ class DocumentLineIn(BaseModel):
 
 class DocumentIn(BaseModel):
     '''
-        What a receipt and an order share: the date, the supplier and the
-        warehouse by VENDER's codes, a description and the lines.
+        What a receipt and an order share: VENDER's id of the document, the
+        date, the supplier and the warehouse by VENDER's codes, a
+        description and the lines.
     '''
+    vender_id: DocumentId
     document_date: EitherDate
     supplier: Code
     warehouse_code: Code = Field(..., validation_alias = AliasChoices(
@@ -314,11 +322,23 @@ class InboundIn(DocumentIn):
     kind: Annotated[Literal['INGRESO'], BeforeValidator(as_upper)]
 
 
+class LineDifference(BaseModel):
+    '''
+        A product and lot whose quantity a resend changed, in units: what
+        the document had and what the resend brings.
+    '''
+    sku: str
+    lot: str | None
+    quantity_recorded: float
+    quantity_sent: float
+
+
 class InboundAccepted(BaseModel):
     '''
         The immediate answer to VENDER: the lines that entered and those set
         aside, with the receipt's id to ask for its status; REJECTED with the
-        reason when it was refused whole.
+        reason when it was refused whole. A resend of the same id with other
+        quantities replaces the receipt and says what changed.
     '''
     request_id: str | None
     status: InboundStatus
@@ -326,6 +346,9 @@ class InboundAccepted(BaseModel):
     lines_rejected: list[LineRejected]
     reason: InboundError | None = Field(None, description = (
         'Why it was refused whole; its lines are not checked then.'))
+    replaced: bool = Field(False, description = 'A resend that replaced the receipt.')
+    differences: list[LineDifference] = Field([], description = (
+        'What a resend changed, or what it would have changed when refused.'))
 
 
 class LineAsked(BaseModel):
@@ -453,8 +476,10 @@ class InboundLineView(LineProgress):
 class DocumentSummary(BaseModel):
     '''
         What the warehouse's lists of receipts and orders show of each: the
-        warehouse of the layout once it ran there, and always VENDER's.
+        warehouse of the layout once it ran there, and always VENDER's, with
+        VENDER's id of the document (none on documents from before it).
     '''
+    vender_id: str | None
     warehouse_id: int | None
     warehouse_code: str | None
     vender_warehouse_code: str

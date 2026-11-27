@@ -18,12 +18,11 @@ from schemas.wms_outbound import OutboundStatus
 
 class OutboundOrder(DocumentColumns, Base):  # pylint: disable=too-few-public-methods
     '''
-        A dispatch order from VENDER, of a supplier from a warehouse. Like a
-        receipt, an idempotency key, when sent, and the hash of what arrived
-        make a resend harmless.
+        A dispatch order from VENDER, of a supplier from a warehouse. It is
+        taken out as it arrives, so a resend of its id is never applied.
     '''
     __tablename__ = 'wms_outbound_orders'
-    __table_args__ = (UniqueConstraint('client', 'idempotency_key'),)
+    __table_args__ = (UniqueConstraint('client', 'vender_id'),)
 
     delivery_date = Column(Date, nullable = True)
     customer_code = Column(String(40), nullable = True)

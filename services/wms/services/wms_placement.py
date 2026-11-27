@@ -10,6 +10,14 @@
     placed is taken out for the open orders waiting for it. A warehouse put
     in use, or given more room, runs what waits for it in one go, the oldest
     first: receipts, then orders.
+
+    A resend of a receipt (VENDER's id again) with nothing different is a
+    duplicate. With other quantities it replaces the receipt: what grew is
+    placed like anything received, and what shrank is taken back from the
+    locations it went to, the last first, each part a movement. When what is
+    left of it there no longer covers what shrank (it went out with an
+    order or was moved), the resend is not applied and is kept as an
+    inconsistency; so is one that names another warehouse or supplier.
 '''
 import math
 
@@ -20,15 +28,18 @@ from core.exceptions import InvalidInputError
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt
 from models.wms import Warehouse
-from models.wms_inbound import InboundLine, InboundRequest
+from models.wms_inbound import InboundLine, InboundRequest, Product
 from models.wms_outbound import OutboundOrder
 from models.wms_stock import Movement
 from schemas.wms import WarehouseStatus, WmsError
-from schemas.wms_inbound import InboundAccepted, InboundIn, InboundStatus
+from schemas.wms_inbound import DocumentLineIn, InboundAccepted, InboundError, InboundIn
+from schemas.wms_inbound import InboundStatus
 from schemas.wms_outbound import OutboundStatus
 from schemas.wms_stock import MovementKind, WaitingRun
 from services.wms import code_order, find_warehouse
-from services.wms_inbound import find_request, placed_of, receive_inbound, units_of
+from services.wms_discrepancies import Key, differences, find_sent, record_discrepancy, totals
+from services.wms_inbound import build_lines, check_document, find_request, placed_of
+from services.wms_inbound import receipt_lines, receive_inbound, units_of
 from services.wms_outbound import fill_pending, line_figures, run_order
 from services.wms_stock import Spot, fits, holdings, products_by_id, spots_of, unit_of
 from services.wms_vender import ready_warehouse
@@ -169,29 +180,255 @@ def put_away(
     return placed
 
 
+def _key(line: InboundLine) -> Key:
+    '''
+        A recorded line's product and lot code.
+
+        Args:
+            line (InboundLine): The line.
+    '''
+    return (line.product_id, line.lot.lot_code if line.lot else None)
+
+
+def _asked(entering: list[tuple[int, DocumentLineIn, Product]]) -> dict[Key, tuple[float, float]]:
+    '''
+        The units and packages a resend brings of each product and lot,
+        adding the lines that repeat one.
+
+        Args:
+            entering (list): Each line that enters with its number and product.
+    '''
+    asked: dict[Key, tuple[float, float]] = {}
+    for _, line, product in entering:
+        units, packages = asked.get((product.id, line.lot), (0.0, 0.0))
+        asked[(product.id, line.lot)] = (units + line.units, packages + line.packages)
+    return asked
+
+
+def _held_by(
+    db: Session,
+    lines: list[InboundLine]
+) -> float:
+    '''
+        What is left of a product and lot in the locations its lines went
+        to: the most a resend can take back.
+
+        Args:
+            db (Session): The database session.
+            lines (list[InboundLine]): The lines of one product and lot.
+    '''
+    levels = list({one.to_level_id for line in lines for one in line.placements
+                   if one.to_level_id})
+    first = lines[0]
+    return sum(item.quantity for items in holdings(db, levels).values() for item in items
+               if item.product_id == first.product_id and item.lot_id == first.lot_id)
+
+
+def _take_back(
+    db: Session,
+    line: InboundLine,
+    excess: float,
+    user: str
+) -> None:
+    '''
+        Takes back what a resend lowered of a placed line, from the
+        locations it went to, the last first: each part a movement out.
+
+        Args:
+            db (Session): The database session.
+            line (InboundLine): The line, already lowered.
+            excess (float): What was placed beyond its new quantity, in units.
+            user (str): Who sent the resend.
+    '''
+    puts = sorted((one for one in line.placements if one.to_level_id),
+                  key = lambda one: one.id, reverse = True)
+    held = holdings(db, list({one.to_level_id for one in puts}))
+    left = {level_id: sum(item.quantity for item in items if item.product_id == line.product_id
+                          and item.lot_id == line.lot_id) for level_id, items in held.items()}
+    for put in puts:
+        take = round(min(excess, left.get(put.to_level_id, 0.0), float(put.quantity)), 3)
+        if take <= _EPSILON:
+            continue
+        db.add(Movement(client = line.product.client, kind = MovementKind.ADJUST,
+                        product_id = line.product_id, lot_id = line.lot_id,
+                        from_level_id = put.to_level_id, quantity = take,
+                        inbound_line_id = line.id, created_by = user))
+        left[put.to_level_id] -= take
+        excess = round(excess - take, 3)
+    db.flush()
+    db.expire(line)
+
+
+def _by_key(request: InboundRequest) -> dict[Key, list[InboundLine]]:
+    '''
+        A receipt's lines by product and lot, in their order.
+
+        Args:
+            request (InboundRequest): The receipt.
+    '''
+    by_key: dict[Key, list[InboundLine]] = {}
+    for line in request.lines:
+        by_key.setdefault(_key(line), []).append(line)
+    return by_key
+
+
+def _settle(request: InboundRequest) -> None:
+    '''
+        Where a replaced receipt stands: open again while something is still
+        to place, completed otherwise.
+
+        Args:
+            request (InboundRequest): The receipt.
+    '''
+    if any(_pending(line) > _EPSILON for line in request.lines):
+        request.status = (InboundStatus.IN_PROGRESS if request.warehouse_id
+                          else InboundStatus.RECEIVED)
+        request.completed_at = None
+    else:
+        request.status = InboundStatus.COMPLETED
+        request.completed_at = request.completed_at or get_current_time_gmt()
+
+
+def _replace(
+    db: Session,
+    request: InboundRequest,
+    entering: list[tuple[int, DocumentLineIn, Product]],
+    user: str
+) -> None:
+    '''
+        Gives a receipt the quantities of its resend: of each product and
+        lot, its first line takes what the resend brings and the others
+        nothing; what is new comes as new lines. What was placed beyond the
+        new quantities is taken back, and the receipt is open again while
+        something is still to place.
+
+        Args:
+            db (Session): The database session.
+            request (InboundRequest): The receipt.
+            entering (list): The resend's lines that enter.
+            user (str): Who sent it.
+    '''
+    asked = _asked(entering)
+    by_key = _by_key(request)
+    for key, lines in by_key.items():
+        for position, line in enumerate(lines):
+            line.units, line.packages = asked.get(key, (0, 0)) if position == 0 else (0, 0)
+    number = max(line.line_number for line in request.lines)
+    fresh = [item for item in entering if (item[2].id, item[1].lot) not in by_key]
+    request.lines.extend(build_lines(db, [(number + i, line, product)
+                                          for i, (_, line, product) in enumerate(fresh, 1)]))
+    db.flush()
+    for line in request.lines:
+        excess = round(placed_of(line) - units_of(line), 3)
+        if excess > _EPSILON:
+            _take_back(db, line, excess, user)
+    _settle(request)
+    db.flush()
+
+
+def _short_of_stock(
+    db: Session,
+    request: InboundRequest,
+    asked: dict[Key, tuple[float, float]]
+) -> bool:
+    '''
+        Whether some product and lot a resend lowers was placed beyond its
+        new quantity by more than is left of it where it went.
+
+        Args:
+            db (Session): The database session.
+            request (InboundRequest): The receipt.
+            asked (dict): The units and packages the resend brings, by product and lot.
+    '''
+    for key, lines in _by_key(request).items():
+        units, packages = asked.get(key, (0.0, 0.0))
+        wanted = packages * lines[0].product.factor + units
+        excess = sum(placed_of(line) for line in lines) - wanted
+        if excess > _EPSILON and excess > _held_by(db, lines) + _EPSILON:
+            return True
+    return False
+
+
+def resend_receipt(
+    db: Session,
+    sent: InboundRequest,
+    data: InboundIn,
+    user: str
+) -> InboundAccepted:
+    '''
+        A receipt whose id VENDER already sent: a duplicate when nothing
+        differs, replaced when its quantities do, and kept as an
+        inconsistency when it cannot be applied.
+
+        Args:
+            db (Session): The database session.
+            sent (InboundRequest): The receipt recorded under that id.
+            data (InboundIn): The resend.
+            user (str): VENDER's technical user.
+
+        Returns:
+            InboundAccepted: The receipt's id with what changed; REJECTED
+                with DUPLICATE_REQUEST, RESENT_WITH_DIFFERENCES or
+                STOCK_ALREADY_TAKEN when it was not applied.
+    '''
+    check = check_document(db, sent.client, data)
+    if check.refused is not None:
+        return InboundAccepted(request_id = None, status = InboundStatus.REJECTED,
+                               lines_received = 0, lines_rejected = [], reason = check.refused)
+    entering, rejected = receipt_lines(db, sent.client, data, check.supplier)
+    products = {line.product_id: line.product for line in sent.lines}
+    products.update({product.id: product for _, _, product in entering})
+    found = differences(
+        totals((line.product, _key(line)[1], units_of(line)) for line in sent.lines),
+        totals((product, line.lot, line.packages * product.factor + line.units)
+               for _, line, product in entering), products)
+    elsewhere = (check.vender_warehouse.id != sent.vender_warehouse_id
+                 or check.supplier.id != sent.supplier_id)
+    reason = (InboundError.RESENT_WITH_DIFFERENCES if elsewhere
+              else InboundError.STOCK_ALREADY_TAKEN if _short_of_stock(db, sent, _asked(entering))
+              else InboundError.DUPLICATE_REQUEST if not found else None)
+    if reason is not None:
+        if reason is not InboundError.DUPLICATE_REQUEST:
+            record_discrepancy(db, sent, reason, found, user)
+        return InboundAccepted(request_id = str(sent.id), status = InboundStatus.REJECTED,
+                               lines_received = 0, lines_rejected = rejected, reason = reason,
+                               differences = [one.out() for one in found])
+    sent.document_date, sent.description = data.document_date, data.description
+    _replace(db, sent, entering, user)
+    message = (f'{user} resent receipt {sent.id} ({sent.vender_id}) of {sent.client}: '
+               f'{len(found)} difference(s) applied, {sent.status.value}.')
+    logger.info(message)
+    return InboundAccepted(request_id = str(sent.id), status = sent.status,
+                           lines_received = len(entering), lines_rejected = rejected,
+                           replaced = True, differences = [one.out() for one in found])
+
+
 def receive_receipt(
     db: Session,
     client: str,
     data: InboundIn,
-    idempotency_key: str | None,
     user: str
 ) -> InboundAccepted:
     '''
-        Accepts a receipt from VENDER and places it at once when its
-        warehouse is in use.
+        Accepts a receipt from VENDER, new or resent, and places it at once
+        when its warehouse is in use.
 
         Args:
             db (Session): The database session.
             client (str): The company the token names.
             data (InboundIn): The receipt.
-            idempotency_key (str | None): The `Idempotency-Key` header, optional.
             user (str): VENDER's technical user.
 
         Returns:
-            InboundAccepted: As `receive_inbound`, with the status once placed.
+            InboundAccepted: As `receive_inbound` or `resend_receipt`, with
+                the status once placed.
     '''
-    accepted = receive_inbound(db, client, data, idempotency_key, user)
-    if accepted.request_id is None:
+    sent = find_sent(db, (client, InboundRequest), data.vender_id)
+    if sent is None:
+        accepted = receive_inbound(db, client, data, user)
+    else:
+        accepted = resend_receipt(db, sent, data, user)
+    if accepted.request_id is None or accepted.status is InboundStatus.REJECTED:
         return accepted
     request = find_request(db, client, int(accepted.request_id))
     warehouse = ready_warehouse(db, request.vender_warehouse)

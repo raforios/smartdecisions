@@ -226,7 +226,7 @@ def test_the_vender_endpoints_return_their_models(
     assert isinstance(taken, CatalogAccepted) and audited[-1] == ('Catalog', 'UPDATE')
     warehouse_id = matched_warehouse(db, facility_id)
     accepted = asyncio.run(inbound_controllers.receive_inbound_controller(
-        target = (receipt(), 'NI-000123'), **common))
+        inbound = receipt(), **common))
     status = asyncio.run(inbound_controllers.inbound_status_controller(
         request_id = int(accepted.request_id), **common))
     listed = asyncio.run(inbound_controllers.list_inbound_controller(
@@ -302,7 +302,7 @@ def test_the_stock_endpoints_return_their_models(
     common = {'db': db, 'owner': CLIENT, 'request': None, 'current_user': MANAGER}
     warehouse_id, _ = _warehouse(db)
     accepted = asyncio.run(inbound_controllers.receive_inbound_controller(
-        target = (receipt('NI-000123', 10), 'NI-000123'), **common))
+        inbound = receipt('NI-000123', 10), **common))
     ran = asyncio.run(stock_controllers.run_waiting_controller(
         warehouse_id = warehouse_id, **common))
     stock = asyncio.run(stock_controllers.warehouse_stock_controller(
@@ -325,7 +325,7 @@ def test_the_outbound_endpoints_return_their_models(
     common = {'db': db, 'owner': CLIENT, 'request': None, 'current_user': MANAGER}
     _warehouse(db)
     accepted = asyncio.run(outbound_controllers.receive_outbound_controller(
-        target = (order('PD-1', 5), 'PD-1'), **common))
+        order = order('PD-1', 5), **common))
     status = asyncio.run(outbound_controllers.order_status_controller(
         order_id = int(accepted.order_id), **common))
     listed = asyncio.run(outbound_controllers.list_outbound_controller(

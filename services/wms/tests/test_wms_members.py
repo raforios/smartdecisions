@@ -100,7 +100,7 @@ def test_each_user_sees_only_their_facility(db):
     with pytest.raises(RegisterNotFoundError) as hidden:
         wms.find_facility(db, CLIENT, second.id)
     assert hidden.value.detail == WmsError.FACILITY_NOT_FOUND.value
-    wms_inbound.receive_inbound(db, CLIENT, receipt(), 'NI-1', VENDER)
+    wms_inbound.receive_inbound(db, CLIENT, receipt(), VENDER)
     assert len(wms_inbound_records.list_inbound(db, CLIENT, None).items) == 1
     assert not wms_inbound_records.list_inbound(db, CLIENT, warehouse_id + 1).items
 

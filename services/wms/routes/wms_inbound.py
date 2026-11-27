@@ -49,34 +49,20 @@ router = APIRouter(prefix = '/v1/wms', tags = ['WMS — VENDER'],
                    dependencies = [Depends(load_caller)])
 
 
-def inbound_target(
-    inbound: InboundIn = Body(...),
-    idempotency_key: str | None = Header(None, alias = 'Idempotency-Key', max_length = 120)
-) -> tuple[InboundIn, str | None]:
-    '''
-        The receipt and the key, when VENDER sends one, that makes a resend
-        harmless.
-
-        Returns:
-            tuple[InboundIn, str | None]: What the controller receives.
-    '''
-    return inbound, idempotency_key
-
-
 @router.post('/inbound', response_model = InboundAccepted, status_code = status.HTTP_202_ACCEPTED)
 async def receive_inbound_endpoint(
     request: Request,
-    target: tuple[InboundIn, str | None] = Depends(inbound_target),
+    inbound: InboundIn = Body(...),
     db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> InboundAccepted:
     ''' Endpoint for VENDER to send a receipt: goods of a supplier into a warehouse. '''
-    message = (f'{current_user} sends a receipt of {target[0].supplier} into warehouse '
-               f'{target[0].warehouse_code} for {owner}.')
+    message = (f'{current_user} sends a receipt of {inbound.supplier} into warehouse '
+               f'{inbound.warehouse_code} for {owner}.')
     logger.info(message)
     return await receive_inbound_controller(
-        db = db, owner = owner, target = target, request = request, current_user = current_user
+        db = db, owner = owner, inbound = inbound, request = request, current_user = current_user
     )
 
 

@@ -8,14 +8,12 @@
     Each line names a product of the catalog by its SKU, with how many units
     and packages; a line that cannot enter (a product out of the catalog or
     of another supplier, no quantity, an expiry that is not its lot's) is set
-    aside with its reason and the rest enters. When VENDER sends an
-    idempotency key, a resend under it answers the same and records nothing;
-    another message under that key is refused. A receipt refused whole is an
-    answer like any other (REJECTED with its reason), never an HTTP error, so
-    the record of what VENDER sent keeps it. VENDER only learns whether a
-    receipt was processed, never where it went.
+    aside with its reason and the rest enters. VENDER's id of the receipt
+    tells a resend from a new one (`wms_placement`). A receipt refused whole
+    is an answer like any other (REJECTED with its reason), never an HTTP
+    error, so the record of what VENDER sent keeps it. VENDER only learns
+    whether a receipt was processed, never where it went.
 '''
-import hashlib
 from dataclasses import dataclass
 
 from sqlalchemy import select
@@ -25,7 +23,7 @@ from core.exceptions import RegisterNotFoundError
 from core.logger_config import custom_logger as logger
 from models.wms import VenderWarehouse
 from models.wms_inbound import InboundLine, InboundRequest, Lot, Product, Supplier
-from models.wms_outbound import OutboundLine, OutboundOrder
+from models.wms_outbound import OutboundLine
 from schemas.wms_inbound import (
     DocumentIn,
     DocumentLineIn,
@@ -163,7 +161,7 @@ def _accepted(
                            lines_received = len(request.lines), lines_rejected = rejected)
 
 
-def _sort_lines(
+def receipt_lines(
     db: Session,
     client: str,
     data: InboundIn,
@@ -194,7 +192,7 @@ def _sort_lines(
     return entering, rejected
 
 
-def _lines(
+def build_lines(
     db: Session,
     entering: list[tuple[int, DocumentLineIn, Product]]
 ) -> list[InboundLine]:
@@ -211,31 +209,13 @@ def _lines(
             for number, line, product in entering]
 
 
-def still_rejected(
-    sent: InboundRequest | OutboundOrder,
-    rejected: list[LineRejected]
-) -> list[LineRejected]:
-    '''
-        A resend answers as the first time: the lines of the message that did
-        not enter are set aside again.
-
-        Args:
-            sent (InboundRequest | OutboundOrder): What was recorded.
-            rejected (list[LineRejected]): What the message sets aside now.
-    '''
-    entered = {line.line_number for line in sent.lines}
-    return [one for one in rejected if one.line_number not in entered]
-
-
 @dataclass(frozen = True)
 class DocumentCheck:
     '''
-        What a receipt or an order from VENDER finds before it enters: the
-        hash of what arrived, what was recorded under its key, VENDER's
-        warehouse and its supplier, and why it is refused whole, if it is.
+        What a receipt or an order from VENDER finds before it enters:
+        VENDER's warehouse and its supplier, and why it is refused whole, if
+        it is.
     '''
-    digest: str
-    sent: InboundRequest | OutboundOrder | None
     vender_warehouse: VenderWarehouse | None
     supplier: Supplier | None
     refused: InboundError | None
@@ -243,69 +223,47 @@ class DocumentCheck:
 
 def check_document(
     db: Session,
-    target: tuple[str, type[InboundRequest] | type[OutboundOrder]],
-    data: DocumentIn,
-    idempotency_key: str | None
+    client: str,
+    data: DocumentIn
 ) -> DocumentCheck:
     '''
-        Checks a receipt or an order as a whole: another message under a key
-        already used (DUPLICATE_REQUEST), a warehouse code VENDER never sent
-        (WAREHOUSE_NOT_FOUND) or a supplier not received (SUPPLIER_NOT_FOUND)
-        refuse it whole, the first that applies.
+        Checks a receipt or an order as a whole: a warehouse code VENDER
+        never sent (WAREHOUSE_NOT_FOUND) or a supplier not received
+        (SUPPLIER_NOT_FOUND) refuse it whole, the first that applies.
 
         Args:
             db (Session): The database session.
-            target (tuple): The company the token names and the kind of
-                message (InboundRequest or OutboundOrder).
+            client (str): The company the token names.
             data (DocumentIn): The message.
-            idempotency_key (str | None): The `Idempotency-Key` header.
 
         Returns:
             DocumentCheck: What it found, with the reason when it is refused.
     '''
-    client, model = target
-    digest = hashlib.sha256(data.model_dump_json().encode()).hexdigest()
-    key = clean_key(idempotency_key)
-    sent = db.scalar(select(model).where(model.client == client,
-                                         model.idempotency_key == key)) if key else None
     vender_warehouse = find_vender_warehouse(db, client, data.warehouse_code)
     supplier = find_supplier(db, client, data.supplier)
     refused = next((reason for reason, failed in (
-        (InboundError.DUPLICATE_REQUEST, sent is not None and sent.request_hash != digest),
         (InboundError.WAREHOUSE_NOT_FOUND, vender_warehouse is None),
         (InboundError.SUPPLIER_NOT_FOUND, supplier is None)) if failed), None)
     if refused is not None:
-        error_msg = (f'{model.__tablename__} message of {client} for warehouse '
+        error_msg = (f'Document {data.vender_id} of {client} for warehouse '
                      f'{data.warehouse_code} refused whole: {refused.value}.')
         logger.warning(error_msg)
-    return DocumentCheck(digest, sent, vender_warehouse, supplier, refused)
-
-
-def clean_key(idempotency_key: str | None) -> str | None:
-    '''
-        The idempotency key as recorded: none when VENDER sent none.
-
-        Args:
-            idempotency_key (str | None): The `Idempotency-Key` header.
-    '''
-    return idempotency_key.strip() if idempotency_key and idempotency_key.strip() else None
+    return DocumentCheck(vender_warehouse, supplier, refused)
 
 
 def receive_inbound(
     db: Session,
     client: str,
     data: InboundIn,
-    idempotency_key: str | None,
     user: str
 ) -> InboundAccepted:
     '''
-        Records a receipt from VENDER, waiting to be placed.
+        Records a new receipt from VENDER, waiting to be placed.
 
         Args:
             db (Session): The database session.
             client (str): The company the token names.
-            data (InboundIn): The receipt.
-            idempotency_key (str | None): The `Idempotency-Key` header, optional.
+            data (InboundIn): The receipt, with an id VENDER never sent before.
             user (str): VENDER's technical user.
 
         Returns:
@@ -313,39 +271,39 @@ def receive_inbound(
                 set aside; REJECTED with no id when none entered, or with the
                 reason when it was refused whole.
     '''
-    check = check_document(db, (client, InboundRequest), data, idempotency_key)
+    check = check_document(db, client, data)
     if check.refused is not None:
         return InboundAccepted(request_id = None, status = InboundStatus.REJECTED,
                                lines_received = 0, lines_rejected = [], reason = check.refused)
     vender_warehouse, supplier = check.vender_warehouse, check.supplier
-    entering, rejected = _sort_lines(db, client, data, supplier)
-    if check.sent is not None:
-        return _accepted(check.sent, still_rejected(check.sent, rejected))
+    entering, rejected = receipt_lines(db, client, data, supplier)
     if not entering:
         return InboundAccepted(request_id = None, status = InboundStatus.REJECTED,
                                lines_received = 0, lines_rejected = rejected)
     request = InboundRequest(
         client = client, vender_warehouse_id = vender_warehouse.id, supplier_id = supplier.id,
         document_date = data.document_date, description = data.description,
-        idempotency_key = clean_key(idempotency_key), request_hash = check.digest,
-        received_by = user)
-    request.lines.extend(_lines(db, entering))
+        vender_id = data.vender_id, received_by = user)
+    request.lines.extend(build_lines(db, entering))
     db.add(request)
     db.flush()
-    message = (f'{user} sent receipt {request.id} of {supplier.code} into VENDER warehouse '
-               f'{vender_warehouse.code} for {client}; {len(rejected)} line(s) set aside.')
+    message = (f'{user} sent receipt {request.id} ({data.vender_id}) of {supplier.code} into '
+               f'VENDER warehouse {vender_warehouse.code} for {client}; {len(rejected)} line(s) '
+               'set aside.')
     logger.info(message)
     return _accepted(request, rejected)
 
 
 def placed_of(line: InboundLine) -> float:
     '''
-        How many units of a line were placed.
+        How many units of a line are placed: what went into a location,
+        less what a resend that lowered it took back.
 
         Args:
             line (InboundLine): The line.
     '''
-    return round(sum(float(one.quantity) for one in line.placements), 3)
+    return round(sum(float(one.quantity) if one.to_level_id else -float(one.quantity)
+                     for one in line.placements), 3)
 
 
 def line_progress(line: InboundLine) -> LineProgress:

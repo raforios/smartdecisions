@@ -7,12 +7,18 @@
     receipt in progress; a receipt whose warehouse is not in use yet waits
     for it, and one call runs everything waiting once the warehouse is in
     use or has more room; the receipt's detail says where each part went.
+    A receipt resent under VENDER's id with nothing different is a
+    duplicate; with more it places the rest, with less it takes it back
+    from the last locations; when what is left no longer covers it, it is
+    refused and kept as an inconsistency.
 '''
 import pytest
+from sqlalchemy import select
 
 from core.exceptions import InvalidInputError
+from models.wms_integration import Discrepancy
 from schemas.wms import WmsError
-from schemas.wms_inbound import InboundAccepted, InboundStatus
+from schemas.wms_inbound import InboundAccepted, InboundError, InboundStatus
 from schemas.wms_layout import AisleIn, ElementIn, LayoutIn, LevelIn
 from schemas.wms_outbound import OutboundIn, OutboundStatus
 from services import wms, wms_inbound, wms_inbound_records, wms_layout, wms_layout_records
@@ -87,7 +93,7 @@ def _receipt(
     key: str = 'NI-000123',
     **line
 ) -> InboundAccepted:
-    return wms_placement.receive_receipt(db, CLIENT, receipt(key, quantity, **line), key, VENDER)
+    return wms_placement.receive_receipt(db, CLIENT, receipt(key, quantity, **line), VENDER)
 
 
 def _held(
@@ -125,7 +131,7 @@ def test_the_same_product_goes_beside_itself_and_a_new_one_to_an_empty_location(
     _receipt(db, 49, 'NI-1', lot = 'L-1')
     salt = receipt('NI-2', 10)
     salt.items[0].sku = 'SAL-MIN-25'
-    wms_placement.receive_receipt(db, CLIENT, salt, 'NI-2', VENDER)
+    wms_placement.receive_receipt(db, CLIENT, salt, VENDER)
     _receipt(db, 10, 'NI-3', lot = 'L-2', expiry_date = '20270110')
     assert _held(db, warehouse_id) == {'A1P1R1N1': [('NUT-GALL-40', 49)],
                                        'A1P1R1N2': [('SAL-MIN-25', 10)],
@@ -137,8 +143,8 @@ def test_what_waits_for_its_warehouse_runs_in_one_call(db):
     warehouse_id, _ = _warehouse(db, in_use = False)
     request_id = int(_receipt(db, 98).request_id)
     order = wms_outbound.receive_outbound(db, CLIENT, OutboundIn.model_validate({
-        'kind': 'SALIDA', 'document_date': '20261113', 'supplier': 'UNI01', 'warhouseCode': '1',
-        'items': [{'sku': 'NUT-GALL-40', 'units': 30}]}), 'PD-1', VENDER)
+        'kind': 'SALIDA', 'Id': 'PD-1', 'document_date': '20261113', 'supplier': 'UNI01',
+        'warhouseCode': '1', 'items': [{'sku': 'NUT-GALL-40', 'units': 30}]}), VENDER)
     listed = wms_inbound_records.list_inbound(db, CLIENT, warehouse_id).items[0]
     assert (order.status, listed.status, listed.warehouse_code, listed.vender_warehouse_code) == (
         OutboundStatus.RECEIVED, InboundStatus.RECEIVED, None, '1')
@@ -168,6 +174,48 @@ def test_what_found_no_room_is_placed_once_the_warehouse_grows(db):
     assert (ran.receipts, ran.waiting_room) == (1, 0)
     assert wms_inbound.inbound_status(db, CLIENT, request_id).status is InboundStatus.COMPLETED
     assert _held(db, warehouse_id)['A1P1R5N1'] == [('NUT-GALL-40', 26)]
+
+
+def test_a_receipt_resent_is_a_duplicate_or_replaces_it(db):
+    '''The same again: DUPLICATE_REQUEST; 100: 40 more placed; 30: 70 taken back, the last first.'''
+    warehouse_id, _ = _warehouse(db)
+    first = _receipt(db, 60)
+    again = _receipt(db, 60)
+    assert (again.request_id, again.status, again.reason) == (
+        first.request_id, InboundStatus.REJECTED, InboundError.DUPLICATE_REQUEST)
+
+    grown = _receipt(db, 100)
+    assert (grown.request_id, grown.replaced, grown.status) == (
+        first.request_id, True, InboundStatus.COMPLETED)
+    assert [(one.sku, one.lot, one.quantity_recorded, one.quantity_sent)
+            for one in grown.differences] == [('NUT-GALL-40', 'L-2611-07', 60, 100)]
+    assert sum(items[0][1] for items in _held(db, warehouse_id).values()) == 100
+
+    shrunk = _receipt(db, 30)
+    assert (shrunk.replaced, shrunk.status) == (True, InboundStatus.COMPLETED)
+    assert _held(db, warehouse_id) == {'A1P1R1N1': [('NUT-GALL-40', 30)]}
+    line = wms_inbound_records.list_inbound(db, CLIENT, None).items[0].lines[0]
+    assert (line.quantity, line.quantity_done) == (30, 30)
+    assert [(one.code, one.quantity) for one in line.placements] == [('A1P1R1N1', 30)]
+
+
+def test_a_receipt_lowered_below_what_went_out_is_an_inconsistency(db):
+    '''60 placed, 50 taken out: lowering it to 5 would take back 55 of the 10 left; refused.'''
+    warehouse_id, _ = _warehouse(db)
+    _receipt(db, 60)
+    wms_outbound.receive_outbound(db, CLIENT, OutboundIn.model_validate({
+        'kind': 'SALIDA', 'Id': 'PD-1', 'document_date': '20261113', 'supplier': 'UNI01',
+        'warhouseCode': '1', 'items': [{'sku': 'NUT-GALL-40', 'units': 50}]}), VENDER)
+    refused = _receipt(db, 5)
+
+    assert (refused.status, refused.reason, refused.replaced) == (
+        InboundStatus.REJECTED, InboundError.STOCK_ALREADY_TAKEN, False)
+    assert sum(items[0][1] for items in _held(db, warehouse_id).values()) == 10
+    kept = db.scalars(select(Discrepancy)).one()
+    assert (kept.reason, kept.inbound_request_id is not None, kept.received_by) == (
+        InboundError.STOCK_ALREADY_TAKEN, True, VENDER)
+    assert [(float(one.quantity_recorded), float(one.quantity_sent)) for one in kept.lines] == [
+        (60, 5)]
 
 
 def test_codes_are_ordered_as_people_read_them():

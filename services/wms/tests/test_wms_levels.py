@@ -48,7 +48,7 @@ def test_what_an_order_takes_out_is_no_longer_available(db):
     '''An order takes 60 out: 58 left, below a minimum of 100.'''
     warehouse_id, _ = _stock(db)
     _ranged(db, 100, 200)
-    wms_outbound.receive_outbound(db, CLIENT, order('PD-1', 60), 'PD-1', VENDER)
+    wms_outbound.receive_outbound(db, CLIENT, order('PD-1', 60), VENDER)
     assert _level(db, warehouse_id) == ('NUT-GALL-40', 58, StockLevel.BELOW_MIN)
 
 

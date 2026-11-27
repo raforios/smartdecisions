@@ -22,6 +22,7 @@ from schemas.wms_inbound import (
     EitherDateOrNone,
     InboundError,
     LineAsked,
+    LineDifference,
     LineProgress,
     LineRejected
 )
@@ -76,7 +77,9 @@ class OutboundIn(DocumentIn):
 
 class OutboundAccepted(BaseModel):
     '''
-        The immediate answer to VENDER.
+        The immediate answer to VENDER. An order is taken out as it arrives,
+        so a resend of the same id is never applied: with other quantities
+        it is refused and its differences are kept as an inconsistency.
     '''
     order_id: str | None
     status: OutboundStatus
@@ -84,6 +87,8 @@ class OutboundAccepted(BaseModel):
     lines_rejected: list[LineRejected]
     reason: InboundError | None = Field(None, description = (
         'Why it was refused whole; its lines are not checked then.'))
+    differences: list[LineDifference] = Field([], description = (
+        'What a resend with other quantities would have changed.'))
 
 
 class LotPart(BaseModel):

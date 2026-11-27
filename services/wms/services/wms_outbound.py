@@ -21,6 +21,9 @@
     is placed later is taken out for the orders waiting for it, the oldest
     first. An order with nothing left to wait for closes, completed or short;
     short is an inventory break, and VENDER reads it in the status.
+    An order resent under VENDER's id is never applied, since it was taken
+    out as it arrived: with nothing different it is a duplicate, and with
+    other quantities it is refused and kept as an inconsistency.
 '''
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -45,15 +48,10 @@ from schemas.wms_outbound import (
 )
 from schemas.wms_stock import MovementKind
 from services.wms import code_order
-from services.wms_inbound import (
-    check_document,
-    clean_key,
-    line_reason,
-    placed_of,
-    products_of,
-    still_rejected,
-    units_of
-)
+from services.wms_discrepancies import differences, find_sent
+from services.wms_discrepancies import record_discrepancy, totals
+from services.wms_inbound import DocumentCheck, check_document, line_reason, placed_of
+from services.wms_inbound import products_of, units_of
 from services.wms_stock import Spot, holdings, spots_of
 from services.wms_vender import ready_warehouse
 
@@ -321,11 +319,70 @@ def fill_pending(
     return served
 
 
+def _resent(
+    db: Session,
+    sent: OutboundOrder,
+    entering: list[OutboundLine],
+    rejected: list[LineRejected],
+    user: str
+) -> OutboundAccepted:
+    '''
+        An order resent under its id, never applied: a duplicate when
+        nothing differs; otherwise its differences are kept as an
+        inconsistency.
+
+        Args:
+            db (Session): The database session.
+            sent (OutboundOrder): The order recorded under that id.
+            entering (list[OutboundLine]): The resend's lines that enter.
+            rejected (list[LineRejected]): The resend's lines set aside.
+            user (str): Who sent it.
+
+        Returns:
+            OutboundAccepted: REJECTED with the order's id, DUPLICATE_REQUEST
+                or RESENT_WITH_DIFFERENCES, and what differs.
+    '''
+    products = {line.product.id: line.product for line in [*sent.lines, *entering]}
+    found = differences(
+        totals((line.product, line.lot_code, units_of(line)) for line in sent.lines),
+        totals((line.product, line.lot_code, units_of(line)) for line in entering), products)
+    reason = InboundError.RESENT_WITH_DIFFERENCES if found else InboundError.DUPLICATE_REQUEST
+    if found:
+        record_discrepancy(db, sent, reason, found, user)
+    return OutboundAccepted(order_id = str(sent.id), status = OutboundStatus.REJECTED,
+                            lines_received = 0, lines_rejected = rejected, reason = reason,
+                            differences = [one.out() for one in found])
+
+
+def _new_order(
+    client: str,
+    data: OutboundIn,
+    check: DocumentCheck,
+    user: str
+) -> OutboundOrder:
+    '''
+        A new order as VENDER sent it, not yet added, waiting for its warehouse.
+
+        Args:
+            client (str): The company the token names.
+            data (OutboundIn): The order.
+            check (DocumentCheck): VENDER's warehouse and the supplier it found.
+            user (str): VENDER's technical user.
+    '''
+    return OutboundOrder(
+        client = client, vender_warehouse_id = check.vender_warehouse.id,
+        supplier_id = check.supplier.id, document_date = data.document_date,
+        description = data.description, delivery_date = data.delivery_date,
+        customer_code = data.customer.code if data.customer else None,
+        customer_name = data.customer.name if data.customer else None,
+        route_code = data.route_code, truck_code = data.truck_code,
+        vender_id = data.vender_id, received_by = user, status = OutboundStatus.RECEIVED)
+
+
 def receive_outbound(
     db: Session,
     client: str,
     data: OutboundIn,
-    idempotency_key: str | None,
     user: str
 ) -> OutboundAccepted:
     '''
@@ -336,44 +393,35 @@ def receive_outbound(
             db (Session): The database session.
             client (str): The company the token names.
             data (OutboundIn): The order.
-            idempotency_key (str | None): The `Idempotency-Key` header, optional.
             user (str): VENDER's technical user.
 
         Returns:
             OutboundAccepted: The order's id, its status, its lines and those
                 set aside; REJECTED with no id when none entered, or with the
-                reason when it was refused whole.
+                reason when it was refused whole; REJECTED with the order's id
+                and what differs for a resend.
     '''
-    check = check_document(db, (client, OutboundOrder), data, idempotency_key)
+    check = check_document(db, client, data)
     refused = check.refused or _not_for_sale(check.vender_warehouse, client)
     if refused is not None:
         return OutboundAccepted(order_id = None, status = OutboundStatus.REJECTED,
                                 lines_received = 0, lines_rejected = [], reason = refused)
-    vender_warehouse, supplier, sent = check.vender_warehouse, check.supplier, check.sent
-    entering, rejected = _sort_lines(db, client, data, supplier)
+    entering, rejected = _sort_lines(db, client, data, check.supplier)
+    sent = find_sent(db, (client, OutboundOrder), data.vender_id)
     if sent is not None:
-        return OutboundAccepted(order_id = str(sent.id), status = sent.status,
-                                lines_received = len(sent.lines),
-                                lines_rejected = still_rejected(sent, rejected))
+        return _resent(db, sent, entering, rejected, user)
     if not entering:
         return OutboundAccepted(order_id = None, status = OutboundStatus.REJECTED,
                                 lines_received = 0, lines_rejected = rejected)
-    order = OutboundOrder(
-        client = client, vender_warehouse_id = vender_warehouse.id, supplier_id = supplier.id,
-        document_date = data.document_date, description = data.description,
-        delivery_date = data.delivery_date,
-        customer_code = data.customer.code if data.customer else None,
-        customer_name = data.customer.name if data.customer else None,
-        route_code = data.route_code, truck_code = data.truck_code,
-        idempotency_key = clean_key(idempotency_key), request_hash = check.digest,
-        received_by = user, status = OutboundStatus.RECEIVED)
+    order = _new_order(client, data, check, user)
     order.lines.extend(entering)
     db.add(order)
     db.flush()
-    message = (f'{user} sent order {order.id} of {supplier.code} from VENDER warehouse '
-               f'{vender_warehouse.code} for {client}; {len(rejected)} line(s) set aside.')
+    message = (f'{user} sent order {order.id} ({data.vender_id}) of {check.supplier.code} from '
+               f'VENDER warehouse {check.vender_warehouse.code} for {client}; {len(rejected)} '
+               'line(s) set aside.')
     logger.info(message)
-    warehouse = ready_warehouse(db, vender_warehouse)
+    warehouse = ready_warehouse(db, check.vender_warehouse)
     if warehouse is not None:
         run_order(db, order, warehouse, user)
     return OutboundAccepted(order_id = str(order.id), status = order.status,

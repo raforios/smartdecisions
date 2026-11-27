@@ -27,8 +27,8 @@ def _place(
     '''One line into VENDER's warehouse 1, standing where the warehouse moved it.'''
     key = f'NI-{len(where)}-{line["sku"]}-{line.get("lot")}'
     request_id = int(wms_inbound.receive_inbound(db, CLIENT, InboundIn.model_validate({
-        'kind': 'INGRESO', 'supplier': 'UNI01', 'warhouseCode': '1',
-        'document_date': date(2026, 11, 17), 'items': [line]}), key, VENDER).request_id)
+        'kind': 'INGRESO', 'Id': key, 'supplier': 'UNI01', 'warhouseCode': '1',
+        'document_date': date(2026, 11, 17), 'items': [line]}), VENDER).request_id)
     entered = wms_inbound.find_request(db, CLIENT, request_id).lines[0]
     warehouse = wms.find_warehouse(db, CLIENT, 1)
     levels = {spot.level.label_id: spot.level.id
@@ -68,7 +68,7 @@ def test_three_kinds_of_suggestion_that_never_undo_each_other(db):
 def test_what_an_order_took_out_is_not_suggested(db):
     '''An order takes the 10 of L-2 out: nothing is suggested from where they were.'''
     warehouse_id = _stocked(db)
-    wms_outbound.receive_outbound(db, CLIENT, order('PD-1', 10), 'PD-1', VENDER)
+    wms_outbound.receive_outbound(db, CLIENT, order('PD-1', 10), VENDER)
     found = wms_suggestions.suggestions(db, CLIENT, warehouse_id).items
     assert 'A1P1R1N3' not in {one.from_code for one in found}
 

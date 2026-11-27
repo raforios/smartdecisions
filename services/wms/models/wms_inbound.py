@@ -103,13 +103,11 @@ class Lot(Base):  # pylint: disable=too-few-public-methods
 class InboundRequest(DocumentColumns, Base):  # pylint: disable=too-few-public-methods
     '''
         A receipt from VENDER, of one supplier into one warehouse (the one
-        of the layout matched to VENDER's warehouse it names). When VENDER sends an idempotency
-        key, a resend under it is harmless; the hash of what arrived tells a
-        resend from another message under the same key. That hash is kept,
-        not derivable: the message itself is not stored whole.
+        of the layout matched to VENDER's warehouse it names). A resend of
+        its id with other quantities replaces its lines.
     '''
     __tablename__ = 'wms_inbound_requests'
-    __table_args__ = (UniqueConstraint('client', 'idempotency_key'),)
+    __table_args__ = (UniqueConstraint('client', 'vender_id'),)
 
     status = Column(enum_of(InboundStatus), nullable = False, default = InboundStatus.RECEIVED)
     received_by = user()
@@ -128,11 +126,12 @@ class InboundLine(Base):  # pylint: disable=too-few-public-methods
     '''
         One line of a receipt: the product, its lot, and how many units and
         packages came, as VENDER sent them; in units, the packages times the
-        product's factor plus the units.
+        product's factor plus the units. A line a resend left out stays,
+        with nothing, so its movements keep the line they came from.
     '''
     __tablename__ = 'wms_inbound_lines'
     __table_args__ = (UniqueConstraint('request_id', 'line_number'),
-                      CheckConstraint('units >= 0 AND packages >= 0 AND units + packages > 0',
+                      CheckConstraint('units >= 0 AND packages >= 0',
                                       name = 'ck_wms_inbound_quantity'))
 
     id = Column(Integer, primary_key = True)
@@ -145,4 +144,5 @@ class InboundLine(Base):  # pylint: disable=too-few-public-methods
 
     product = relationship('Product')
     lot = relationship('Lot')
+    # What was placed for the line and, when a resend lowered it, taken back.
     placements = relationship('Movement', viewonly = True)

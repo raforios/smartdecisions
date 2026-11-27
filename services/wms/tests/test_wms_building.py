@@ -114,7 +114,7 @@ def test_a_facility_with_a_warehouse_in_use_is_not_deleted(db):
 def test_the_receipts_and_orders_that_ran_go_with_a_warehouse_back_to_being_built(db):
     '''The two receipts and an order of all 118 sacks: emptied, back to being built, gone.'''
     warehouse_id, _ = _stock(db)
-    wms_outbound.receive_outbound(db, CLIENT, order('PD-1', 118), 'PD-1', VENDER)
+    wms_outbound.receive_outbound(db, CLIENT, order('PD-1', 118), VENDER)
     wms_status.set_status(db, CLIENT, warehouse_id,
                           WarehouseStatusIn(status = WarehouseStatus.BUILDING), MANAGER)
     wms_warehouses.remove_warehouse(db, CLIENT, warehouse_id, MANAGER)

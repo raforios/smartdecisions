@@ -5,7 +5,7 @@
     names, never part of the message. Anybody of the client reads the guide.
 '''
 from sqlalchemy.orm import Session
-from fastapi import APIRouter, Body, Depends, Header, Path, Query, Request, status
+from fastapi import APIRouter, Body, Depends, Path, Query, Request, status
 
 from core.db_connection import GET_DB_TRANSACTION
 from core.logger_config import custom_logger as logger
@@ -29,34 +29,20 @@ router = APIRouter(prefix = '/v1/wms', tags = ['WMS — VENDER'],
 ORDER_ID = Path(..., ge = 1, description = 'The order.')
 
 
-def outbound_target(
-    order: OutboundIn = Body(...),
-    idempotency_key: str | None = Header(None, alias = 'Idempotency-Key', max_length = 120)
-) -> tuple[OutboundIn, str | None]:
-    '''
-        The order and the key, when VENDER sends one, that makes a resend
-        harmless.
-
-        Returns:
-            tuple[OutboundIn, str | None]: What the controller receives.
-    '''
-    return order, idempotency_key
-
-
 @router.post('/outbound', response_model = OutboundAccepted, status_code = status.HTTP_202_ACCEPTED)
 async def receive_outbound_endpoint(
     request: Request,
-    target: tuple[OutboundIn, str | None] = Depends(outbound_target),
+    order: OutboundIn = Body(...),
     db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> OutboundAccepted:
     ''' Endpoint for VENDER to send a dispatch order: goods of a supplier out of a warehouse. '''
-    message = (f'{current_user} sends an order of {target[0].supplier} from warehouse '
-               f'{target[0].warehouse_code} for {owner}.')
+    message = (f'{current_user} sends an order of {order.supplier} from warehouse '
+               f'{order.warehouse_code} for {owner}.')
     logger.info(message)
     return await receive_outbound_controller(
-        db = db, owner = owner, target = target, request = request, current_user = current_user
+        db = db, owner = owner, order = order, request = request, current_user = current_user
     )
 
 

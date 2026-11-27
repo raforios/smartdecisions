@@ -6,9 +6,8 @@
     code another id holds is refused; the catalog always comes whole and
     withdraws what it no longer has; a receipt goes into the warehouse
     matched to VENDER's code, of a supplier it knows, with the lines that can
-    enter and the rest set aside with their reason; a resend under the same
-    key records nothing, and another message under it is refused; VENDER
-    reads the status, never where it went.
+    enter and the rest set aside with their reason, and keeps VENDER's id;
+    VENDER reads the status, never where it went.
 '''
 import pytest
 
@@ -109,12 +108,13 @@ def receipt(
     quantity: float = 320,
     **changes
 ) -> InboundIn:
-    '''A receipt of chicken feed in sacks into VENDER's warehouse 1; the reference as its note.'''
+    '''Chicken feed in sacks into VENDER's warehouse 1; the reference is its id and note.'''
     line = {'sku': 'NUT-GALL-40', 'units': quantity, 'lote': 'L-2611-07',
             'expiration': '20270507'}
     # Our names stand for VENDER's: the tests write `lot`, VENDER `lote`.
     line.update({VENDER_NAMES.get(field, field): value for field, value in changes.items()})
-    return InboundIn.model_validate({'kind': 'INGRESO', 'document_date': '20261112',
+    return InboundIn.model_validate({'kind': 'INGRESO', 'Id': reference,
+                                     'document_date': '20261112',
                                      'supplier': 'UNI01', 'warhouseCode': '1',
                                      'description': reference, 'items': [line]})
 
@@ -130,7 +130,7 @@ def test_a_receipt_waits_in_its_warehouse_in_units(db):
     '''85 sacks (two pallets and five) wait for A1, matched but not in use; listed under it.'''
     warehouse_id = _ready(db)
     accepted = wms_inbound.receive_inbound(
-        db, CLIENT, receipt(units = 5, packages = 2), 'NI-000123', VENDER)
+        db, CLIENT, receipt(units = 5, packages = 2), VENDER)
 
     assert (accepted.status, accepted.lines_received, accepted.lines_rejected) == (
         InboundStatus.RECEIVED, 1, [])
@@ -149,17 +149,14 @@ def test_a_receipt_waits_in_its_warehouse_in_units(db):
     assert foreign.value.detail == InboundError.REQUEST_NOT_FOUND.value
 
 
-def test_a_resend_records_nothing_and_another_message_is_refused(db):
-    '''Same key and body: same answer; other body: DUPLICATE_REQUEST; no key: recorded again.'''
+def test_a_receipt_keeps_venders_id(db):
+    '''The id VENDER gives the receipt is kept and listed; a number comes as text.'''
     _ready(db)
-    first = wms_inbound.receive_inbound(db, CLIENT, receipt(), 'NI-000123', VENDER)
-    again = wms_inbound.receive_inbound(db, CLIENT, receipt(), 'NI-000123', VENDER)
-    assert again.request_id == first.request_id
-    other = wms_inbound.receive_inbound(db, CLIENT, receipt(quantity = 10), 'NI-000123', VENDER)
-    assert (other.request_id, other.status, other.reason) == (
-        None, InboundStatus.REJECTED, InboundError.DUPLICATE_REQUEST)
-    wms_inbound.receive_inbound(db, CLIENT, receipt(), None, VENDER)
-    assert len(wms_inbound_records.list_inbound(db, CLIENT, None).items) == 2
+    wms_inbound.receive_inbound(db, CLIENT, receipt('NI-000123'), VENDER)
+    numbered = InboundIn.model_validate({**receipt().model_dump(), 'Id': 4512})
+    wms_inbound.receive_inbound(db, CLIENT, numbered, VENDER)
+    assert [one.vender_id for one in wms_inbound_records.list_inbound(db, CLIENT, None).items] == [
+        '4512', 'NI-000123']
 
 
 def test_the_catalog_is_whole_and_found_by_vender_id(db):
@@ -250,13 +247,13 @@ def test_a_receipt_that_cannot_enter_is_refused(db):
     '''Refused whole, with its reason: a warehouse VENDER never sent, an unknown supplier.'''
     load_catalog(db)
     unknown = InboundIn.model_validate({**receipt().model_dump(), 'warhouseCode': '9'})
-    nowhere = wms_inbound.receive_inbound(db, CLIENT, unknown, 'K-1', VENDER)
+    nowhere = wms_inbound.receive_inbound(db, CLIENT, unknown, VENDER)
     assert (nowhere.request_id, nowhere.status, nowhere.reason) == (
         None, InboundStatus.REJECTED, InboundError.WAREHOUSE_NOT_FOUND)
     stranger = InboundIn.model_validate({**receipt().model_dump(), 'supplier': 'XX'})
-    no_supplier = wms_inbound.receive_inbound(db, CLIENT, stranger, 'K-2', VENDER)
+    no_supplier = wms_inbound.receive_inbound(db, CLIENT, stranger, VENDER)
     assert no_supplier.reason == InboundError.SUPPLIER_NOT_FOUND
-    empty = wms_inbound.receive_inbound(db, CLIENT, receipt(units = 0), 'K-3', VENDER)
+    empty = wms_inbound.receive_inbound(db, CLIENT, receipt(units = 0), VENDER)
     assert (empty.request_id, empty.status, empty.lines_rejected[0].reason) == (
         None, InboundStatus.REJECTED, InboundError.QUANTITY_REQUIRED)
     assert not wms_inbound_records.list_inbound(db, CLIENT, None).items
@@ -265,21 +262,19 @@ def test_a_receipt_that_cannot_enter_is_refused(db):
 def test_only_the_lines_with_errors_are_set_aside(db):
     '''Out of the catalog, withdrawn, another supplier's, or an expiry not its lot's.'''
     _ready(db)
-    wms_inbound.receive_inbound(db, CLIENT, receipt('NI-1', 10), 'NI-1', VENDER)
+    wms_inbound.receive_inbound(db, CLIENT, receipt('NI-1', 10), VENDER)
     wms_catalog.receive_catalog(db, CLIENT, catalog(GALL, OMO), VENDER)
     good = receipt('NI-2', 5).model_dump(by_alias = False)
     message = InboundIn.model_validate({**good, 'items': [
         good['items'][0], {'sku': 'NO-EXISTE', 'units': 1}, {'sku': 'SAL-MIN-25', 'units': 1},
         {'sku': 'OMO01', 'units': 1},
         {'sku': 'NUT-GALL-40', 'units': 1, 'lote': 'L-2611-07', 'expiration': '20280101'}]})
-    accepted = wms_inbound.receive_inbound(db, CLIENT, message, 'NI-2', VENDER)
+    accepted = wms_inbound.receive_inbound(db, CLIENT, message, VENDER)
 
     assert (accepted.status, accepted.lines_received) == (InboundStatus.RECEIVED, 1)
     assert [(one.line_number, one.reason) for one in accepted.lines_rejected] == [
         (2, InboundError.PRODUCT_NOT_IN_CATALOG), (3, InboundError.PRODUCT_NOT_IN_CATALOG),
         (4, InboundError.OTHER_SUPPLIER), (5, InboundError.EXPIRY_MISMATCH)]
-    again = wms_inbound.receive_inbound(db, CLIENT, message, 'NI-2', VENDER)
-    assert again.request_id == accepted.request_id and len(again.lines_rejected) == 4
 
 
 def _row(**cells) -> dict:

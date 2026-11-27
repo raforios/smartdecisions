@@ -28,7 +28,7 @@ def test_each_message_is_recorded_with_what_it_did(db):
     take(db, _sender(MessageKind.CATALOG), lambda: wms_catalog.receive_catalog(
         db, CLIENT, catalog(GALL, SALT, product_of_nobody), VENDER))
     take(db, _sender(MessageKind.RECEIPT),
-         lambda: wms_inbound.receive_inbound(db, CLIENT, receipt(), None, VENDER))
+         lambda: wms_inbound.receive_inbound(db, CLIENT, receipt(), VENDER))
 
     day = wms_integration.list_messages(db, CLIENT, None)
     assert [(one.kind, one.accepted, one.withdrawn, one.refused) for one in day.items] == [

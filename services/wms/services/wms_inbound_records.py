@@ -58,22 +58,27 @@ def _line_view(
     codes: dict[int, tuple[str, str]]
 ) -> InboundLineView:
     '''
-        A line with its product and its placements, in units.
+        A line with its product and its placements, in units: per location,
+        what went in less what a resend took back, in the order it went in.
 
         Args:
             line (InboundLine): The line.
             codes (dict[int, tuple[str, str]]): Per location id, its label and code.
     '''
+    placed: dict[int, float] = {}
+    for one in line.placements:
+        level_id = one.to_level_id or one.from_level_id
+        sign = 1 if one.to_level_id else -1
+        placed[level_id] = round(placed.get(level_id, 0.0) + sign * float(one.quantity), 3)
     return InboundLineView(
         line_number = line.line_number, sku = line.product.sku,
         name = line.product.name,
         lot = line.lot.lot_code if line.lot else None, units = float(line.units),
         packages = float(line.packages), quantity = units_of(line),
         quantity_done = placed_of(line),
-        placements = [PlacedPart(code = codes.get(one.to_level_id, ('', ''))[1],
-                                 label_id = codes.get(one.to_level_id, ('', ''))[0],
-                                 quantity = round(float(one.quantity), 3))
-                      for one in line.placements])
+        placements = [PlacedPart(code = codes.get(level_id, ('', ''))[1],
+                                 label_id = codes.get(level_id, ('', ''))[0], quantity = quantity)
+                      for level_id, quantity in placed.items() if quantity > 0])
 
 
 def list_inbound(
@@ -106,6 +111,7 @@ def list_inbound(
         vender_warehouse_code = row.vender_warehouse.code,
         vender_warehouse_name = row.vender_warehouse.description,
         supplier_name = row.supplier.name,
-        document_date = row.document_date, description = row.description, status = row.status,
+        vender_id = row.vender_id, document_date = row.document_date,
+        description = row.description, status = row.status,
         received_at = row.received_at, lines = [_line_view(line, codes) for line in row.lines]
     ) for row in rows])

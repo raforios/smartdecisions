@@ -70,7 +70,8 @@ def list_outbound(
         vender_warehouse_code = order.vender_warehouse.code,
         vender_warehouse_name = order.vender_warehouse.description,
         supplier_name = order.supplier.name,
-        document_date = order.document_date, description = order.description,
+        vender_id = order.vender_id, document_date = order.document_date,
+        description = order.description,
         status = order.status, inventory_break = has_break(order),
         received_at = order.received_at,
         lines = [_line_view(line, codes) for line in order.lines]

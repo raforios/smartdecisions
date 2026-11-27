@@ -23,17 +23,16 @@ SERVICE = 'WMS'
 async def receive_outbound_controller(
     db: Session,
     owner: str,
-    target: tuple[OutboundIn, str | None],
+    order: OutboundIn,
     request: Request, # pylint: disable=unused-argument
     current_user: str
 ) -> OutboundAccepted:
     '''
         Accepts a dispatch order from VENDER and sets it aside.
     '''
-    order, idempotency_key = target
     return wms_integration.take_message(
         db, MessageFrom(client = owner, user = current_user, kind = MessageKind.ORDER),
-        lambda: wms_outbound.receive_outbound(db, owner, order, idempotency_key, current_user))
+        lambda: wms_outbound.receive_outbound(db, owner, order, current_user))
 
 
 @handle_service_errors(SERVICE)
