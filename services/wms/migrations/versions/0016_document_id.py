@@ -5,7 +5,8 @@
     and the hash: unique per kind of document, it tells a resend from a new
     one. The keys already recorded become the id. A receipt's line may end
     with nothing when a resend leaves it out. The inconsistencies (a resend
-    the WMS did not apply) get their tables and their two reasons.
+    the WMS did not apply) get their tables, and the reasons for a resend
+    are added.
 
     Revision: 0016_document_id, after 0015_client_parameters.
 '''
@@ -22,7 +23,7 @@ depends_on = None
 
 DOCUMENTS = ('wms_inbound_requests', 'wms_outbound_orders')
 DISCREPANCY_TABLES = ('wms_discrepancies', 'wms_discrepancy_lines')
-REASONS = ('RESENT_WITH_DIFFERENCES', 'STOCK_ALREADY_TAKEN')
+REASONS = ('RESENT_WITH_DIFFERENCES', 'STOCK_ALREADY_TAKEN', 'DOCUMENT_MISMATCH')
 LINE_CHECK = 'ck_wms_inbound_quantity'
 
 

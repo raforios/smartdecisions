@@ -23,7 +23,9 @@
     short is an inventory break, and VENDER reads it in the status.
     An order resent under VENDER's id is never applied, since it was taken
     out as it arrived: with nothing different it is a duplicate, and with
-    other quantities it is refused and kept as an inconsistency.
+    other quantities it is refused and kept as an inconsistency; with
+    another warehouse, supplier or product it is another document, refused
+    as wrong.
 '''
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -48,7 +50,7 @@ from schemas.wms_outbound import (
 )
 from schemas.wms_stock import MovementKind
 from services.wms import code_order
-from services.wms_discrepancies import differences, find_sent
+from services.wms_discrepancies import another_document, differences, find_sent
 from services.wms_discrepancies import record_discrepancy, totals
 from services.wms_inbound import DocumentCheck, check_document, line_reason, placed_of
 from services.wms_inbound import products_of, units_of
@@ -408,6 +410,11 @@ def receive_outbound(
                                 lines_received = 0, lines_rejected = [], reason = refused)
     entering, rejected = _sort_lines(db, client, data, check.supplier)
     sent = find_sent(db, (client, OutboundOrder), data.vender_id)
+    if sent is not None and another_document(sent, check.vender_warehouse, check.supplier,
+                                             {line.product.id for line in entering}):
+        return OutboundAccepted(order_id = None, status = OutboundStatus.REJECTED,
+                                lines_received = 0, lines_rejected = rejected,
+                                reason = InboundError.DOCUMENT_MISMATCH)
     if sent is not None:
         return _resent(db, sent, entering, rejected, user)
     if not entering:

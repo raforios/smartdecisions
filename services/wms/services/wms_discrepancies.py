@@ -8,7 +8,9 @@
     replaced (when what is left of it allows) and an order never is, since
     it was taken out as it arrived. A resend not applied is kept with its
     differences, so the client sees what VENDER took out of more or less and
-    settles it.
+    settles it. A resend of another warehouse or supplier, or with a product
+    the document did not have, is not the same document: it is refused as
+    wrong and kept nowhere.
 '''
 from collections import defaultdict
 from collections.abc import Iterable
@@ -18,7 +20,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core.logger_config import custom_logger as logger
-from models.wms_inbound import InboundRequest, Product
+from models.wms import VenderWarehouse
+from models.wms_inbound import InboundRequest, Product, Supplier
 from models.wms_integration import Discrepancy, DiscrepancyLine
 from models.wms_outbound import OutboundOrder
 from schemas.wms_inbound import InboundError, LineDifference
@@ -64,6 +67,31 @@ def find_sent[T: (InboundRequest, OutboundOrder)](
     '''
     client, model = target
     return db.scalar(select(model).where(model.client == client, model.vender_id == vender_id))
+
+
+def another_document(
+    sent: InboundRequest | OutboundOrder,
+    vender_warehouse: VenderWarehouse,
+    supplier: Supplier,
+    product_ids: set[int]
+) -> bool:
+    '''
+        Whether a resend is not the same document: another warehouse, another
+        supplier, or a product the document did not have.
+
+        Args:
+            sent (InboundRequest | OutboundOrder): The document recorded under that id.
+            vender_warehouse (VenderWarehouse): VENDER's warehouse the resend names.
+            supplier (Supplier): The supplier the resend names.
+            product_ids (set[int]): The products of the resend's lines that enter.
+    '''
+    other = (vender_warehouse.id != sent.vender_warehouse_id or supplier.id != sent.supplier_id
+             or not product_ids <= {line.product_id for line in sent.lines})
+    if other:
+        error_msg = (f'Document {sent.id} ({sent.vender_id}) of {sent.client} resent as another '
+                     'document: refused.')
+        logger.warning(error_msg)
+    return other
 
 
 def totals(lines: Iterable[tuple[Product, str | None, float]]) -> dict[Key, float]:

@@ -17,7 +17,8 @@
     locations it went to, the last first, each part a movement. When what is
     left of it there no longer covers what shrank (it went out with an
     order or was moved), the resend is not applied and is kept as an
-    inconsistency; so is one that names another warehouse or supplier.
+    inconsistency. One that names another warehouse or supplier, or a
+    product the receipt did not have, is another document: refused as wrong.
 '''
 import math
 
@@ -37,7 +38,8 @@ from schemas.wms_inbound import InboundStatus
 from schemas.wms_outbound import OutboundStatus
 from schemas.wms_stock import MovementKind, WaitingRun
 from services.wms import code_order, find_warehouse
-from services.wms_discrepancies import Key, differences, find_sent, record_discrepancy, totals
+from services.wms_discrepancies import Key, another_document, differences, find_sent
+from services.wms_discrepancies import record_discrepancy, totals
 from services.wms_inbound import build_lines, check_document, find_request, placed_of
 from services.wms_inbound import receipt_lines, receive_inbound, units_of
 from services.wms_outbound import fill_pending, line_figures, run_order
@@ -368,8 +370,9 @@ def resend_receipt(
 
         Returns:
             InboundAccepted: The receipt's id with what changed; REJECTED
-                with DUPLICATE_REQUEST, RESENT_WITH_DIFFERENCES or
-                STOCK_ALREADY_TAKEN when it was not applied.
+                with DUPLICATE_REQUEST or STOCK_ALREADY_TAKEN when it was not
+                applied, and with DOCUMENT_MISMATCH (no id) when it is
+                another document.
     '''
     check = check_document(db, sent.client, data)
     if check.refused is not None:
@@ -382,13 +385,16 @@ def resend_receipt(
         totals((line.product, _key(line)[1], units_of(line)) for line in sent.lines),
         totals((product, line.lot, line.packages * product.factor + line.units)
                for _, line, product in entering), products)
-    elsewhere = (check.vender_warehouse.id != sent.vender_warehouse_id
-                 or check.supplier.id != sent.supplier_id)
-    reason = (InboundError.RESENT_WITH_DIFFERENCES if elsewhere
+    if another_document(sent, check.vender_warehouse, check.supplier,
+                        {product.id for _, _, product in entering}):
+        return InboundAccepted(request_id = None, status = InboundStatus.REJECTED,
+                               lines_received = 0, lines_rejected = rejected,
+                               reason = InboundError.DOCUMENT_MISMATCH)
+    reason = (InboundError.DUPLICATE_REQUEST if not found
               else InboundError.STOCK_ALREADY_TAKEN if _short_of_stock(db, sent, _asked(entering))
-              else InboundError.DUPLICATE_REQUEST if not found else None)
+              else None)
     if reason is not None:
-        if reason is not InboundError.DUPLICATE_REQUEST:
+        if reason is InboundError.STOCK_ALREADY_TAKEN:
             record_discrepancy(db, sent, reason, found, user)
         return InboundAccepted(request_id = str(sent.id), status = InboundStatus.REJECTED,
                                lines_received = 0, lines_rejected = rejected, reason = reason,

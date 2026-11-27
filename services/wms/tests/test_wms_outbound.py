@@ -86,6 +86,9 @@ def test_an_order_resent_is_never_applied(db):
     kept = db.scalars(select(Discrepancy)).one()
     assert (kept.reason, kept.outbound_order_id) == (
         InboundError.RESENT_WITH_DIFFERENCES, int(accepted.order_id))
+    salt = wms_outbound.receive_outbound(db, CLIENT, order('PD-1', 5, 'SAL-MIN-25'), VENDER)
+    assert (salt.order_id, salt.reason) == (None, InboundError.DOCUMENT_MISMATCH)
+    assert len(db.scalars(select(Discrepancy)).all()) == 1
 
 
 def test_what_is_not_in_stock_nor_on_the_way_closes_short(db):

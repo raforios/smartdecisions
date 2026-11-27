@@ -199,6 +199,23 @@ def test_a_receipt_resent_is_a_duplicate_or_replaces_it(db):
     assert [(one.code, one.quantity) for one in line.placements] == [('A1P1R1N1', 30)]
 
 
+def test_a_receipt_resent_as_another_document_is_refused_as_wrong(db):
+    '''The same id with another product or supplier: DOCUMENT_MISMATCH, nothing kept.'''
+    warehouse_id, _ = _warehouse(db)
+    _receipt(db, 60)
+    salt = receipt('NI-000123', 10)
+    salt.items[0].sku = 'SAL-MIN-25'
+    other = wms_placement.receive_receipt(db, CLIENT, salt, VENDER)
+    stranger = receipt('NI-000123', 60)
+    stranger.supplier = 'NES01'
+    elsewhere = wms_placement.receive_receipt(db, CLIENT, stranger, VENDER)
+
+    assert [(one.request_id, one.status, one.reason) for one in (other, elsewhere)] == [
+        (None, InboundStatus.REJECTED, InboundError.DOCUMENT_MISMATCH)] * 2
+    assert sum(items[0][1] for items in _held(db, warehouse_id).values()) == 60
+    assert not db.scalars(select(Discrepancy)).all()
+
+
 def test_a_receipt_lowered_below_what_went_out_is_an_inconsistency(db):
     '''60 placed, 50 taken out: lowering it to 5 would take back 55 of the 10 left; refused.'''
     warehouse_id, _ = _warehouse(db)
