@@ -10,7 +10,7 @@
 '''
 from enum import Enum
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from schemas.wms import VersionHeader
 
@@ -33,6 +33,8 @@ class LayoutError(str, Enum):
     ELEMENT_HOLDS_STOCK = 'ELEMENT_HOLDS_STOCK'
     ELEMENT_HAS_HISTORY = 'ELEMENT_HAS_HISTORY'
     NOTHING_TO_LABEL = 'NOTHING_TO_LABEL'
+    OPENING_OFF_WALL = 'OPENING_OFF_WALL'
+    OPENINGS_OVERLAP = 'OPENINGS_OVERLAP'
 
 
 class LayoutItem(str, Enum):
@@ -43,6 +45,7 @@ class LayoutItem(str, Enum):
     '''
     AISLE = 'AISLE'
     ELEMENT = 'ELEMENT'
+    OPENING = 'OPENING'
 
 
 class ItemAction(str, Enum):
@@ -55,6 +58,17 @@ class ItemAction(str, Enum):
     RECODE = 'RECODE'
     UPDATE = 'UPDATE'
     DELETE = 'DELETE'
+
+
+class OpeningKind(str, Enum):
+    '''
+        What opens a warehouse's wall: a loading door, for trucks and
+        forklifts, the only one that makes the aisles near it come first; a
+        door for people; or a window.
+    '''
+    LOADING_DOOR = 'LOADING_DOOR'
+    STAFF_DOOR = 'STAFF_DOOR'
+    WINDOW = 'WINDOW'
 
 
 class PlanPoint(BaseModel):
@@ -166,12 +180,40 @@ class ElementIn(BaseModel):
     levels: list[LevelIn] = Field(..., min_length = 1, max_length = MAX_LEVELS)
 
 
+class OpeningIn(BaseModel):
+    '''
+        A door or window on one of the warehouse's walls: the wall that runs
+        from its vertex n to the next (the last to the first), how far from
+        vertex n it starts, and its measures. A window also says how high
+        its sill is; a door starts at the floor.
+    '''
+    opening_id: int | None = Field(None, description = 'Its id when it exists.')
+    kind: OpeningKind
+    name: str | None = Field(None, max_length = 60)
+    wall: int = Field(..., ge = 1, description = 'The wall from vertex n to the next.')
+    offset_m: float = Field(..., ge = 0, description = 'From vertex n to where it starts.')
+    width_m: float = Field(..., gt = 0, le = 50)
+    height_m: float = Field(..., gt = 0, le = 30)
+    sill_m: float | None = Field(None, ge = 0, le = 30,
+                                 description = 'Only a window: how high its sill is.')
+
+    @model_validator(mode = 'after')
+    def _sill_only_for_windows(self) -> 'OpeningIn':
+        '''
+            A window needs its sill; a door has none.
+        '''
+        if (self.kind is OpeningKind.WINDOW) != (self.sill_m is not None):
+            raise ValueError('sill_m is required for a window and not allowed for a door')
+        return self
+
+
 class LayoutIn(BaseModel):
     '''
         The whole inside of a warehouse, as the designer leaves it.
     '''
     aisles: list[AisleIn] = Field(default_factory = list)
     elements: list[ElementIn] = Field(default_factory = list)
+    openings: list[OpeningIn] = Field(default_factory = list)
     note: str | None = Field(None, max_length = 200, description = 'Why the layout changed.')
 
 
@@ -188,6 +230,16 @@ class AisleOut(BaseModel):
     length_m: float
     bay_m: float
     rotation_deg: float
+    priority: int | None = Field(None, description = '1 for the nearest to a loading door; '
+                                                     'none without loading doors, and in '
+                                                     'the versions.')
+
+
+class OpeningOut(OpeningIn):
+    '''
+        A door or window as stored.
+    '''
+    opening_id: int
 
 
 class LocationOut(BaseModel):
@@ -240,6 +292,7 @@ class LayoutOut(BaseModel):
     plan: WarehousePlan
     aisles: list[AisleOut]
     elements: list[ElementOut]
+    openings: list[OpeningOut]
 
 
 class LayoutItemChange(BaseModel):
@@ -256,11 +309,12 @@ class LayoutItemChange(BaseModel):
 class WarehouseLayoutVersionOut(VersionHeader):
     '''
         One saved version of a warehouse's layout: each change, and the
-        aisles and elements as they were.
+        aisles, elements, doors and windows as they were.
     '''
     changes: list[LayoutItemChange]
     aisles: list[AisleOut]
     elements: list[ElementOut]
+    openings: list[OpeningOut]
 
 
 class WarehouseLayoutVersionsResponse(BaseModel):

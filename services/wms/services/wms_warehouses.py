@@ -34,7 +34,8 @@ from services.wms import (
     received_outline,
     vertices_of
 )
-from services.wms_layout_records import layout_fits
+from services.wms_layout_records import layout_fits, plan_of
+from services.wms_openings import openings_fit
 from services.wms_members import check_design
 from services.wms_purge import purge_inside
 from services.wms_vender import check_vender_warehouse
@@ -219,7 +220,9 @@ def update_warehouse(
             WarehouseOut: The warehouse as stored.
 
         Raises:
-            InvalidInputError: CODE_LOCKED for a new code once in use.
+            InvalidInputError: CODE_LOCKED for a new code once in use;
+                LAYOUT_OUTSIDE_WAREHOUSE or OPENING_OFF_WALL for walls that
+                would leave out what stands inside or on them.
             RegisterAlreadyExistsError: WAREHOUSE_CODE_EXISTS.
     '''
     warehouse = find_warehouse(db, client, warehouse_id)
@@ -234,6 +237,9 @@ def update_warehouse(
     reshaped = outline != vertices_of(warehouse.vertices)
     if reshaped and not layout_fits(db, warehouse, outline):
         raise InvalidInputError(detail = LayoutError.LAYOUT_OUTSIDE_WAREHOUSE.value)
+    if reshaped and not openings_fit(warehouse, wms_geometry.to_plan(outline,
+                                                                     plan_of(db, warehouse))):
+        raise InvalidInputError(detail = LayoutError.OPENING_OFF_WALL.value)
     warehouse.code = data.code
     warehouse.name = data.name
     warehouse.height_m = data.height_m

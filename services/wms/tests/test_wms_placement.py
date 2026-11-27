@@ -3,14 +3,14 @@
 
     What they protect: a receipt into a warehouse in use is placed at once,
     as much as fits in each location, the same product beside itself and a
-    new one in an empty location first; what finds no room waits with the
-    receipt in progress; a receipt whose warehouse is not in use yet waits
-    for it, and one call runs everything waiting once the warehouse is in
-    use or has more room; the receipt's detail says where each part went.
-    A receipt resent under VENDER's id with nothing different is a
-    duplicate; with more it places the rest, with less it takes it back
-    from the last locations; when what is left no longer covers it, it is
-    refused and kept as an inconsistency.
+    new one in an empty location first, the nearest to a loading door first;
+    what finds no room waits with the receipt in progress; a receipt whose
+    warehouse is not in use yet waits for it, and one call runs everything
+    waiting once the warehouse is in use or has more room; the receipt's
+    detail says where each part went. A receipt resent under VENDER's id
+    with nothing different is a duplicate; with more it places the rest,
+    with less it takes it back from the last locations; when what is left no
+    longer covers it, it is refused and kept as an inconsistency.
 '''
 import pytest
 from sqlalchemy import select
@@ -31,6 +31,7 @@ from tests.layout_fixtures import (  # pylint: disable=unused-import
     put_in_use
 )
 from tests.test_wms_inbound import VENDER, load_catalog, matched_warehouse, receipt
+from tests.test_wms_openings import door_at
 
 LEVEL = LevelIn(height_m = 1.5, capacity_weight_kg = 2000)
 
@@ -123,6 +124,17 @@ def test_a_receipt_placed_whole_is_completed(db):
     done = wms_inbound.inbound_status(db, CLIENT, request_id)
     assert (done.status, done.completed_at is not None) == (InboundStatus.COMPLETED, True)
     assert _held(db, warehouse_id) == {'A1P1R1N1': [('NUT-GALL-40', 10)]}
+
+
+def test_a_new_product_goes_to_the_empty_location_nearest_to_a_loading_door(db):
+    '''A loading door in front of R3: ten sacks go to R3 N1, not to R1 N1.'''
+    warehouse_id, _ = _warehouse(db, in_use = False)
+    layout = _current(db, warehouse_id)
+    layout.openings = [door_at(wms_layout.get_layout(db, CLIENT, warehouse_id).plan.outline, 23)]
+    wms_layout.save_layout(db, CLIENT, warehouse_id, layout, MANAGER)
+    put_in_use(db, warehouse_id)
+    _receipt(db, 10)
+    assert _held(db, warehouse_id) == {'A1P1R3N1': [('NUT-GALL-40', 10)]}
 
 
 def test_the_same_product_goes_beside_itself_and_a_new_one_to_an_empty_location(db):

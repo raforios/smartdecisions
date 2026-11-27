@@ -4,10 +4,11 @@
     until then it waits for it. Each line goes first where the same product
     and lot already are, then where the same product is, then to the free
     location nearest to it (for a product not yet stored, an empty location
-    before one another product fills, then by code), as much as fits in
-    each. What finds no room waits until the warehouse adds locations, and
-    the receipt stays in progress. Each placement is a movement, and what is
-    placed is taken out for the open orders waiting for it. A warehouse put
+    before one another product fills, then the nearest to a loading door,
+    then by code), as much as fits in each. What finds no room waits until
+    the warehouse adds locations, and the receipt stays in progress. Each
+    placement is a movement, and what is placed is taken out for the open
+    orders waiting for it. A warehouse put
     in use, or given more room, runs what waits for it in one go, the oldest
     first: receipts, then orders.
 
@@ -41,11 +42,13 @@ from schemas.wms_inbound import InboundStatus
 from schemas.wms_outbound import OutboundStatus
 from schemas.wms_stock import MovementKind, WaitingRun
 from services.wms import code_order, find_warehouse
+from services.wms_geometry import Point
 from services.wms_discrepancies import Key, another_document, differences, find_sent
 from services.wms_discrepancies import record_discrepancy, totals
 from services.wms_inbound import build_lines, check_document, consumed_of, find_request
 from services.wms_inbound import placed_of
 from services.wms_inbound import receipt_lines, receive_inbound, units_of
+from services.wms_openings import loading_doors, to_door
 from services.wms_outbound import fill_pending, line_figures, run_order
 from services.wms_replacements import Resend, hold_replacement
 from services.wms_stock import Spot, fits, holdings, products_by_id, spots_of, unit_of
@@ -83,18 +86,21 @@ def _centre(spot: Spot) -> tuple[float, float]:
 def _holders_first(
     spots: list[Spot],
     held: dict,
-    line: InboundLine
+    line: InboundLine,
+    doors: list[Point]
 ) -> list[Spot]:
     '''
         The locations that already hold the product first (its lot first),
         then the rest by how near they are to it; at the same distance (and
         always for a product not yet stored) the empty ones before those
-        another product fills, then by code.
+        another product fills, then the nearest to a loading door, then by
+        code.
 
         Args:
             spots (list[Spot]): Every location.
             held (dict): What each location holds.
             line (InboundLine): The line.
+            doors (list[Point]): The warehouse's loading doors on its plan.
     '''
     holders = [_centre(spot) for spot in spots
                if any(one.product_id == line.product_id for one in held.get(spot.level.id, []))]
@@ -107,7 +113,9 @@ def _holders_first(
         beside = min((math.dist(_centre(spot), where) for where in holders), default = 0)
         # Without the product nearby, an empty location before one another product fills.
         taken_by_others = bool(items) and not same_product
-        return (not same_lot, not same_product, beside, taken_by_others, code_order(spot.code))
+        door = round(to_door(_centre(spot), doors), 3)
+        return (not same_lot, not same_product, beside, taken_by_others, door,
+                code_order(spot.code))
 
     return sorted(spots, key = rank)
 
@@ -116,7 +124,8 @@ def _place_line(
     db: Session,
     line: InboundLine,
     spots: list[Spot],
-    author: tuple[str, str]
+    author: tuple[str, str],
+    doors: list[Point]
 ) -> float:
     '''
         Places what is pending of a line, location by location in the
@@ -127,6 +136,7 @@ def _place_line(
             line (InboundLine): The line, with its product.
             spots (list[Spot]): The warehouse's locations.
             author (tuple[str, str]): The company the token names and who runs it.
+            doors (list[Point]): The warehouse's loading doors on its plan.
 
         Returns:
             float: What was placed, in units.
@@ -136,7 +146,7 @@ def _place_line(
     held = holdings(db, [spot.level.id for spot in spots])
     products = products_by_id(db, {line.product_id} | {
         one.product_id for items in held.values() for one in items})
-    for spot in _holders_first(spots, held, line):
+    for spot in _holders_first(spots, held, line, doors):
         if pending <= _EPSILON:
             break
         take = min(fits(spot, unit_of(line.product), held.get(spot.level.id, []), products),
@@ -175,7 +185,8 @@ def put_away(
     '''
     request.warehouse = warehouse
     spots = spots_of(db, request.client, [warehouse])
-    placed = sum(_place_line(db, line, spots, (request.client, user))
+    doors = loading_doors(db, warehouse)
+    placed = sum(_place_line(db, line, spots, (request.client, user), doors)
                  for line in request.lines if _pending(line) > _EPSILON)
     done = all(_pending(line) <= _EPSILON for line in request.lines)
     request.status = InboundStatus.COMPLETED if done else InboundStatus.IN_PROGRESS

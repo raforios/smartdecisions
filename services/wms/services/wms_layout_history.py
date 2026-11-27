@@ -1,6 +1,7 @@
 '''
     The history of a warehouse's layout: one version per save that changed
-    something, with each change and the aisles and elements as they were.
+    something, with each change and the aisles, elements, doors and windows
+    as they were.
 '''
 from dataclasses import dataclass
 
@@ -13,6 +14,7 @@ from models.wms_layout_history import (
     VersionAisle,
     VersionElement,
     VersionElementLevel,
+    VersionOpening,
     WarehouseLayoutChange,
     WarehouseLayoutVersion
 )
@@ -25,6 +27,7 @@ from schemas.wms_layout import (
 )
 from services.wms import find_warehouse
 from services.wms_coding import coding_of
+from services.wms_openings import opening_out, openings_of
 from services.wms_layout_records import (
     LayoutState,
     aisle_out,
@@ -86,14 +89,15 @@ def changes_between(
     after: LayoutState
 ) -> list[LayoutItemChange]:
     '''
-        What a save changed, aisles first.
+        What a save changed: aisles, elements, then doors and windows.
 
         Args:
             before (LayoutState): The layout before the save.
             after (LayoutState): The layout after it.
     '''
     return (_diff(LayoutItem.AISLE, before.aisles, after.aisles)
-            + _diff(LayoutItem.ELEMENT, before.elements, after.elements))
+            + _diff(LayoutItem.ELEMENT, before.elements, after.elements)
+            + _diff(LayoutItem.OPENING, before.openings, after.openings))
 
 
 def record_version(
@@ -104,7 +108,7 @@ def record_version(
 ) -> WarehouseLayoutVersion:
     '''
         Writes the next version of the warehouse's layout: its changes and a
-        copy of every aisle and element after them.
+        copy of every aisle, element, door and window after them.
 
         Args:
             db (Session): The database session.
@@ -136,7 +140,11 @@ def record_version(
                                           capacity_pallets = level.capacity_pallets,
                                           capacity_weight_kg = level.capacity_weight_kg,
                                           label_id = level.label_id) for level in row.levels]
-        ) for row in warehouse_rows(warehouse, Element)]
+        ) for row in warehouse_rows(warehouse, Element)],
+        openings = [VersionOpening(opening_id = row.id, kind = row.kind, name = row.name,
+                                   wall = row.wall, offset_m = row.offset_m,
+                                   width_m = row.width_m, height_m = row.height_m,
+                                   sill_m = row.sill_m) for row in openings_of(warehouse)]
     )
     db.add(version)
     db.flush()
@@ -157,7 +165,7 @@ def list_layout_versions(
             warehouse_id (int): The warehouse.
 
         Returns:
-            WarehouseLayoutVersionsResponse: Each with its changes, aisles and elements.
+            WarehouseLayoutVersionsResponse: Each with its changes and what stood.
     '''
     warehouse = find_warehouse(db, client, warehouse_id)
     types = client_types(db, client)
@@ -173,5 +181,6 @@ def list_layout_versions(
                                     new_code = change.new_code) for change in row.changes],
         aisles = [aisle_out(aisle) for aisle in row.aisles],
         elements = [element_out(element, element.code, types[element.element_type_id].has_levels,
-                                coding) for element in row.elements]
+                                coding) for element in row.elements],
+        openings = [opening_out(opening) for opening in row.openings]
     ) for row in rows])

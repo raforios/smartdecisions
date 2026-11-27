@@ -6,7 +6,7 @@ The **warehouse management** service of BearSoft. It knows where each product ph
 
 ## 🎯 Main Purpose
 
-  * **Layout:** a client has facilities, each outlined on the map by its vertices; inside, its warehouses, also outlined; inside each warehouse, aisles, racks, shelves, pallets and floor areas with their levels and capacity.
+  * **Layout:** a client has facilities, each outlined on the map by its vertices; inside, its warehouses, also outlined; inside each warehouse, aisles, racks, shelves, pallets and floor areas with their levels and capacity, and the doors and windows on its walls.
   * **Locations:** every place that holds products has a readable code (`A1P3R5N2`, built with the client's coding) and a fixed label id for its QR and barcode.
   * **VENDER** (contract v4, 18-nov-2026): its suppliers, its warehouses and its whole catalog arrive by API, each row found by VENDER's id; receipts and dispatch orders come of one supplier and one warehouse (the layout's warehouse matched to VENDER's code), in units and packages; the warehouse places and picks them on the plan and VENDER reads each one's status.
 
@@ -53,8 +53,8 @@ All of them require `Authorization: Bearer <jwt>` unless stated otherwise.
 | `PUT` | `/v1/wms/element-types/{element_type_id}` | Rename a kind, change its colour or, while no warehouse is in use, its letter (ADMIN, MANAGER) |
 | `GET` | `/v1/wms/coding` | The client's coding: prefix of aisles and levels, separator, and whether it is locked |
 | `PUT` | `/v1/wms/coding` | Write the client's coding, while no warehouse is in use (ADMIN, MANAGER) |
-| `GET` | `/v1/wms/warehouses/{warehouse_id}/layout` | The inside of a warehouse: its plan in metres, aisles, elements and their locations |
-| `PUT` | `/v1/wms/warehouses/{warehouse_id}/layout` | Save the whole inside at once (ADMIN, MANAGER) |
+| `GET` | `/v1/wms/warehouses/{warehouse_id}/layout` | The inside of a warehouse: its plan in metres, aisles (each with its priority by nearness to a loading door), elements and their locations, doors and windows |
+| `PUT` | `/v1/wms/warehouses/{warehouse_id}/layout` | Save the whole inside at once, doors and windows included (ADMIN, MANAGER) |
 | `POST` | `/v1/wms/warehouses/{warehouse_id}/labels` | The labels of its locations (all, some elements or an aisle) as a PDF: thermal 100 × 50 mm, an A4 sheet of 14 or an A3 sign; code, aisle name, Code 39 barcode of the code and a QR of the label id. Stored through FILES; answers its `file_key` |
 | `GET` | `/v1/wms/warehouses/{warehouse_id}/layout-versions` | The saved versions of the inside, latest first |
 | `POST` | `/v1/wms/suppliers` | VENDER sends its suppliers (`Id`, `code`, `name`), found by VENDER's id; a code another id holds is set aside |
@@ -103,6 +103,8 @@ Outlines are vertices in order (`lat`, `lng`), at least three, closed implicitly
 
 Inside a warehouse everything is in metres on the warehouse's own plan: x along its longest wall, y across it, from the corner of the box that holds its walls. The plan is fixed the first time the layout is read (`wms_warehouse_plans`), so reshaping the walls never moves what stands inside; a reshape that would leave an aisle or element outside is refused. Elements share no floor with each other nor with an aisle; aisles may cross. Aisles and elements turn to any angle around their own centre (`rotation_deg`, clockwise on the plan), to follow walls that are not at right angles; the walls and overlap checks use the turned rectangle. An aisle's module length is entered by the user: one side may be full and the other have gaps. Each level of an element is a location: its code is computed from where the element stands and the client's coding (`wms_codings`): the warehouse code the client writes, the aisle prefix and number, the kind's letter and the element number, the level prefix and number, joined by the client's separator (`A1P3R5N2`, `GAL-C1-RK5-NV2`; `A1X1` for an element without levels). A location's `label_id` never changes while its element exists. The numbers are sequential; the coding and the letters are locked once a warehouse of the client is in use. A warehouse and its facility keep history only while in use.
 
+Doors and windows sit on a wall (`wall` n runs from vertex n to the next, the last to the first), at `offset_m` from vertex n, with their width and height; a window also has its sill (`sill_m`), a door none. Kinds: loading door, door for people, window. One off its wall or stepping on another of the same wall is refused (`OPENING_OFF_WALL`, `OPENINGS_OVERLAP`), and so is a reshape of the walls that would leave one off. An aisle's `priority` is 1 for the one whose middle is nearest to a loading door, then on (none without loading doors); it is worked out on every read, never stored. Placing a receipt uses the loading doors as a tie-break: when nothing else tells two locations apart, the nearest to a loading door goes first, before the code.
+
 -----
 
 ## 🗄️ Tables
@@ -137,9 +139,10 @@ Inside a warehouse everything is in metres on the warehouse's own plan: x along 
 | `wms_element_types` | The client's kinds of element: code, name, letter in the codes, levels or not, colour |
 | `wms_aisles` | The aisles of a warehouse: number, name, strip of floor, module length |
 | `wms_elements` | Racks, shelves, pallets and floor areas: kind, aisle, number, place and size |
+| `wms_openings` | Doors and windows of a warehouse: kind, name, wall, offset, width, height, sill |
 | `wms_element_levels` | Each level of an element (a location): height, capacity in pallets and kilograms, label id |
 | `wms_warehouse_layout_versions`, `wms_warehouse_layout_changes` | One save of a warehouse's inside and each of its changes |
-| `wms_version_aisles`, `wms_version_elements`, `wms_version_element_levels` | The inside as it was in a version |
+| `wms_version_aisles`, `wms_version_elements`, `wms_version_element_levels`, `wms_version_openings` | The inside as it was in a version |
 | `wms_version_warehouses`, `wms_version_warehouse_vertices` | The warehouses as they were in a version; the model's only redundancy, on purpose: the history is what the plan was then |
 
 -----

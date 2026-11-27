@@ -2,7 +2,8 @@
     The inside of a warehouse: its aisles and elements on its own plan.
 
     The designer saves the whole layout at once, as the warehouse already
-    stands. Every aisle and element must lie within the walls; elements share
+    stands, with the doors and windows on its walls. Every aisle and
+    element must lie within the walls; elements share
     no floor with each other nor with an aisle (aisles may cross, as a
     transversal aisle does); no two locations get the same code. Each level
     keeps its label id while the element exists, so labels already printed
@@ -21,7 +22,7 @@ from models.wms_layout import Aisle, Element, ElementLevel, ElementType
 from models.wms_stock import Movement
 from schemas.wms import WarehouseStatus
 from schemas.wms_layout import AisleIn, ElementIn, LayoutError, LayoutIn, LayoutOut
-from services import wms_geometry, wms_layout_history
+from services import wms_geometry, wms_layout_history, wms_openings
 from services.wms_purge import purge_levels
 from services.wms_stock import holdings
 from services.wms import find_warehouse
@@ -75,7 +76,11 @@ def _state(
                              (float(row.width_m), float(row.length_m),
                               tuple((float(level.height_m), level.capacity_pallets,
                                      level.capacity_weight_kg) for level in row.levels)))
-                    for row in warehouse_rows(warehouse, Element)}
+                    for row in warehouse_rows(warehouse, Element)},
+        openings = {row.id: (None, (row.kind, row.name), (row.wall, float(row.offset_m)),
+                             (float(row.width_m), float(row.height_m),
+                              None if row.sill_m is None else float(row.sill_m)))
+                    for row in wms_openings.openings_of(warehouse)}
     )
 
 
@@ -96,11 +101,15 @@ def layout_out(
     codes = codes_of(warehouse, types)
     coding = coding_of(db, warehouse.facility.client)
     elements = sorted(warehouse_rows(warehouse, Element), key = lambda row: codes[row.id])
+    openings = wms_openings.openings_of(warehouse)
+    aisles = _aisles(warehouse)
+    priorities = wms_openings.aisle_priorities(aisles, wms_openings.door_points(openings, walls))
     return LayoutOut(
-        warehouse_id = warehouse.id, code = warehouse.code,
-        plan = plan_out(walls), aisles = [aisle_out(row) for row in _aisles(warehouse)],
+        warehouse_id = warehouse.id, code = warehouse.code, plan = plan_out(walls),
+        aisles = [aisle_out(row, priorities.get(row.id)) for row in aisles],
         elements = [element_out(row, codes[row.id], types[row.element_type_id].has_levels, coding)
-                    for row in elements])
+                    for row in elements],
+        openings = [wms_openings.opening_out(row) for row in openings])
 
 
 def get_layout(
@@ -152,7 +161,7 @@ def _check(
             types (dict[int, ElementType]): The client's kinds by id.
 
         Raises:
-            InvalidInputError: Its LayoutError.
+            InvalidInputError: Its LayoutError, also of the doors and windows.
             RegisterNotFoundError: ELEMENT_TYPE_NOT_FOUND.
     '''
     numbers = {aisle.key: aisle.number for aisle in data.aisles}
@@ -177,6 +186,7 @@ def _check(
     for index, element in enumerate(elements):
         if any(wms_geometry.overlap(element, other) for other in [*elements[index + 1:], *aisles]):
             _refuse(LayoutError.ELEMENTS_OVERLAP)
+    wms_openings.check_openings(data.openings, walls)
 
 
 def _place(
@@ -339,7 +349,7 @@ def save_layout(
             db (Session): The database session.
             client (str): The company the token names.
             warehouse_id (int): The warehouse.
-            data (LayoutIn): Its aisles and elements, and why.
+            data (LayoutIn): Its aisles, elements, doors and windows, and why.
             user (str): Who saves.
 
         Returns:
@@ -352,6 +362,7 @@ def save_layout(
     before = _state(warehouse, types)
     aisles = _save_aisles(db, warehouse, data)
     _save_elements(db, warehouse, data, aisles, user)
+    wms_openings.save_openings(db, warehouse, data.openings)
     for row in _aisles(warehouse):
         if row not in aisles.values():
             db.delete(row)

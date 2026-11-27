@@ -224,17 +224,22 @@ def plan_out(walls: list[wms_geometry.Point]) -> WarehousePlanOut:
         outline = [PlanPoint(x = round(x, 2), y = round(y, 2)) for x, y in walls])
 
 
-def aisle_out(row: Aisle) -> AisleOut:
+def aisle_out(
+    row: Aisle,
+    priority: int | None = None
+) -> AisleOut:
     '''
         An aisle as the API answers it.
 
         Args:
             row (Aisle): The row (or its copy in a version).
+            priority (int | None): Its place by nearness to a loading door, when known.
     '''
     return AisleOut(aisle_id = getattr(row, 'aisle_id', None) or row.id, number = row.number,
                     name = row.name, pos_x_m = float(row.pos_x_m), pos_y_m = float(row.pos_y_m),
                     width_m = float(row.width_m), length_m = float(row.length_m),
-                    bay_m = float(row.bay_m), rotation_deg = float(row.rotation_deg or 0))
+                    bay_m = float(row.bay_m), rotation_deg = float(row.rotation_deg or 0),
+                    priority = priority)
 
 
 def element_out(
@@ -291,11 +296,12 @@ def find_type(
 @dataclass(frozen = True)
 class LayoutState:
     '''
-        What a layout says about each aisle and element, to tell what a save
-        changed: per id, the code and what was placed.
+        What a layout says about each aisle, element, door and window, to
+        tell what a save changed: per id, the code and what was placed.
     '''
     aisles: dict[int, tuple]
     elements: dict[int, tuple]
+    openings: dict[int, tuple]
 
 
 def warehouse_rows(

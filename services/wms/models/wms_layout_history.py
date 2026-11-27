@@ -2,7 +2,7 @@
     WMS Models: the history of a warehouse's layout.
 
     Each save writes a version: who, when and why, each change, and the
-    aisles and elements as they were. Like the facility plan's history, the
+    aisles, elements, doors and windows as they were. Like the facility plan's history, the
     copy is the model's redundancy on purpose: the history is what the
     layout was then. The copies name the live rows by id without a key: a
     removed element is gone from the live tables, never from its history.
@@ -12,7 +12,7 @@ from sqlalchemy.orm import relationship
 
 from core.db_connection import Base
 from models.wms_columns import created_stamp, enum_of, metres, parent, user
-from models.wms_layout import PlacedColumns, capacity
+from models.wms_layout import OpeningColumns, PlacedColumns, capacity
 from schemas.wms_layout import ItemAction, LayoutItem
 
 
@@ -35,6 +35,8 @@ class WarehouseLayoutVersion(Base):  # pylint: disable=too-few-public-methods
     aisles = relationship('VersionAisle', order_by = 'VersionAisle.number',
                           cascade = 'all, delete-orphan')
     elements = relationship('VersionElement', order_by = 'VersionElement.id',
+                            cascade = 'all, delete-orphan')
+    openings = relationship('VersionOpening', order_by = 'VersionOpening.id',
                             cascade = 'all, delete-orphan')
 
 
@@ -99,3 +101,14 @@ class VersionElementLevel(Base):  # pylint: disable=too-few-public-methods
     capacity_pallets = capacity()
     capacity_weight_kg = capacity()
     label_id = Column(String(36), nullable = False)
+
+
+class VersionOpening(OpeningColumns, Base):  # pylint: disable=too-few-public-methods
+    '''
+        A door or window as it was in a version.
+    '''
+    __tablename__ = 'wms_version_openings'
+
+    id = Column(Integer, primary_key = True)
+    version_id = parent('wms_warehouse_layout_versions', cascade = True)
+    opening_id = Column(Integer, nullable = False)

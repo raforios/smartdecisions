@@ -1,8 +1,9 @@
 '''
     WMS Models: the inside of a warehouse.
 
-    Its plan (where it starts and how it turns), the kinds of element the
-    client uses, the aisles, and the elements with their levels. Each level
+    Its plan (where it starts and how it turns), the doors and windows on
+    its walls, the kinds of element the client uses, the aisles, and the
+    elements with their levels. Each level
     is a location: its code comes from where the element stands (computed,
     never stored) and its label id never changes, so a printed label keeps
     leading to the right place after a rack moves.
@@ -19,7 +20,8 @@ from sqlalchemy import (
 from sqlalchemy.orm import relationship
 
 from core.db_connection import Base
-from models.wms_columns import coordinate, created_stamp, degrees, metres, parent, user
+from models.wms_columns import coordinate, created_stamp, degrees, enum_of, metres, parent, user
+from schemas.wms_layout import OpeningKind
 
 
 def capacity() -> Column:
@@ -148,3 +150,32 @@ class ElementLevel(Base):  # pylint: disable=too-few-public-methods
     capacity_pallets = capacity()
     capacity_weight_kg = capacity()
     label_id = Column(String(36), nullable = False, unique = True)
+
+
+class OpeningColumns:  # pylint: disable=too-few-public-methods
+    '''
+        A door or window on a wall, live or as it was in a version: the wall
+        from vertex n to the next, how far from vertex n it starts, and its
+        measures; only a window has a sill. On the wall, not on the plan, so
+        it keeps to its wall when the walls are reshaped.
+    '''
+    kind = Column(enum_of(OpeningKind), nullable = False)
+    name = Column(String(60), nullable = True)
+    wall = Column(Integer, nullable = False)
+    offset_m = metres()
+    width_m = metres()
+    height_m = metres()
+    sill_m = Column(Numeric(8, 2), nullable = True)
+
+
+class Opening(OpeningColumns, Base):  # pylint: disable=too-few-public-methods
+    '''
+        A door or window of a warehouse.
+    '''
+    __tablename__ = 'wms_openings'
+    __table_args__ = (CheckConstraint('wall >= 1', name = 'ck_wms_opening_wall'),
+                      CheckConstraint('width_m > 0 AND height_m > 0',
+                                      name = 'ck_wms_opening_size'))
+
+    id = Column(Integer, primary_key = True, index = True)
+    warehouse_id = parent('wms_warehouses', cascade = True)
