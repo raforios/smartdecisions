@@ -9,3 +9,6 @@ ON CONFLICT (code) DO UPDATE SET value_type = excluded.value_type, value = exclu
 INSERT INTO wms_parameters (code, value_type, value, description)
 VALUES ('WMS_BRAND', 'TEXT', 'BEARSOFT', 'Estilo del portal (`BEARSOFT` o `VENDER`) de una empresa sin valor propio. La empresa que llega por VENDER lleva `VENDER` en `wms_client_parameters`')
 ON CONFLICT (code) DO UPDATE SET value_type = excluded.value_type, value = excluded.value, description = excluded.description;
+INSERT INTO wms_parameters (code, value_type, value, description)
+VALUES ('WMS_EXPIRY_WARNING_DAYS', 'NUMBER', '30', 'Días antes del vencimiento desde los que un lote guardado entra en «por vencer» de los indicadores; una empresa puede tener el suyo en `wms_client_parameters`')
+ON CONFLICT (code) DO UPDATE SET value_type = excluded.value_type, value = excluded.value, description = excluded.description;

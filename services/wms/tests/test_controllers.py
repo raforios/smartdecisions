@@ -71,6 +71,7 @@ from schemas.wms_layout import (
 )
 from schemas.wms_outbound import INVENTORY_BREAK, OutboundAccepted, OutboundListResponse
 from schemas.wms_outbound import OutboundBody, OutboundStatusOut
+from schemas.wms_indicators import Indicators
 from schemas.wms_report import MovementsReport, ReportQuery
 from schemas.wms_replacements import ReplacementOut, ReplacementQuery, ReplacementsResponse
 from schemas.wms_stock import MoveIn, MovementsResponse, WaitingRun
@@ -425,14 +426,16 @@ def test_the_replacement_endpoints_return_their_models(
     assert isinstance(applied, ReplacementOut) and audited[-1] == ('ReceiptReplacement', 'APPLY')
 
 
-def test_the_report_endpoint_returns_its_model(db):
-    '''The receipts and orders of some days.'''
+def test_the_report_endpoints_return_their_models(db):
+    '''The receipts and orders of some days, and the indicators.'''
     _warehouse(db)
+    days = ReportQuery(date_from = '2026-11-01', date_to = '2026-11-30')
     report = asyncio.run(report_controllers.movements_report_controller(
-        db = db, owner = CLIENT, query = ReportQuery(date_from = '2026-11-01',
-                                                     date_to = '2026-11-30'),
-        request = None, current_user = MANAGER))
+        db = db, owner = CLIENT, query = days, request = None, current_user = MANAGER))
+    found = asyncio.run(report_controllers.get_indicators_controller(
+        db = db, owner = CLIENT, query = days, request = None, current_user = MANAGER))
     assert isinstance(report, MovementsReport) and report.documents == []
+    assert isinstance(found, Indicators) and found.receipts.documents == 0
 
 
 def test_the_outbound_endpoints_return_their_models(

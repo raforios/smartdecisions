@@ -127,7 +127,7 @@ def _inconsistency(
                        for line in row.lines])
 
 
-def _inconsistencies(
+def inconsistencies_of(
     db: Session,
     client: str,
     scope: list[int] | None,
@@ -197,4 +197,4 @@ def movements_report(
     logger.info(message)
     return MovementsReport(date_from = days[0], date_to = days[1], documents = documents,
                            products = _products(documents),
-                           inconsistencies = _inconsistencies(db, client, scope, days))
+                           inconsistencies = inconsistencies_of(db, client, scope, days))
