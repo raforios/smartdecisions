@@ -6,14 +6,20 @@
  * order along it, so moving one can change its code and the codes of the
  * ones it passes. Before that happens the page lists every code that changes
  * and waits for the user to confirm.
+ *
+ * The doors and windows sit on the walls and slide along them. The loading
+ * doors give each aisle its priority (1 for the nearest); while the
+ * warehouse is being built its aisles can be numbered by it.
  */
 import {
     aislePart, assignAisles, DEFAULT_BAY_M, elementCode, levelPart, locationCodes, planLabel, runsAcross
 } from '../codes.js';
 import { corners, liesWithin } from '../geo.js';
 import { freeSpot, overlaps, PlanEditor } from '../plan.js';
+import { aislePriorities, freeOffset, OPENING_KINDS, openingProblem } from '../planOpenings.js';
 import { attachPlan3D } from '../planSwitch.js';
 import { WmsService, errorText } from '../services/WmsService.js';
+import { bindKind, openingFrom, openingPanelMarkup, openingToolMarkup } from './openingsPanel.js';
 import { elementTypes, listFacilities, listWarehouses, savePlan, warehouseLayout } from '../store.js';
 import {
     escapeHtml, guardLeave, metres, notify, numberOf, pendingCount, saveBar, selection
@@ -55,6 +61,11 @@ export async function mountWarehouse(host, { go, view }) {
     const tag = (entity) => (item) => ({ ...item, entity });
     let saved = [...layout.aisles.map(tag('AISLE')), ...layout.elements.map(tag('ELEMENT'))];
     let draft = clone(saved);
+    let savedOpenings = layout.openings;
+    let openings = clone(savedOpenings);
+    let priorities = new Map();
+    // What is not saved yet: aisles and elements, and the doors and windows.
+    const unsaved = () => pendingCount(saved, draft) + pendingCount(savedOpenings, openings);
     const aislesOf = (items) => items.filter((one) => one.entity === 'AISLE');
     const elementsOf = (items) => items.filter((one) => one.entity === 'ELEMENT');
     const typeOf = (element) => types.find((one) => one.code === element.type);
@@ -101,9 +112,13 @@ export async function mountWarehouse(host, { go, view }) {
                         <p class="muted small" id="drawHint">Presiona donde empieza el pasillo y arrastra a lo largo de él; suelta,
                            abre el ancho moviendo el mouse y haz clic. Esc cancela.</p>
                     </form>
+                    ${openingToolMarkup(warehouse.outline)}
                 </div>
                 <div class="plan-legend">${types.map((one) => `<span><i style="background:${one.color}"></i>${escapeHtml(one.name)}</span>`).join('')}
-                    <span><i class="is-aisle"></i>Pasillo</span></div>
+                    <span><i class="is-aisle"></i>Pasillo</span>
+                    <span><i class="is-loading-door"></i>${OPENING_KINDS.LOADING_DOOR}</span>
+                    <span><i class="is-staff-door"></i>${OPENING_KINDS.STAFF_DOOR}</span>
+                    <span><i class="is-window"></i>${OPENING_KINDS.WINDOW}</span></div>
                 <div class="plan-host" id="planHost"></div>
             </section>
             <aside class="card plan-panel" id="planPanel"></aside>
@@ -120,7 +135,7 @@ export async function mountWarehouse(host, { go, view }) {
             }
             let version;
             try {
-                version = await savePlan({ scopeId: warehouse.id, items: draft, note });
+                version = await savePlan({ scopeId: warehouse.id, items: draft, openings, note });
             } catch (error) {
                 notify(errorText(error, 'El servicio no respondió: el layout no se guardó.'), 'error');
                 return;
@@ -128,26 +143,33 @@ export async function mountWarehouse(host, { go, view }) {
             notify(version ? `Versión ${version} del layout guardada.` : 'No había cambios.', 'success');
             // Read again: the service gives the new aisles and elements their ids.
             saved = draft;
+            savedOpenings = openings;
             await mountWarehouse(host, { go, view });
         },
         onDiscard: () => {
             draft = clone(saved);
+            openings = clone(savedOpenings);
             pending = null;
             editor.select(null);
             refresh();
         }
     });
-    guardLeave(view, () => pendingCount(saved, draft) > 0);
+    guardLeave(view, () => unsaved() > 0);
 
     const editor = new PlanEditor({
         host: host.querySelector('#planHost'), width: warehouse.width_m, length: warehouse.length_m,
         outline: warehouse.outline, fits: (item) => insideWalls(item), rotatable: () => true,
+        wallNumbers: true,
+        onOpeningSelect: (opening) => paintOpening(opening),
+        onOpeningDrop: (opening, offset) => changeOpening({ ...opening, offset_m: offset }),
         onRotate: (item, angle) => propose(draft.map((one) => (one.id === item.id
             ? { ...one, rotation_deg: angle } : one)), 'Girar'),
         look: (item) => {
             if (item.entity === 'AISLE') {
+                const priority = priorities.get(item.id);
                 return { kind: 'aisle', fill: 'url(#aisleStripes)', stroke: 'var(--plan-aisle-line)',
-                         label: aisleLabel(item, coding), title: `${item.name} · ${metres(item.width_m)} × ${metres(item.length_m)}` };
+                         label: aisleLabel(item, coding), sub: priority ? `Prioridad ${priority}` : '',
+                         title: `${item.name} · ${metres(item.width_m)} × ${metres(item.length_m)}` };
             }
             const type = typeOf(item);
             const code = codeOf(item);
@@ -209,11 +231,79 @@ export async function mountWarehouse(host, { go, view }) {
     }
 
     function refresh() {
+        priorities = aislePriorities(aislesOf(draft), openings, warehouse.outline);
+        editor.openings = openings;
         editor.setItems(draft);
-        paint(draft.find((one) => one.id === editor.selectedId) || null);
-        refreshBar(pendingCount(saved, draft));
+        paintSelected();
+        refreshBar(unsaved());
         // Pending changes keep the user here; the selector would drop them.
-        host.querySelector('#warehousePick').disabled = pendingCount(saved, draft) > 0;
+        host.querySelector('#warehousePick').disabled = unsaved() > 0;
+    }
+
+    /** The panel of what is selected: a door or window, an aisle or element, or nothing. */
+    function paintSelected() {
+        const opening = openings.find((one) => one.id === editor.selectedId);
+        if (opening && !pending) {
+            paintOpening(opening);
+            return;
+        }
+        paint(draft.find((one) => one.id === editor.selectedId) || null);
+    }
+
+    const OPENING_PROBLEMS = {
+        OPENING_OFF_WALL: 'Con esas medidas se sale de su pared.',
+        OPENINGS_OVERLAP: 'Pisa otra puerta o ventana de la misma pared.'
+    };
+
+    /** Applies a door or window that still fits its wall; else says why and leaves it. */
+    function changeOpening(candidate) {
+        const problem = openingProblem(candidate, openings, warehouse.outline);
+        if (problem) {
+            notify(OPENING_PROBLEMS[problem], 'error');
+            paintSelected();
+            return;
+        }
+        openings = openings.map((one) => (one.id === candidate.id ? candidate : one));
+        refresh();
+    }
+
+    function paintOpening(opening) {
+        panel.innerHTML = openingPanelMarkup(opening, warehouse.outline);
+        const form = panel.querySelector('#openingForm');
+        bindKind(form, false);
+        form.addEventListener('submit', (event) => {
+            event.preventDefault();
+            changeOpening(openingFrom(form, opening));
+        });
+        panel.querySelector('#removeOpening').addEventListener('click', () => {
+            editor.selectedId = null;
+            openings = openings.filter((one) => one.id !== opening.id);
+            refresh();
+        });
+    }
+
+    /**
+     * Numbers the aisles by their priority: P1 the nearest to a loading door.
+     * Only while the warehouse is being built: its labels are printed once
+     * the layout is done. An aisle still called by its number takes the new one.
+     */
+    function renumberMarkup() {
+        if (warehouse.in_use || !priorities.size) return '';
+        return `<div class="labels-tool">
+                <p class="panel-label">Pasillos por cercanía a las puertas de carga</p>
+                <p class="muted small">Numera los pasillos según su prioridad: el más cercano a una puerta de carga es el 1.</p>
+                <button type="button" class="btn btn-secondary btn-small" data-btn-icon="refresh" id="renumber">Numerar por cercanía</button>
+            </div>`;
+    }
+
+    function renumber() {
+        const next = draft.map((one) => {
+            if (one.entity !== 'AISLE') return one;
+            const number = priorities.get(one.id);
+            const named = one.name && one.name !== `Pasillo ${one.number}`;
+            return { ...one, number, name: named ? one.name : `Pasillo ${number}` };
+        });
+        propose(next, 'Numerar por cercanía');
     }
 
     function confirmMarkup() {
@@ -252,7 +342,7 @@ export async function mountWarehouse(host, { go, view }) {
         const button = panel.querySelector('[data-labels-print]');
         if (!button) return;
         button.addEventListener('click', async () => {
-            if (pendingCount(saved, draft)) {
+            if (unsaved()) {
                 notify('Guarda el layout antes de imprimir: las etiquetas salen con los códigos guardados.', 'error');
                 return;
             }
@@ -308,9 +398,11 @@ export async function mountWarehouse(host, { go, view }) {
     }
 
     function aislePanel(item) {
+        const priority = priorities.get(item.id);
         return `
             <form id="itemForm" class="panel-form" novalidate>
-                <h3>${escapeHtml(aisleLabel(item, coding))}</h3>
+                <h3>${escapeHtml(aisleLabel(item, coding))}
+                    ${priority ? `<span class="badge badge-info">Prioridad ${priority} de ${priorities.size}</span>` : ''}</h3>
                 <div class="field-row">
                     <label class="field"><span>Número</span><input type="number" name="number" min="1" value="${item.number}"></label>
                     <label class="field"><span>Nombre</span><input name="name" value="${escapeHtml(item.name)}"></label>
@@ -349,9 +441,11 @@ export async function mountWarehouse(host, { go, view }) {
             return;
         }
         if (!item) {
-            panel.innerHTML = `<p class="muted">Selecciona un pasillo o un elemento para ver y corregir sus datos.
-                Arrástralo para moverlo, o usa las flechas del teclado.</p>${labelsMarkup('de todo el almacén')}`;
+            panel.innerHTML = `<p class="muted">Selecciona un pasillo, un elemento, una puerta o una ventana para ver y
+                corregir sus datos. Arrástralo para moverlo, o usa las flechas del teclado.</p>
+                ${renumberMarkup()}${labelsMarkup('de todo el almacén')}`;
             bindLabels({});
+            panel.querySelector('#renumber')?.addEventListener('click', renumber);
             return;
         }
         panel.innerHTML = item.entity === 'AISLE' ? aislePanel(item) : elementPanel(item);
@@ -469,6 +563,23 @@ export async function mountWarehouse(host, { go, view }) {
             editor.selectedId = aisle.id;
             propose([...draft, aisle], 'Agregar');
         });
+    });
+    const openingForm = host.querySelector('#addOpening');
+    bindKind(openingForm, true);
+    openingForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+        if (!openingForm.reportValidity()) return;
+        const opening = openingFrom(openingForm, { id: crypto.randomUUID(), offset_m: 0 });
+        const offset = freeOffset(opening, openings, warehouse.outline);
+        if (offset === null) {
+            notify('No hay un tramo libre de ese ancho en esa pared.', 'error');
+            return;
+        }
+        openingForm.elements.name.value = '';
+        openings = [...openings, { ...opening, offset_m: offset }];
+        editor.selectedId = opening.id;
+        views.show('2D');
+        refresh();
     });
     host.querySelector('#warehousePick').addEventListener('change', (event) => {
         selection.warehouse = event.target.value;

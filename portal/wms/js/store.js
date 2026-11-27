@@ -195,9 +195,15 @@ function elementOf(api, types) {
     };
 }
 
+/** A door or window the way the pages read it. */
+function openingOf(api) {
+    return { id: `o${api.opening_id}`, kind: api.kind, name: api.name || '', wall: api.wall,
+             offset_m: api.offset_m, width_m: api.width_m, height_m: api.height_m, sill_m: api.sill_m };
+}
+
 /**
  * The inside of a warehouse on its own plan: the walls in metres, the
- * aisles and the elements.
+ * aisles (with their priority), the elements, and the doors and windows.
  */
 export async function warehouseLayout(warehouse) {
     const [layout, types, coding] = await Promise.all([
@@ -207,7 +213,8 @@ export async function warehouseLayout(warehouse) {
         warehouse: { ...warehouse, width_m: layout.plan.width_m, length_m: layout.plan.length_m,
                      outline: layout.plan.outline },
         aisles: layout.aisles.map(aisleOf),
-        elements: layout.elements.map((one) => elementOf(one, types))
+        elements: layout.elements.map((one) => elementOf(one, types)),
+        openings: layout.openings.map(openingOf)
     };
 }
 
@@ -224,7 +231,7 @@ const aisleKey = (id) => {
 };
 
 /** The body of a layout save: the whole inside, as the service receives it. */
-function layoutBody(items, types, note) {
+function layoutBody(items, types, note, openings = []) {
     const aisles = items.filter((one) => one.entity === 'AISLE');
     const elements = items.filter((one) => one.entity === 'ELEMENT');
     return {
@@ -243,6 +250,11 @@ function layoutBody(items, types, note) {
                 height_m: height, capacity_pallets: one.capacity_pallets ?? null,
                 capacity_weight_kg: one.capacity_weight_kg ?? null
             }))
+        })),
+        openings: openings.map((one) => ({
+            opening_id: /^o\d+$/.test(one.id) ? Number(one.id.slice(1)) : null, kind: one.kind,
+            name: one.name || null, wall: one.wall, offset_m: one.offset_m, width_m: one.width_m,
+            height_m: one.height_m, sill_m: one.kind === 'WINDOW' ? one.sill_m : null
         }))
     };
 }
@@ -254,13 +266,14 @@ function layoutBody(items, types, note) {
  * @param {object} save
  * @param {string} save.scopeId - The warehouse.
  * @param {object[]} save.items - Aisles and elements (with `entity`).
+ * @param {object[]} save.openings - Doors and windows: those left out are removed.
  * @param {string} save.note - Why, in the user's words.
  * @returns {Promise<number|null>} The number of the version written, or null.
  */
 export async function savePlan(save) {
     const types = await elementTypes();
     const before = (await WmsService.warehouseLayoutVersions(save.scopeId)).items[0];
-    await WmsService.saveWarehouseLayout(save.scopeId, layoutBody(save.items, types, save.note));
+    await WmsService.saveWarehouseLayout(save.scopeId, layoutBody(save.items, types, save.note, save.openings));
     const after = (await WmsService.warehouseLayoutVersions(save.scopeId)).items[0];
     return after && after.number !== before?.number ? after.number : null;
 }

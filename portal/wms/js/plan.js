@@ -7,10 +7,12 @@
  * Rules the plan keeps while dragging: a rectangle snaps to half a metre,
  * stays inside the plan (and inside the walls, when the plan has them), and
  * never lands on another one — while it overlaps or leaves the walls it turns
- * red, and if it is dropped there it goes back to where it was.
+ * red, and if it is dropped there it goes back to where it was. Doors and
+ * windows slide only along their own wall.
  */
 
 import { corners, covers, overlap } from './geo.js';
+import { offsetAlong, openingsLayer } from './planOpenings.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const SNAP_M = 0.5;
@@ -105,9 +107,13 @@ export class PlanEditor {
      * @param {Function} [options.onRotate] - (item, angle) after a valid turn.
      * @param {{x: number, y: number}[]} [options.route] - A walk drawn over the plan, its
      *     stops numbered in order.
+     * @param {object[]} [options.openings] - Doors and windows on the walls (`planOpenings.js`).
+     * @param {boolean} [options.wallNumbers] - Whether to write each wall's number.
+     * @param {Function} [options.onOpeningSelect] - opening, when one is selected.
+     * @param {Function} [options.onOpeningDrop] - (opening, offset_m) after one is dragged along its wall.
      */
     constructor(options) {
-        Object.assign(this, { items: [], selectedId: null, drag: null }, options);
+        Object.assign(this, { items: [], openings: [], selectedId: null, drag: null }, options);
         this.svg = node('svg', { class: 'plan-svg', viewBox: `0 0 ${this.width} ${this.length}`,
                                  role: 'img', 'aria-label': 'Plano' });
         this.host.replaceChildren(this.svg);
@@ -133,6 +139,12 @@ export class PlanEditor {
         if (this.follower) this.follower.setItems(items);
     }
 
+    /** The doors and windows to draw on the walls. */
+    setOpenings(openings) {
+        this.openings = openings;
+        this.render();
+    }
+
     /**
      * Another view of the same plan (the 3D one): it hears every new set of
      * items, every selection and every redraw, and shows them its own way.
@@ -145,7 +157,22 @@ export class PlanEditor {
         this.selectedId = id;
         this.render();
         if (this.follower) this.follower.select(id);
+        const opening = this.openings.find((one) => one.id === id);
+        if (opening && this.onOpeningSelect) {
+            this.onOpeningSelect(opening);
+            return;
+        }
         if (this.onSelect) this.onSelect(this.items.find((item) => item.id === id) || null);
+    }
+
+    /** Starts dragging a door or window along its wall. */
+    grabOpening(event, opening) {
+        // Where stock is placed or read, doors and windows only show.
+        if (this.readOnly || this.locked) return;
+        event.stopPropagation();
+        this.drag = { id: opening.id, opening: true, from: opening.offset_m, moved: false };
+        this.svg.setPointerCapture(event.pointerId);
+        if (this.selectedId !== opening.id) this.select(opening.id);
     }
 
     /** Pointer position in plan metres. */
@@ -183,8 +210,17 @@ export class PlanEditor {
             return;
         }
         if (!this.drag) return;
-        const item = this.items.find((one) => one.id === this.drag.id);
         const at = this.point(event);
+        if (this.drag.opening) {
+            const opening = this.openings.find((one) => one.id === this.drag.id);
+            const offset = offsetAlong(this.outline, opening, at);
+            if (offset === opening.offset_m) return;
+            opening.offset_m = offset;
+            this.drag.moved = true;
+            this.render();
+            return;
+        }
+        const item = this.items.find((one) => one.id === this.drag.id);
         if (this.drag.rotating) {
             const centre = centreOf(item);
             const step = event.shiftKey ? SNAP_DEG_SHIFT : SNAP_DEG;
@@ -214,9 +250,18 @@ export class PlanEditor {
             return;
         }
         if (!this.drag) return;
-        const { id, from, moved, blocked, rotating } = this.drag;
+        const { id, from, moved, blocked, rotating, opening } = this.drag;
         this.drag = null;
         if (this.svg.hasPointerCapture(event.pointerId)) this.svg.releasePointerCapture(event.pointerId);
+        if (opening) {
+            const dragged = this.openings.find((one) => one.id === id);
+            const offset = dragged.offset_m;
+            // Like a drop: offered to the page from where it started.
+            dragged.offset_m = from;
+            this.render();
+            if (moved && this.onOpeningDrop) this.onOpeningDrop(dragged, offset);
+            return;
+        }
         const item = this.items.find((one) => one.id === id);
         if (!moved) return;
         if (rotating) {
@@ -279,6 +324,15 @@ export class PlanEditor {
             grid.append(node('line', { x1: 0, y1: y, x2: width, y2: y, class: y % (minor * 5) ? '' : 'is-major' }));
         }
         this.svg.append(grid, this.ruler());
+        if (this.openings.length || this.wallNumbers) {
+            const layer = openingsLayer({ openings: this.openings, outline: this.outline,
+                                          selectedId: this.selectedId, numbers: this.wallNumbers });
+            layer.querySelectorAll('[data-opening]').forEach((group) => {
+                const opening = this.openings.find((one) => one.id === group.dataset.opening);
+                group.addEventListener('pointerdown', (event) => this.grabOpening(event, opening));
+            });
+            this.svg.append(layer);
+        }
         // Aisles under everything else, so a rack beside one is never hidden.
         const ordered = [...this.items].sort((one, other) =>
             (this.look(one).kind === 'aisle' ? 0 : 1) - (this.look(other).kind === 'aisle' ? 0 : 1));

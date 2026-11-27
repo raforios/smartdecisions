@@ -1,8 +1,9 @@
 /**
  * The warehouse in three dimensions: the plan the 2D editor draws — its
- * walls, aisles and elements with their levels and how full each level is —
- * raised to scale and turned with the mouse. It only shows: every change is
- * made on the 2D plan, and this view follows it.
+ * walls with their doors and windows, aisles and elements with their
+ * levels and how full each level is — raised to scale and turned with the
+ * mouse. It only shows: every change is made on the 2D plan, and this view
+ * follows it.
  *
  * Racks are drawn as uprights and beams, shelves as boards, floor zones as
  * marked areas and pallet spots as pallets; each location shows as many
@@ -14,7 +15,7 @@
  *
  * A page adds it with `attachPlan3D` (planSwitch.js).
  */
-import { floorZone, palletSpot, rack, shelf } from './plan3dParts.js';
+import { floorZone, openingPanes, palletSpot, rack, shelf } from './plan3dParts.js';
 
 const UPRIGHT_COLOR = '#3d5a80';
 const WOOD_COLOR = '#b08452';
@@ -228,6 +229,8 @@ export class Plan3D {
         this.parts = { uprights: [], beams: [], boards: [], pallets: [], loads: [] };
         this.loads = null;
         this.drawFloor();
+        openingPanes({ THREE, content: this.content, box: () => this.box() },
+                     this.extras.openings || [], this.outline());
         this.items.filter((item) => this.describe(item).kind === 'aisle').forEach((item) => this.drawAisle(item));
         this.items.filter((item) => this.describe(item).kind !== 'aisle').forEach((item) => this.drawElement(item));
         this.flushParts();

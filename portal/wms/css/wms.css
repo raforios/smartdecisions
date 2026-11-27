@@ -20,6 +20,10 @@
     /* What a page wants seen at once (where a receipt went): apart from the blues of both looks. */
     --plan-highlight:      #f59e0b;
     --plan-highlight-text: #b45309;
+    /* Doors and windows on the walls: a loading door stands out, the rest stay quiet. */
+    --plan-loading-door:   #12796f;
+    --plan-staff-door:     #5b6b82;
+    --plan-window:         #4a9bd9;
 }
 
 .muted { color: var(--muted); }
@@ -93,6 +97,23 @@
 .plan-grid line { stroke: var(--plan-grid); stroke-width: 0.05; }
 .plan-grid line.is-major { stroke: var(--plan-grid-major); stroke-width: 0.1; }
 .plan-ruler line { stroke: var(--text); stroke-width: 0.15; }
+/* Doors and windows: the gap cut in the wall, then the door's leaf and swing or the window's glass. */
+.plan-opening { cursor: ew-resize; outline: none; }
+.plan-opening line, .plan-opening path, .plan-opening polygon { vector-effect: non-scaling-stroke; }
+.plan-opening-gap { stroke: var(--plan-floor); stroke-width: 4px; }
+.plan-opening-leaf { stroke: var(--plan-staff-door); stroke-width: 2px; }
+.plan-opening-arc { fill: none; stroke: var(--plan-staff-door); stroke-width: 1px; stroke-dasharray: 3 2; }
+.plan-opening-band { fill: var(--plan-loading-door); fill-opacity: 0.25; stroke: var(--plan-loading-door); stroke-width: 2px; }
+.plan-opening-glass { stroke: var(--plan-window); stroke-width: 1.5px; }
+.plan-opening.is-selected :is(.plan-opening-leaf, .plan-opening-band, .plan-opening-glass, .plan-opening-arc) {
+    stroke: var(--plan-highlight); }
+.plan-opening.is-selected .plan-opening-band { fill: var(--plan-highlight); }
+.plan-opening:focus-visible :is(.plan-opening-leaf, .plan-opening-band, .plan-opening-glass) { stroke-width: 3px; }
+.plan-wall-number { font-size: 1.1px; fill: var(--plan-warehouse-line); font-weight: 700; text-anchor: middle;
+                    dominant-baseline: central; font-family: var(--font); pointer-events: none; opacity: 0.7; }
+.plan-legend i.is-loading-door { background: var(--plan-loading-door); opacity: 0.6; }
+.plan-legend i.is-staff-door { background: transparent; border: 2px solid var(--plan-staff-door); border-radius: 0 100% 0 0; }
+.plan-legend i.is-window { background: repeating-linear-gradient(0deg, var(--plan-window) 0 2px, transparent 2px 5px); }
 .plan-ruler text { font-size: 1.2px; fill: var(--muted); text-anchor: middle; font-family: var(--font); }
 
 .plan-item { cursor: grab; outline: none; }

@@ -110,7 +110,7 @@ export async function mountMovements(host, { go, view }) {
     const holds = (element) => element.locations.some((spot) => byLabel.has(spot.label_id));
     const editor = new PlanEditor({
         host: host.querySelector('#planHost'), width: warehouse.width_m, length: warehouse.length_m,
-        outline: warehouse.outline, locked: true,
+        outline: warehouse.outline, openings: layout.openings, locked: true,
         look: (item) => (item.entity === 'AISLE'
             ? { kind: 'aisle', fill: 'var(--plan-aisle)', stroke: 'var(--plan-aisle-line)', label: aislePart(layout.coding, item) }
             : { kind: 'element', fill: typeOf(item).color, stroke: holds(item) ? 'var(--plan-selected)' : 'var(--plan-element-line)',

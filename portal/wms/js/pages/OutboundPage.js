@@ -170,7 +170,7 @@ export async function mountOutbound(host, { go, view }) {
                                                    y: element.pos_y_m + element.length_m / 2 }));
     const editor = new PlanEditor({
         host: host.querySelector('#planHost'), width: warehouse.width_m, length: warehouse.length_m,
-        outline: warehouse.outline, locked: true, route: routeOf(),
+        outline: warehouse.outline, openings: layout.openings, locked: true, route: routeOf(),
         look: (item) => {
             if (item.entity === 'AISLE') {
                 return { kind: 'aisle', fill: 'var(--plan-aisle)', stroke: 'var(--plan-aisle-line)', label: aislePart(layout.coding, item) };

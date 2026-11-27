@@ -54,6 +54,7 @@ export function attachPlan3D({ editor, warehouse, typeOf, stock, marked = () => 
     editor.host.after(host);
     let viewer = null;
     const extras = () => ({ route: (editor.route || []).map(({ x, y }) => ({ x, y })),
+                            openings: editor.openings || [],
                             marked: editor.items.filter((item) => item.entity !== 'AISLE' && marked(item)).map((item) => item.id) });
     editor.follow({
         setItems: (items) => viewer && viewer.setItems(items),

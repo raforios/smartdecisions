@@ -28,6 +28,8 @@ export const ERRORS = {
     LOCATION_CODE_REPEATED: 'Dos elementos quedarían con el mismo código.',
     LAYOUT_OUTSIDE_WAREHOUSE: 'Un pasillo o un elemento queda fuera de las paredes del almacén.',
     ELEMENTS_OVERLAP: 'Dos elementos, o un elemento y un pasillo, ocupan el mismo lugar.',
+    OPENING_OFF_WALL: 'Una puerta o ventana se sale de su pared: con esas paredes o medidas ya no entra.',
+    OPENINGS_OVERLAP: 'Dos puertas o ventanas ocupan el mismo tramo de una pared.',
     LEVELS_WITHOUT_TYPE_LEVELS: 'Ese tipo de elemento no tiene niveles.',
     WAREHOUSE_IN_USE: 'Ese almacén está en uso: ya no se elimina.',
     FACILITY_IN_USE: 'La instalación tiene un almacén en uso: ya no se elimina.',

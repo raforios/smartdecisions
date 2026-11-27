@@ -167,7 +167,7 @@ export async function mountHome(host, { go, view }) {
     const typeOf = (element) => types.find((one) => one.code === element.type) || {};
     const editor = new PlanEditor({
         host: host.querySelector('#homePlan'), width: warehouse.width_m, length: warehouse.length_m,
-        outline: warehouse.outline, locked: true,
+        outline: warehouse.outline, openings: layout.openings, locked: true,
         look: (item) => (item.entity === 'AISLE'
             ? { kind: 'aisle', fill: 'var(--plan-aisle)', stroke: 'var(--plan-aisle-line)', label: aislePart(layout.coding, item) }
             : { kind: 'element', fill: typeOf(item).color, stroke: 'var(--plan-element-line)',

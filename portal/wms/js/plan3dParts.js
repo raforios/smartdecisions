@@ -122,3 +122,31 @@ function cardboard(ctx, k) {
     color.offsetHSL(0, 0, ((k * 37) % 7 - 3) * 0.012);
     return color;
 }
+
+// How a door or window shows on its wall: a pane a little thicker than the wall.
+const OPENING_DEPTH_M = 0.3;
+const OPENING_COLORS = { LOADING_DOOR: '#12796f', STAFF_DOOR: '#5b6b82', WINDOW: '#4a9bd9' };
+
+/**
+ * The doors and windows on the walls, each with its real width and height,
+ * a window from its sill up. `ctx` holds Three.js, the group the scene draws
+ * and the unit box standing on the floor.
+ */
+export function openingPanes(ctx, openings, outline) {
+    openings.forEach((opening) => {
+        const start = outline[opening.wall - 1];
+        const end = outline[opening.wall % outline.length];
+        if (!start || !end) return;
+        const length = Math.hypot(end.x - start.x, end.y - start.y);
+        if (!length) return;
+        const share = (opening.offset_m + opening.width_m / 2) / length;
+        const pane = new ctx.THREE.Mesh(ctx.box(), new ctx.THREE.MeshStandardMaterial({
+            color: OPENING_COLORS[opening.kind], transparent: true,
+            opacity: opening.kind === 'WINDOW' ? 0.45 : 0.75, roughness: 0.6 }));
+        pane.scale.set(opening.width_m, opening.height_m, OPENING_DEPTH_M);
+        pane.position.set(start.x + (end.x - start.x) * share, opening.sill_m || 0,
+                          start.y + (end.y - start.y) * share);
+        pane.rotation.y = -Math.atan2(end.y - start.y, end.x - start.x);
+        ctx.content.add(pane);
+    });
+}
