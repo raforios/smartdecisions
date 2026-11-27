@@ -25,6 +25,7 @@ import { mountHome } from './pages/HomePage.js';
 import { mountStockReport } from './pages/StockReportPage.js';
 import { mountMovementsReport } from './pages/MovementsReportPage.js';
 import { mountDirect } from './pages/DirectPage.js';
+import { mountReplacements } from './pages/ReplacementsPage.js';
 
 // The WMS opens on Inicio; building the layout and the operation are each one
 // option of the menu, with their pages inside.
@@ -42,6 +43,7 @@ const MENU = [
             { id: 'catalog', label: 'Catálogo', mount: mountCatalog },
             { id: 'integration', label: 'Integración VENDER', mount: mountIntegration },
             { id: 'inbound', label: 'Ingresos', mount: mountInbound },
+            { id: 'replacements', label: 'Reemplazos por confirmar', mount: mountReplacements },
             { id: 'outbound', label: 'Salidas', mount: mountOutbound },
             { id: 'direct', label: 'Documento sin conexión', mount: mountDirect },
             { id: 'movements', label: 'Movimientos', mount: mountMovements },

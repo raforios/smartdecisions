@@ -17,7 +17,8 @@ const STATUSES = {
 };
 const REASONS = {
     RESENT_WITH_DIFFERENCES: 'Reenvío con otras cantidades de una salida ya ejecutada',
-    STOCK_ALREADY_TAKEN: 'Reenvío que baja un ingreso por debajo de lo que queda'
+    STOCK_ALREADY_TAKEN: 'Reenvío que baja un ingreso por debajo de lo que queda',
+    REPLACEMENT_REFUSED: 'Reenvío de un ingreso con otras cantidades que el almacén rechazó'
 };
 const VIEWS = {
     documents: {

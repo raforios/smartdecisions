@@ -20,6 +20,10 @@ const CHANNELS = { API: 'API', FILE: 'Plantilla Excel' };
 const today = () => new Date().toLocaleDateString('en-CA');
 
 function outcomeMarkup(one) {
+    // A receipt resent with other quantities is not refused: it waits for the warehouse.
+    if (one.refused === 'CONFIRMATION_REQUIRED') {
+        return `<span class="badge badge-warn">Por confirmar</span> ${escapeHtml(reasonText(one.refused))}`;
+    }
     if (one.refused) {
         return `<span class="badge badge-danger">Rechazado</span> ${escapeHtml(reasonText(one.refused))}`;
     }
