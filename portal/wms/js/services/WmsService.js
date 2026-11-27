@@ -60,6 +60,7 @@ export const ERRORS = {
     FILES_SERVICE_REJECTED: 'El servicio de archivos no pudo leer el archivo.',
     FILES_SERVICE_NOT_CONFIGURED: 'El WMS todavía no está conectado al servicio de archivos.',
     DUPLICATE_REQUEST: 'Ya llegó otro ingreso con esa clave.',
+    DATES_REVERSED: 'La fecha inicial va después de la final.',
     REQUEST_NOT_FOUND: 'Ese ingreso no existe.',
     LOCATION_NOT_FOUND: 'Esa ubicación no está en el almacén.',
     EXCEEDS_CAPACITY: 'No cabe tanto en esa ubicación.',
@@ -218,6 +219,8 @@ export const WmsService = {
     listProducts: () => call('/products'),
     listSuppliers: () => call('/suppliers'),
     listVenderWarehouses: () => call('/vender-warehouses'),
+    movementsReport: (dateFrom, dateTo, warehouseId) => call(`/reports/movements?${new URLSearchParams({
+        date_from: dateFrom, date_to: dateTo, ...(warehouseId ? { warehouse_id: warehouseId } : {}) })}`),
     listMessages: (day) => call(`/integration-messages?day=${encodeURIComponent(day)}`),
     listInbound: (warehouseId) => call(`/inbound?warehouse_id=${encodeURIComponent(warehouseId)}`),
     warehouseStock: (warehouseId) => call(`/warehouses/${warehouseId}/stock`),
