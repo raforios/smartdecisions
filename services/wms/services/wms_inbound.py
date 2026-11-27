@@ -23,7 +23,6 @@ from core.exceptions import RegisterNotFoundError
 from core.logger_config import custom_logger as logger
 from models.wms import VenderWarehouse
 from models.wms_inbound import InboundLine, InboundRequest, Lot, Product, Supplier
-from models.wms_outbound import OutboundLine
 from schemas.wms_inbound import (
     DocumentBody,
     DocumentMark,
@@ -38,22 +37,14 @@ from schemas.wms_inbound import (
     ProductOut,
     ProductsResponse
 )
+from services.wms_discrepancies import units_of
+from services.wms_replacements import replacement_view
 from services.wms_vender import find_supplier, find_vender_warehouse
 
 
 # The outer measures of a product's unit and package.
 MEASURE_FIELDS = ('length_cm_uni', 'width_cm_uni', 'height_cm_uni', 'weight_kg_uni',
                   'length_cm_pack', 'width_cm_pack', 'height_cm_pack', 'weight_kg_pack')
-
-
-def units_of(line: InboundLine | OutboundLine) -> float:
-    '''
-        A line in units: its packages times the product's factor plus its units.
-
-        Args:
-            line (InboundLine | OutboundLine): The line, with its product.
-    '''
-    return round(float(line.packages) * line.product.factor + float(line.units), 3)
 
 
 def lot_of(
@@ -399,7 +390,8 @@ def inbound_status(
     return InboundStatusOut(request_id = str(request.id), supplier = request.supplier.code,
                             warehouse_code = request.vender_warehouse.code,
                             status = request.status, completed_at = request.completed_at,
-                            lines = [line_progress(line) for line in request.lines])
+                            lines = [line_progress(line) for line in request.lines],
+                            replacement = replacement_view(db, request))
 
 
 def list_products(

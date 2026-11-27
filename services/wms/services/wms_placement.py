@@ -12,11 +12,12 @@
     first: receipts, then orders.
 
     A resend of a receipt (VENDER's id again) with nothing different is a
-    duplicate. With other quantities it replaces the receipt: what grew is
-    placed like anything received, and what shrank is taken back from the
-    locations it went to, the last first, each part a movement. When what is
-    left of it there no longer covers what shrank (it went out with an
-    order or was moved), the resend is not applied and is kept as an
+    duplicate. With other quantities it is held until the warehouse confirms
+    it (`wms_replacements`); confirmed, it replaces the receipt: what grew
+    is placed like anything received, and what shrank is taken back from
+    the locations it went to, the last first, each part a movement. When
+    what is left of it there no longer covers what shrank (it went out with
+    an order or was moved), the resend is not applied and is kept as an
     inconsistency. One that names another warehouse or supplier, or a
     product the receipt did not have, is another document: refused as wrong.
     The initial load of a warehouse that already works is never placed
@@ -46,6 +47,7 @@ from services.wms_inbound import build_lines, check_document, consumed_of, find_
 from services.wms_inbound import placed_of
 from services.wms_inbound import receipt_lines, receive_inbound, units_of
 from services.wms_outbound import fill_pending, line_figures, run_order
+from services.wms_replacements import Resend, hold_replacement
 from services.wms_stock import Spot, fits, holdings, products_by_id, spots_of, unit_of
 from services.wms_vender import ready_warehouse
 
@@ -196,7 +198,7 @@ def _key(line: InboundLine) -> Key:
     return (line.product_id, line.lot.lot_code if line.lot else None)
 
 
-def _asked(entering: list[tuple[int, DocumentLineIn, Product]]) -> dict[Key, tuple[float, float]]:
+def asked_of(entering: list[tuple[int, DocumentLineIn, Product]]) -> dict[Key, tuple[float, float]]:
     '''
         The units and packages a resend brings of each product and lot,
         adding the lines that repeat one.
@@ -295,7 +297,7 @@ def _settle(request: InboundRequest) -> None:
         request.completed_at = request.completed_at or get_current_time_gmt()
 
 
-def _replace(
+def replace_receipt(
     db: Session,
     request: InboundRequest,
     entering: list[tuple[int, DocumentLineIn, Product]],
@@ -314,7 +316,7 @@ def _replace(
             entering (list): The resend's lines that enter.
             user (str): Who sent it.
     '''
-    asked = _asked(entering)
+    asked = asked_of(entering)
     by_key = _by_key(request)
     for key, lines in by_key.items():
         for position, line in enumerate(lines):
@@ -332,7 +334,7 @@ def _replace(
     db.flush()
 
 
-def _short_of_stock(
+def short_of_stock(
     db: Session,
     request: InboundRequest,
     asked: dict[Key, tuple[float, float]]
@@ -365,8 +367,8 @@ def resend_receipt(
 ) -> InboundAccepted:
     '''
         A receipt whose id VENDER already sent: a duplicate when nothing
-        differs, replaced when its quantities do, and kept as an
-        inconsistency when it cannot be applied.
+        differs, held for the warehouse to confirm when its quantities do,
+        and kept as an inconsistency when it cannot be applied.
 
         Args:
             db (Session): The database session.
@@ -375,8 +377,9 @@ def resend_receipt(
             user (str): VENDER's technical user.
 
         Returns:
-            InboundAccepted: The receipt's id with what changed; REJECTED
-                with DUPLICATE_REQUEST or STOCK_ALREADY_TAKEN when it was not
+            InboundAccepted: The receipt's id with what would change and
+                CONFIRMATION_REQUIRED, the receipt as it was; REJECTED with
+                DUPLICATE_REQUEST or STOCK_ALREADY_TAKEN when it cannot be
                 applied, and with DOCUMENT_MISMATCH (no id) when it is
                 another document.
     '''
@@ -387,8 +390,9 @@ def resend_receipt(
     entering, rejected = receipt_lines(db, sent.client, data, check.supplier)
     products = {line.product_id: line.product for line in sent.lines}
     products.update({product.id: product for _, _, product in entering})
+    recorded = totals((line.product, _key(line)[1], units_of(line)) for line in sent.lines)
     found = differences(
-        totals((line.product, _key(line)[1], units_of(line)) for line in sent.lines),
+        recorded,
         totals((product, line.lot, line.packages * product.factor + line.units)
                for _, line, product in entering), products)
     if another_document(sent, check.vender_warehouse, check.supplier,
@@ -397,7 +401,7 @@ def resend_receipt(
                                lines_received = 0, lines_rejected = rejected,
                                reason = InboundError.DOCUMENT_MISMATCH)
     reason = (InboundError.DUPLICATE_REQUEST if not found
-              else InboundError.STOCK_ALREADY_TAKEN if _short_of_stock(db, sent, _asked(entering))
+              else InboundError.STOCK_ALREADY_TAKEN if short_of_stock(db, sent, asked_of(entering))
               else None)
     if reason is not None:
         if reason is InboundError.STOCK_ALREADY_TAKEN:
@@ -405,14 +409,12 @@ def resend_receipt(
         return InboundAccepted(request_id = str(sent.id), status = InboundStatus.REJECTED,
                                lines_received = 0, lines_rejected = rejected, reason = reason,
                                differences = [one.out() for one in found])
-    sent.document_date, sent.description = data.document_date, data.description
-    _replace(db, sent, entering, user)
-    message = (f'{user} resent receipt {sent.id} ({sent.vender_id}) of {sent.client}: '
-               f'{len(found)} difference(s) applied, {sent.status.value}.')
-    logger.info(message)
+    hold_replacement(db, sent, Resend(data.document_date, data.description, entering, recorded),
+                     user)
     return InboundAccepted(request_id = str(sent.id), status = sent.status,
                            lines_received = len(entering), lines_rejected = rejected,
-                           replaced = True, differences = [one.out() for one in found])
+                           reason = InboundError.CONFIRMATION_REQUIRED,
+                           differences = [one.out() for one in found])
 
 
 def receive_receipt(

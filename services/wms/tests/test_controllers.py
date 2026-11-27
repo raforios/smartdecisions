@@ -18,6 +18,7 @@ from controllers import wms_layout as layout_controllers
 from controllers import wms_members as members_controllers
 from controllers import wms_outbound as outbound_controllers
 from controllers import wms_report as report_controllers
+from controllers import wms_replacements as replacement_controllers
 from controllers import wms_stock as stock_controllers
 from schemas.wms import (
     CallerOut,
@@ -70,12 +71,15 @@ from schemas.wms_layout import (
 from schemas.wms_outbound import INVENTORY_BREAK, OutboundAccepted, OutboundListResponse
 from schemas.wms_outbound import OutboundBody, OutboundStatusOut
 from schemas.wms_report import MovementsReport, ReportQuery
+from schemas.wms_replacements import ReplacementOut, ReplacementQuery, ReplacementsResponse
 from schemas.wms_stock import MoveIn, MovementsResponse, WaitingRun
 from schemas.wms_stock import MovesDone, SuggestionsResponse, SwapIn, VehicleIn, VehicleOut
 from schemas.wms_stock import VehiclesResponse
 from schemas.wms_stock import StockLevelsOut, WarehouseStockOut
 from services import wms, wms_catalog, wms_inbound, wms_labels, wms_members, wms_stock
+from services import wms_placement
 from tests.test_wms_inbound import (
+    VENDER,
     catalog,
     matched_warehouse,
     receipt,
@@ -389,6 +393,29 @@ def test_the_direct_endpoints_return_their_models(
     assert isinstance(received, InboundAccepted) and isinstance(taken, OutboundAccepted)
     assert isinstance(pending, PendingResponse) and len(pending.items) == 2
     assert isinstance(confirmed, ConfirmOut) and audited[-1] == ('DirectDocument', 'CONFIRM')
+
+
+def test_the_replacement_endpoints_return_their_models(
+    db,
+    audited
+):
+    '''A resend with other quantities listed, refused, resent and applied.'''
+    common = {'db': db, 'owner': CLIENT, 'request': None, 'current_user': MANAGER}
+    _warehouse(db)
+    wms_placement.receive_receipt(db, CLIENT, receipt('NI-1', 10), VENDER)
+    wms_placement.receive_receipt(db, CLIENT, receipt('NI-1', 12), VENDER)
+    listed = asyncio.run(replacement_controllers.list_replacements_controller(
+        query = ReplacementQuery(), **common))
+    refused = asyncio.run(replacement_controllers.refuse_replacement_controller(
+        replacement_id = listed.items[0].replacement_id, **common))
+    wms_placement.receive_receipt(db, CLIENT, receipt('NI-1', 14), VENDER)
+    pending = asyncio.run(replacement_controllers.list_replacements_controller(
+        query = ReplacementQuery(), **common))
+    applied = asyncio.run(replacement_controllers.apply_replacement_controller(
+        replacement_id = pending.items[0].replacement_id, **common))
+
+    assert isinstance(listed, ReplacementsResponse) and isinstance(refused, ReplacementOut)
+    assert isinstance(applied, ReplacementOut) and audited[-1] == ('ReceiptReplacement', 'APPLY')
 
 
 def test_the_report_endpoint_returns_its_model(db):

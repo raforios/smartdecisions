@@ -21,9 +21,9 @@ from sqlalchemy.orm import Session
 
 from core.logger_config import custom_logger as logger
 from models.wms import VenderWarehouse
-from models.wms_inbound import InboundRequest, Product, Supplier
-from models.wms_integration import Discrepancy, DiscrepancyLine
-from models.wms_outbound import OutboundOrder
+from models.wms_inbound import InboundLine, InboundRequest, Product, Supplier
+from models.wms_integration import Discrepancy, DiscrepancyLine, ReplacementLine
+from models.wms_outbound import OutboundLine, OutboundOrder
 from schemas.wms_inbound import InboundError, LineDifference
 
 # Quantities come with three decimals: below this, two are the same.
@@ -31,6 +31,16 @@ _EPSILON = 1e-6
 
 # A product and the code of its lot, if any.
 type Key = tuple[int, str | None]
+
+
+def units_of(line: InboundLine | OutboundLine | ReplacementLine) -> float:
+    '''
+        A line in units: its packages times the product's factor plus its units.
+
+        Args:
+            line (InboundLine | OutboundLine | ReplacementLine): The line, with its product.
+    '''
+    return round(float(line.packages) * line.product.factor + float(line.units), 3)
 
 
 @dataclass(frozen = True)

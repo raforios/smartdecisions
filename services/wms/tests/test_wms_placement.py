@@ -176,29 +176,6 @@ def test_what_found_no_room_is_placed_once_the_warehouse_grows(db):
     assert _held(db, warehouse_id)['A1P1R5N1'] == [('NUT-GALL-40', 26)]
 
 
-def test_a_receipt_resent_is_a_duplicate_or_replaces_it(db):
-    '''The same again: DUPLICATE_REQUEST; 100: 40 more placed; 30: 70 taken back, the last first.'''
-    warehouse_id, _ = _warehouse(db)
-    first = _receipt(db, 60)
-    again = _receipt(db, 60)
-    assert (again.request_id, again.status, again.reason) == (
-        first.request_id, InboundStatus.REJECTED, InboundError.DUPLICATE_REQUEST)
-
-    grown = _receipt(db, 100)
-    assert (grown.request_id, grown.replaced, grown.status) == (
-        first.request_id, True, InboundStatus.COMPLETED)
-    assert [(one.sku, one.lot, one.quantity_recorded, one.quantity_sent)
-            for one in grown.differences] == [('NUT-GALL-40', 'L-2611-07', 60, 100)]
-    assert sum(items[0][1] for items in _held(db, warehouse_id).values()) == 100
-
-    shrunk = _receipt(db, 30)
-    assert (shrunk.replaced, shrunk.status) == (True, InboundStatus.COMPLETED)
-    assert _held(db, warehouse_id) == {'A1P1R1N1': [('NUT-GALL-40', 30)]}
-    line = wms_inbound_records.list_inbound(db, CLIENT, None).items[0].lines[0]
-    assert (line.quantity, line.quantity_done) == (30, 30)
-    assert [(one.code, one.quantity) for one in line.placements] == [('A1P1R1N1', 30)]
-
-
 def test_a_receipt_resent_as_another_document_is_refused_as_wrong(db):
     '''The same id with another product or supplier: DOCUMENT_MISMATCH, nothing kept.'''
     warehouse_id, _ = _warehouse(db)

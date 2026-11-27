@@ -35,6 +35,7 @@ from models import MODEL_TABLES
 from routes.wms import router as wms_router
 from routes.wms_direct import router as wms_direct_router
 from routes.wms_report import router as wms_report_router
+from routes.wms_replacements import router as wms_replacements_router
 from routes.wms_inbound import router as wms_inbound_router
 from routes.wms_layout import router as wms_layout_router
 from routes.wms_members import router as wms_members_router
@@ -308,6 +309,7 @@ app.include_router(wms_stock_router)
 app.include_router(wms_outbound_router)
 app.include_router(wms_direct_router)
 app.include_router(wms_report_router)
+app.include_router(wms_replacements_router)
 
 
 def run_local() -> None:

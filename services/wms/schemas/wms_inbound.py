@@ -115,6 +115,8 @@ class InboundError(str, Enum):
     RESENT_WITH_DIFFERENCES = 'RESENT_WITH_DIFFERENCES'
     STOCK_ALREADY_TAKEN = 'STOCK_ALREADY_TAKEN'
     DOCUMENT_MISMATCH = 'DOCUMENT_MISMATCH'
+    CONFIRMATION_REQUIRED = 'CONFIRMATION_REQUIRED'
+    REPLACEMENT_REFUSED = 'REPLACEMENT_REFUSED'
 
 
 class InboundStatus(str, Enum):
@@ -395,6 +397,27 @@ class LineProgress(LineAsked):
     quantity_done: float = Field(..., description = 'In units.')
 
 
+class ReplacementStatus(str, Enum):
+    '''
+        Where a replacement stands: waiting for the warehouse, applied to the
+        receipt, or refused.
+    '''
+    PENDING = 'PENDING'
+    APPLIED = 'APPLIED'
+    REFUSED = 'REFUSED'
+
+
+class ReplacementView(BaseModel):
+    '''
+        The last replacement of a receipt, as VENDER reads it in its status:
+        where it stands and the differences it brings, by product and lot.
+    '''
+    status: ReplacementStatus
+    sent_at: datetime
+    decided_at: datetime | None
+    differences: list[LineDifference]
+
+
 class InboundStatusOut(BaseModel):
     '''
         Where a receipt stands, as VENDER reads it: never where it went.
@@ -405,6 +428,9 @@ class InboundStatusOut(BaseModel):
     status: InboundStatus
     completed_at: datetime | None
     lines: list[LineProgress]
+    replacement: ReplacementView | None = Field(None, description = (
+        'The last resend with other quantities: PENDING until the warehouse confirms it, '
+        'then APPLIED or REFUSED.'))
 
 
 class ProductOut(BaseModel):

@@ -2,14 +2,16 @@
     WMS Models: the record of what VENDER sends. Each message is kept with
     what entered and, one row each, the items set aside with their reason;
     the message itself is not stored. A resend that could not be applied
-    is kept apart, with its differences: an inconsistency to settle.
+    is kept apart, with its differences: an inconsistency to settle. A
+    receipt resent with other quantities waits as a replacement until the
+    warehouse confirms it.
 '''
-from sqlalchemy import CheckConstraint, Column, Integer, Numeric, String
+from sqlalchemy import CheckConstraint, Column, Date, DateTime, Integer, Numeric, String, Text
 from sqlalchemy.orm import relationship
 
 from core.db_connection import Base
 from models.wms_columns import created_stamp, enum_of, parent, user
-from schemas.wms_inbound import InboundError
+from schemas.wms_inbound import InboundError, ReplacementStatus
 from schemas.wms_integration import MessageChannel, MessageKind
 
 
@@ -91,5 +93,56 @@ class DiscrepancyLine(Base):  # pylint: disable=too-few-public-methods
     lot_code = Column(String(60), nullable = True)
     quantity_recorded = Column(Numeric(14, 3), nullable = False)
     quantity_sent = Column(Numeric(14, 3), nullable = False)
+
+    product = relationship('Product')
+
+
+class ReceiptReplacement(Base):  # pylint: disable=too-few-public-methods
+    '''
+        A receipt VENDER resent with other quantities, waiting until the
+        person in charge or an operator confirms it (APPLIED) or refuses it
+        (REFUSED). It keeps the resend's date and description, applied with
+        it; a newer resend replaces the one still pending.
+    '''
+    __tablename__ = 'wms_receipt_replacements'
+
+    id = Column(Integer, primary_key = True)
+    client = Column(String(120), nullable = False, index = True)
+    inbound_request_id = parent('wms_inbound_requests', cascade = True)
+    status = Column(enum_of(ReplacementStatus), nullable = False,
+                    default = ReplacementStatus.PENDING)
+    document_date = Column(Date, nullable = False)
+    description = Column(Text, nullable = True)
+    sent_by = user()
+    sent_at = created_stamp()
+    decided_by = user()
+    decided_at = Column(DateTime(timezone = True), nullable = True)
+
+    request = relationship('InboundRequest')
+    lines = relationship('ReplacementLine', order_by = 'ReplacementLine.id',
+                         cascade = 'all, delete-orphan')
+
+
+class ReplacementLine(Base):  # pylint: disable=too-few-public-methods
+    '''
+        A product and lot of a replacement: what the resend brings, as
+        units and packages and with the lot's expiry, and what the receipt
+        had when it came. One the resend left out brings nothing. What the
+        receipt had is kept, though the receipt holds it until the
+        replacement is applied, because applying it overwrites the receipt:
+        it is the only trace of the differences decided on.
+    '''
+    __tablename__ = 'wms_receipt_replacement_lines'
+    __table_args__ = (CheckConstraint('units >= 0 AND packages >= 0',
+                                      name = 'ck_wms_replacement_quantity'),)
+
+    id = Column(Integer, primary_key = True)
+    replacement_id = parent('wms_receipt_replacements', cascade = True)
+    product_id = parent('wms_products')
+    lot_code = Column(String(60), nullable = True)
+    expiry_date = Column(Date, nullable = True)
+    units = Column(Numeric(14, 3), nullable = False)
+    packages = Column(Numeric(14, 3), nullable = False)
+    quantity_recorded = Column(Numeric(14, 3), nullable = False)
 
     product = relationship('Product')
