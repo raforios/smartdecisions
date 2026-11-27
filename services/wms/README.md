@@ -80,6 +80,10 @@ All of them require `Authorization: Bearer <jwt>` unless stated otherwise.
 | `PUT` | `/v1/wms/vehicles/{vehicle_id}` | Changes a vehicle's name or capacity |
 | `GET` | `/v1/wms/warehouses/{warehouse_id}/stock-levels` | The stock alarm of a warehouse for sale: each product that moved through it, what is available (what it holds) and its level against the catalog's minimum and maximum (`BELOW_MIN`, `NEAR_MIN` within `WMS_STOCK_WARNING_PCT` above the minimum, `NORMAL`, `ABOVE_MAX`) |
 | `DELETE` | `/v1/wms/vehicles/{vehicle_id}` | Takes a vehicle out of use; the row stays, inactive |
+| `POST` | `/v1/wms/direct/inbound` | A receipt the warehouse registers without VENDER (VENDER's fields, no `Id`): placed at once like VENDER's; `WAREHOUSE_NOT_FOUND` for a facility the caller does not see |
+| `POST` | `/v1/wms/direct/outbound` | The same for a dispatch order: taken out at once |
+| `GET` | `/v1/wms/direct/pending` | For VENDER: the direct documents not confirmed yet (`RECEIPT` or `ORDER`, the WMS's `document_id`, VENDER's codes and the lines) |
+| `POST` | `/v1/wms/direct/confirm` | For VENDER: gives a direct document its `Id` (`kind` as `RECEIPT`/`ORDER` or `INGRESO`/`SALIDA`); from then on VENDER's message with that `Id` is a resend. `DOCUMENT_NOT_FOUND`, `ALREADY_CONFIRMED`, `ID_TAKEN` |
 | `GET` | `/v1/wms/codes?value=` | What a code read is: a location (by its label or its code), a product with its presentation (VENDER's barcode is the unit's), or `UNKNOWN` with `CODE_UNKNOWN` |
 | `GET` | `/v1/wms/products/{product_id}/codes` | A product's codes: VENDER's barcode (`from_vender`, changed only in the catalog) and the client's |
 | `POST` | `/v1/wms/products/{product_id}/codes` | Gives a product a code: its presentation (`UNIT`, `PACKAGE`) and kind (`BARCODE`, `QR`, `CLIENT`). `CODE_TAKEN` when a product (also as VENDER's barcode) or a location already has it |
@@ -117,12 +121,12 @@ Inside a warehouse everything is in metres on the warehouse's own plan: x along 
 | `wms_lots` | Its lots with their dates |
 | `wms_product_codes` | The client's codes of a product, besides VENDER's barcode: code (unique per client), presentation, kind, who and when |
 | `wms_integration_messages`, `wms_integration_issues` | Each message VENDER sent: kind, channel, who, when, how many entered, the receipt or order it created or the code it was refused with; and each item it set aside with its reason |
-| `wms_inbound_requests` | A receipt from VENDER: VENDER's warehouse, the warehouse it ran in (empty while it waits), supplier, VENDER's id (unique per client), date, description, status, and whether it is the initial load of a warehouse that already works (never placed by itself) |
+| `wms_inbound_requests` | A receipt from VENDER: VENDER's warehouse, the warehouse it ran in (empty while it waits), supplier, VENDER's id (unique per client), date, description, status, whether it is the initial load of a warehouse that already works (never placed by itself), and whether the warehouse registered it directly (no VENDER id until VENDER confirms it) |
 | `wms_inbound_lines` | Its lines: product, lot, units and packages (a line a resend left out stays with nothing) |
 | `wms_discrepancies`, `wms_discrepancy_lines` | A resend the WMS did not apply (the receipt or order, why, who, when) and, per product and lot, the units recorded and the units the resend brought |
 | `wms_vehicles` | A facility's forklifts or similar: name, what it carries in kg, active |
 | `wms_movements` | The kárdex: each quantity of a product and lot, in base units, from a location, to one, or both; what it came from (a receipt line), who and when |
-| `wms_outbound_orders`, `wms_outbound_lines` | A dispatch order from VENDER (VENDER's warehouse, the warehouse it ran in, supplier, VENDER's id, date, description) and its lines: product, the lot asked for, units and packages |
+| `wms_outbound_orders`, `wms_outbound_lines` | A dispatch order from VENDER (VENDER's warehouse, the warehouse it ran in, supplier, VENDER's id, date, description, direct or not) and its lines: product, the lot asked for, units and packages |
 | `wms_outbound_reservations` | What was taken out for a line from a location: one step of the guide; its movement points to it (`wms_movements.reservation_id`). During an initial load, what was not found yet comes from its line (`source_line_id`), with no location and no movement |
 | `wms_warehouse_plans` | A warehouse's own plan: origin and angle, fixed once |
 | `wms_element_types` | The client's kinds of element: code, name, letter in the codes, levels or not, colour |

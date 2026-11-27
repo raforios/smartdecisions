@@ -17,7 +17,8 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, BeforeValidator, Field
 
 from schemas.wms_inbound import (
-    DocumentIn,
+    DocumentBody,
+    DocumentId,
     DocumentSummary,
     EitherDateOrNone,
     InboundError,
@@ -62,17 +63,24 @@ class PartyIn(BaseModel):
     name: str | None = Field(None, max_length = 120)
 
 
-class OutboundIn(DocumentIn):
+class OutboundBody(DocumentBody):
     '''
-        A dispatch order from VENDER: goods of one supplier out of one
-        warehouse. The customer, route, truck and delivery date are kept
-        when they come; nothing uses them for now.
+        A dispatch order: goods of one supplier out of one warehouse. The
+        customer, route, truck and delivery date are kept when they come;
+        nothing uses them for now.
     '''
-    kind: Annotated[Literal['SALIDA'], BeforeValidator(as_upper)]
     delivery_date: EitherDateOrNone = None
     customer: PartyIn | None = None
     route_code: str | None = Field(None, max_length = 40)
     truck_code: str | None = Field(None, max_length = 40)
+
+
+class OutboundIn(OutboundBody):
+    '''
+        A dispatch order as VENDER sends it, with its id.
+    '''
+    vender_id: DocumentId
+    kind: Annotated[Literal['SALIDA'], BeforeValidator(as_upper)]
 
 
 class OutboundAccepted(BaseModel):

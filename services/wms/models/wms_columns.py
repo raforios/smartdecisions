@@ -7,8 +7,8 @@
 import re
 from enum import Enum as PyEnum
 
-from sqlalchemy import Column, Date, DateTime, Enum, ForeignKey, Integer, Numeric, String, Text
-from sqlalchemy import func
+from sqlalchemy import Boolean, Column, Date, DateTime, Enum, ForeignKey, Integer, Numeric, String
+from sqlalchemy import Text, false, func
 
 
 
@@ -103,7 +103,8 @@ class DocumentColumns:  # pylint: disable=too-few-public-methods
         warehouse it ran in is kept, not derived from VENDER's: it is empty
         while the document waits for a warehouse in use, and the match may
         change after it ran. Documents from before VENDER sent the id have
-        none.
+        none. A direct one is registered in the warehouse when VENDER cannot
+        be reached: it has no id until VENDER confirms it.
     '''
     id = Column(Integer, primary_key = True, index = True)
     client = Column(String(120), nullable = False, index = True)
@@ -113,3 +114,4 @@ class DocumentColumns:  # pylint: disable=too-few-public-methods
     document_date = Column(Date, nullable = False)
     description = Column(Text, nullable = True)
     vender_id = Column(String(60), nullable = True)
+    direct = Column(Boolean, nullable = False, default = False, server_default = false())

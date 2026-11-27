@@ -40,11 +40,12 @@ from models.wms import VenderWarehouse, Warehouse
 from models.wms_inbound import InboundLine, InboundRequest, Lot, Supplier
 from models.wms_outbound import OutboundLine, OutboundOrder, Reservation
 from models.wms_stock import Movement
-from schemas.wms_inbound import InboundError, InboundStatus, LineRejected
+from schemas.wms_inbound import DocumentMark, InboundError, InboundStatus, LineRejected
 from schemas.wms_outbound import (
     INVENTORY_BREAK,
     OutboundAccepted,
     OutboundError,
+    OutboundBody,
     OutboundIn,
     OutboundLineStatus,
     OutboundStatus,
@@ -205,7 +206,7 @@ def _take(
 def _sort_lines(
     db: Session,
     client: str,
-    data: OutboundIn,
+    data: OutboundBody,
     supplier: Supplier
 ) -> tuple[list[OutboundLine], list[LineRejected]]:
     '''
@@ -215,7 +216,7 @@ def _sort_lines(
         Args:
             db (Session): The database session.
             client (str): The company the token names.
-            data (OutboundIn): The order.
+            data (OutboundBody): The order.
             supplier (Supplier): Its supplier.
     '''
     products = products_of(db, client, data)
@@ -397,20 +398,21 @@ def _resent(
 
 
 def _new_order(
-    client: str,
-    data: OutboundIn,
+    author: tuple[str, str],
+    data: OutboundBody,
     check: DocumentCheck,
-    user: str
+    mark: DocumentMark
 ) -> OutboundOrder:
     '''
-        A new order as VENDER sent it, not yet added, waiting for its warehouse.
+        A new order, not yet added, waiting for its warehouse.
 
         Args:
-            client (str): The company the token names.
-            data (OutboundIn): The order.
+            author (tuple[str, str]): The company the token names and who sends it.
+            data (OutboundBody): The order.
             check (DocumentCheck): VENDER's warehouse and the supplier it found.
-            user (str): VENDER's technical user.
+            mark (DocumentMark): VENDER's id and whether it is direct.
     '''
+    client, user = author
     return OutboundOrder(
         client = client, vender_warehouse_id = check.vender_warehouse.id,
         supplier_id = check.supplier.id, document_date = data.document_date,
@@ -418,24 +420,26 @@ def _new_order(
         customer_code = data.customer.code if data.customer else None,
         customer_name = data.customer.name if data.customer else None,
         route_code = data.route_code, truck_code = data.truck_code,
-        vender_id = data.vender_id, received_by = user, status = OutboundStatus.RECEIVED)
+        vender_id = mark.vender_id, direct = mark.direct, received_by = user,
+        status = OutboundStatus.RECEIVED)
 
 
-def receive_outbound(
+def take_order(
     db: Session,
-    client: str,
-    data: OutboundIn,
-    user: str
+    author: tuple[str, str],
+    data: OutboundBody,
+    mark: DocumentMark
 ) -> OutboundAccepted:
     '''
-        Accepts a dispatch order and takes it out at once when its warehouse
-        is in use.
+        Accepts a dispatch order, one VENDER sends or one the warehouse
+        registers directly, and takes it out at once when its warehouse is
+        in use. Only one with VENDER's id can be a resend.
 
         Args:
             db (Session): The database session.
-            client (str): The company the token names.
-            data (OutboundIn): The order.
-            user (str): VENDER's technical user.
+            author (tuple[str, str]): The company the token names and who sends it.
+            data (OutboundBody): The order.
+            mark (DocumentMark): VENDER's id and whether it is direct.
 
         Returns:
             OutboundAccepted: The order's id, its status, its lines and those
@@ -443,13 +447,14 @@ def receive_outbound(
                 reason when it was refused whole; REJECTED with the order's id
                 and what differs for a resend.
     '''
+    client, user = author
     check = check_document(db, client, data)
     refused = check.refused or _not_for_sale(check.vender_warehouse, client)
     if refused is not None:
         return OutboundAccepted(order_id = None, status = OutboundStatus.REJECTED,
                                 lines_received = 0, lines_rejected = [], reason = refused)
     entering, rejected = _sort_lines(db, client, data, check.supplier)
-    sent = find_sent(db, (client, OutboundOrder), data.vender_id)
+    sent = find_sent(db, (client, OutboundOrder), mark.vender_id) if mark.vender_id else None
     if sent is not None and another_document(sent, check.vender_warehouse, check.supplier,
                                              {line.product.id for line in entering}):
         return OutboundAccepted(order_id = None, status = OutboundStatus.REJECTED,
@@ -460,19 +465,40 @@ def receive_outbound(
     if not entering:
         return OutboundAccepted(order_id = None, status = OutboundStatus.REJECTED,
                                 lines_received = 0, lines_rejected = rejected)
-    order = _new_order(client, data, check, user)
+    order = _new_order(author, data, check, mark)
     order.lines.extend(entering)
     db.add(order)
     db.flush()
-    message = (f'{user} sent order {order.id} ({data.vender_id}) of {check.supplier.code} from '
-               f'VENDER warehouse {check.vender_warehouse.code} for {client}; {len(rejected)} '
-               'line(s) set aside.')
+    message = (f'{user} sent order {order.id} ({mark.vender_id or "direct"}) of '
+               f'{check.supplier.code} from VENDER warehouse {check.vender_warehouse.code} for '
+               f'{client}; {len(rejected)} line(s) set aside.')
     logger.info(message)
     warehouse = ready_warehouse(db, check.vender_warehouse)
     if warehouse is not None:
         run_order(db, order, warehouse, user)
     return OutboundAccepted(order_id = str(order.id), status = order.status,
                             lines_received = len(order.lines), lines_rejected = rejected)
+
+
+def receive_outbound(
+    db: Session,
+    client: str,
+    data: OutboundIn,
+    user: str
+) -> OutboundAccepted:
+    '''
+        Accepts a dispatch order from VENDER, new or resent.
+
+        Args:
+            db (Session): The database session.
+            client (str): The company the token names.
+            data (OutboundIn): The order.
+            user (str): VENDER's technical user.
+
+        Returns:
+            OutboundAccepted: As `take_order`.
+    '''
+    return take_order(db, (client, user), data, DocumentMark(data.vender_id))
 
 
 def find_order(

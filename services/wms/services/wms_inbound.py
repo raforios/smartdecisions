@@ -25,7 +25,8 @@ from models.wms import VenderWarehouse
 from models.wms_inbound import InboundLine, InboundRequest, Lot, Product, Supplier
 from models.wms_outbound import OutboundLine
 from schemas.wms_inbound import (
-    DocumentIn,
+    DocumentBody,
+    DocumentMark,
     DocumentLineIn,
     InboundAccepted,
     InboundError,
@@ -107,7 +108,7 @@ def line_reason(
 def products_of(
     db: Session,
     client: str,
-    data: DocumentIn
+    data: DocumentBody
 ) -> dict[str, Product]:
     '''
         The products a document names, by SKU.
@@ -115,7 +116,7 @@ def products_of(
         Args:
             db (Session): The database session.
             client (str): The company the token names.
-            data (DocumentIn): The receipt or order.
+            data (DocumentBody): The receipt or order.
     '''
     return {row.sku: row for row in db.scalars(select(Product).where(
         Product.client == client, Product.sku.in_({line.sku for line in data.items})))}
@@ -164,7 +165,7 @@ def _accepted(
 def receipt_lines(
     db: Session,
     client: str,
-    data: InboundIn,
+    data: DocumentBody,
     supplier: Supplier
 ) -> tuple[list[tuple[int, DocumentLineIn, Product]], list[LineRejected]]:
     '''
@@ -175,7 +176,7 @@ def receipt_lines(
         Args:
             db (Session): The database session.
             client (str): The company the token names.
-            data (InboundIn): The receipt.
+            data (DocumentBody): The receipt.
             supplier (Supplier): Its supplier.
     '''
     products = products_of(db, client, data)
@@ -224,7 +225,7 @@ class DocumentCheck:
 def check_document(
     db: Session,
     client: str,
-    data: DocumentIn
+    data: DocumentBody
 ) -> DocumentCheck:
     '''
         Checks a receipt or an order as a whole: a warehouse code VENDER
@@ -234,7 +235,7 @@ def check_document(
         Args:
             db (Session): The database session.
             client (str): The company the token names.
-            data (DocumentIn): The message.
+            data (DocumentBody): The message.
 
         Returns:
             DocumentCheck: What it found, with the reason when it is refused.
@@ -245,10 +246,56 @@ def check_document(
         (InboundError.WAREHOUSE_NOT_FOUND, vender_warehouse is None),
         (InboundError.SUPPLIER_NOT_FOUND, supplier is None)) if failed), None)
     if refused is not None:
-        error_msg = (f'Document {data.vender_id} of {client} for warehouse '
+        error_msg = (f'Document of {data.document_date} of {client} for warehouse '
                      f'{data.warehouse_code} refused whole: {refused.value}.')
         logger.warning(error_msg)
     return DocumentCheck(vender_warehouse, supplier, refused)
+
+
+def record_receipt(
+    db: Session,
+    author: tuple[str, str],
+    data: DocumentBody,
+    mark: DocumentMark
+) -> InboundAccepted:
+    '''
+        Records a new receipt, waiting to be placed: one VENDER sends or one
+        the warehouse registers directly.
+
+        Args:
+            db (Session): The database session.
+            author (tuple[str, str]): The company the token names and who sends it.
+            data (DocumentBody): The receipt.
+            mark (DocumentMark): VENDER's id, the initial load and whether it is direct.
+
+        Returns:
+            InboundAccepted: The receipt's id, its status, its lines and those
+                set aside; REJECTED with no id when none entered, or with the
+                reason when it was refused whole.
+    '''
+    client, user = author
+    check = check_document(db, client, data)
+    if check.refused is not None:
+        return InboundAccepted(request_id = None, status = InboundStatus.REJECTED,
+                               lines_received = 0, lines_rejected = [], reason = check.refused)
+    vender_warehouse, supplier = check.vender_warehouse, check.supplier
+    entering, rejected = receipt_lines(db, client, data, supplier)
+    if not entering:
+        return InboundAccepted(request_id = None, status = InboundStatus.REJECTED,
+                               lines_received = 0, lines_rejected = rejected)
+    request = InboundRequest(
+        client = client, vender_warehouse_id = vender_warehouse.id, supplier_id = supplier.id,
+        document_date = data.document_date, description = data.description,
+        vender_id = mark.vender_id, initial_load = mark.initial_load, direct = mark.direct,
+        received_by = user)
+    request.lines.extend(build_lines(db, entering))
+    db.add(request)
+    db.flush()
+    message = (f'{user} sent receipt {request.id} ({mark.vender_id or "direct"}) of '
+               f'{supplier.code} into VENDER warehouse {vender_warehouse.code} for {client}; '
+               f'{len(rejected)} line(s) set aside.')
+    logger.info(message)
+    return _accepted(request, rejected)
 
 
 def receive_inbound(
@@ -267,31 +314,10 @@ def receive_inbound(
             user (str): VENDER's technical user.
 
         Returns:
-            InboundAccepted: The receipt's id, its status, its lines and those
-                set aside; REJECTED with no id when none entered, or with the
-                reason when it was refused whole.
+            InboundAccepted: As `record_receipt`.
     '''
-    check = check_document(db, client, data)
-    if check.refused is not None:
-        return InboundAccepted(request_id = None, status = InboundStatus.REJECTED,
-                               lines_received = 0, lines_rejected = [], reason = check.refused)
-    vender_warehouse, supplier = check.vender_warehouse, check.supplier
-    entering, rejected = receipt_lines(db, client, data, supplier)
-    if not entering:
-        return InboundAccepted(request_id = None, status = InboundStatus.REJECTED,
-                               lines_received = 0, lines_rejected = rejected)
-    request = InboundRequest(
-        client = client, vender_warehouse_id = vender_warehouse.id, supplier_id = supplier.id,
-        document_date = data.document_date, description = data.description,
-        vender_id = data.vender_id, initial_load = data.initial_load, received_by = user)
-    request.lines.extend(build_lines(db, entering))
-    db.add(request)
-    db.flush()
-    message = (f'{user} sent receipt {request.id} ({data.vender_id}) of {supplier.code} into '
-               f'VENDER warehouse {vender_warehouse.code} for {client}; {len(rejected)} line(s) '
-               'set aside.')
-    logger.info(message)
-    return _accepted(request, rejected)
+    return record_receipt(db, (client, user), data,
+                          DocumentMark(data.vender_id, initial_load = data.initial_load))
 
 
 def placed_of(line: InboundLine) -> float:

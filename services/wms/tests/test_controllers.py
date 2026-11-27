@@ -12,6 +12,7 @@ import pytest
 
 from core import utils
 from controllers import wms as controllers
+from controllers import wms_direct as direct_controllers
 from controllers import wms_inbound as inbound_controllers
 from controllers import wms_layout as layout_controllers
 from controllers import wms_members as members_controllers
@@ -35,6 +36,7 @@ from schemas.wms import (
 from schemas.wms_inbound import (
     CatalogAccepted,
     CatalogFileIn,
+    DocumentBody,
     InboundAccepted,
     InboundIn,
     InboundListResponse,
@@ -45,6 +47,7 @@ from schemas.wms_inbound import (
     SuppliersResponse,
     VenderWarehousesResponse
 )
+from schemas.wms_direct import ConfirmIn, ConfirmOut, DirectKind, PendingResponse
 from schemas.wms_codes import CodeIn, CodeKind, CodePresentation, CodesResponse, ReadOut
 from schemas.wms_initial_load import FoundIn, FoundOut, InitialLoadOut
 from schemas.wms_integration import MessagesResponse
@@ -64,7 +67,7 @@ from schemas.wms_layout import (
     WarehouseLayoutVersionsResponse
 )
 from schemas.wms_outbound import INVENTORY_BREAK, OutboundAccepted, OutboundListResponse
-from schemas.wms_outbound import OutboundStatusOut
+from schemas.wms_outbound import OutboundBody, OutboundStatusOut
 from schemas.wms_stock import MoveIn, MovementsResponse, WaitingRun
 from schemas.wms_stock import MovesDone, SuggestionsResponse, SwapIn, VehicleIn, VehicleOut
 from schemas.wms_stock import VehiclesResponse
@@ -361,6 +364,29 @@ def test_the_code_endpoints_return_their_models(
     assert isinstance(added, CodesResponse) and isinstance(listed, CodesResponse)
     assert isinstance(read, ReadOut) and read.product.product_id == product_id
     assert isinstance(left, CodesResponse) and audited[-1] == ('ProductCode', 'DELETE')
+
+
+def test_the_direct_endpoints_return_their_models(
+    db,
+    audited
+):
+    '''A direct receipt and order, the pending ones and VENDER confirming one.'''
+    common = {'db': db, 'owner': CLIENT, 'request': None, 'current_user': MANAGER}
+    _warehouse(db)
+    body = receipt('NI-9', 10).model_dump(exclude = {'vender_id', 'kind', 'initial_load'})
+    received = asyncio.run(direct_controllers.direct_receipt_controller(
+        receipt = DocumentBody.model_validate(body), **common))
+    sent = order('PD-9', 4).model_dump(exclude = {'vender_id', 'kind'})
+    taken = asyncio.run(direct_controllers.direct_order_controller(
+        order = OutboundBody.model_validate(sent), **common))
+    pending = asyncio.run(direct_controllers.list_pending_controller(**common))
+    confirmed = asyncio.run(direct_controllers.confirm_direct_controller(
+        confirmation = ConfirmIn(kind = DirectKind.ORDER, document_id = int(taken.order_id),
+                                 vender_id = 'PD-9'), **common))
+
+    assert isinstance(received, InboundAccepted) and isinstance(taken, OutboundAccepted)
+    assert isinstance(pending, PendingResponse) and len(pending.items) == 2
+    assert isinstance(confirmed, ConfirmOut) and audited[-1] == ('DirectDocument', 'CONFIRM')
 
 
 def test_the_outbound_endpoints_return_their_models(

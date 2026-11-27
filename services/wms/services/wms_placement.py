@@ -440,6 +440,28 @@ def receive_receipt(
         accepted = receive_inbound(db, client, data, user)
     else:
         accepted = resend_receipt(db, sent, data, user)
+    return place_received(db, client, accepted, user)
+
+
+def place_received(
+    db: Session,
+    client: str,
+    accepted: InboundAccepted,
+    user: str
+) -> InboundAccepted:
+    '''
+        Places a receipt just accepted at once when its warehouse is in use,
+        unless it is the initial load or it already runs in another one.
+
+        Args:
+            db (Session): The database session.
+            client (str): The company the token names.
+            accepted (InboundAccepted): The answer to the receipt.
+            user (str): Who sent it.
+
+        Returns:
+            InboundAccepted: The same answer, with the status once placed.
+    '''
     if accepted.request_id is None or accepted.status is InboundStatus.REJECTED:
         return accepted
     request = find_request(db, client, int(accepted.request_id))

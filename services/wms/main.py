@@ -33,6 +33,7 @@ from core.environment import load_and_validate_env_vars
 from core.logger_config import custom_logger as logger
 from models import MODEL_TABLES
 from routes.wms import router as wms_router
+from routes.wms_direct import router as wms_direct_router
 from routes.wms_inbound import router as wms_inbound_router
 from routes.wms_layout import router as wms_layout_router
 from routes.wms_members import router as wms_members_router
@@ -304,6 +305,7 @@ app.include_router(wms_members_router)
 app.include_router(wms_inbound_router)
 app.include_router(wms_stock_router)
 app.include_router(wms_outbound_router)
+app.include_router(wms_direct_router)
 
 
 def run_local() -> None:

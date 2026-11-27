@@ -301,19 +301,38 @@ class DocumentLineIn(BaseModel):
         None, validation_alias = AliasChoices('expiration', 'expiry_date'))
 
 
-class DocumentIn(BaseModel):
+class DocumentBody(BaseModel):
     '''
-        What a receipt and an order share: VENDER's id of the document, the
-        date, the supplier and the warehouse by VENDER's codes, a
-        description and the lines.
+        What a receipt and an order share, whether VENDER sends it or the
+        warehouse registers it directly: the date, the supplier and the
+        warehouse by VENDER's codes, a description and the lines.
     '''
-    vender_id: DocumentId
     document_date: EitherDate
     supplier: Code
     warehouse_code: Code = Field(..., validation_alias = AliasChoices(
         'warhouseCode', 'warehouseCode', 'warehouse_code'))
     description: str | None = Field(None, max_length = 500)
     items: list[DocumentLineIn] = Field(..., min_length = 1, max_length = 500)
+
+
+class DocumentIn(DocumentBody):
+    '''
+        A receipt or an order as VENDER sends it: with VENDER's id of the
+        document, unique per kind, which tells a resend from a new one.
+    '''
+    vender_id: DocumentId
+
+
+@dataclass(frozen = True)
+class DocumentMark:
+    '''
+        How a document is recorded: VENDER's id (none for a direct one until
+        VENDER confirms it), whether it is the initial load, and whether the
+        warehouse registered it directly.
+    '''
+    vender_id: str | None
+    initial_load: bool = False
+    direct: bool = False
 
 
 class InboundIn(DocumentIn):
