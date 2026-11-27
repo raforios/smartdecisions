@@ -64,6 +64,7 @@ from schemas.wms_layout import (
     LabelFormat,
     LabelsIn,
     LabelsOut,
+    LayoutDraftIn,
     LayoutIn,
     LayoutOut,
     WarehouseLayoutVersionsResponse
@@ -182,6 +183,12 @@ def test_the_inside_endpoints_return_their_models(
     added = asyncio.run(layout_controllers.create_element_type_controller(
         element_type = ElementTypeIn(code = 'MEZZANINE', name = 'Entrepiso', code_letter = 'M',
                                      has_levels = True, color = '#445566'), **common))
+    proposed = asyncio.run(layout_controllers.preview_layout_controller(target = (
+        warehouse.warehouse_id, LayoutDraftIn(
+            element_type_id = types.items[0].element_type_id, element_width_m = 2.7,
+            element_depth_m = 1.1, levels = 3, level_height_m = 1.5, aisle_width_m = 3,
+            wall_margin_m = 1, staging_depth_m = 6)), **common))
+    assert isinstance(proposed, LayoutIn) and proposed.aisles and proposed.elements
     saved = asyncio.run(layout_controllers.save_layout_controller(target = (
         warehouse.warehouse_id, LayoutIn(aisles = [AisleIn(
             key = 'a', number = 1, pos_x_m = 2, pos_y_m = 10, width_m = 40, length_m = 3,

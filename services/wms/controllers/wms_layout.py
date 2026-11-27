@@ -18,11 +18,13 @@ from schemas.wms_layout import (
     ElementTypesResponse,
     LabelsIn,
     LabelsOut,
+    LayoutDraftIn,
     LayoutIn,
     LayoutOut,
     WarehouseLayoutVersionsResponse
 )
-from services import wms_coding, wms_labels, wms_layout, wms_layout_history, wms_layout_records
+from services import wms_coding, wms_labels, wms_layout, wms_layout_generator, wms_layout_history
+from services import wms_layout_records
 
 SERVICE = 'WMS'
 
@@ -157,3 +159,18 @@ async def print_labels_controller(
     '''
     warehouse_id, labels, auth_token = target
     return wms_labels.print_labels(db, owner, (warehouse_id, labels), auth_token)
+
+
+@handle_service_errors(SERVICE)
+async def preview_layout_controller(
+    db: Session,
+    owner: str,
+    target: tuple[int, LayoutDraftIn],
+    request: Request, # pylint: disable=unused-argument
+    current_user: str # pylint: disable=unused-argument
+) -> LayoutIn:
+    '''
+        A proposed layout for an empty warehouse being built; nothing is saved.
+    '''
+    warehouse_id, draft = target
+    return wms_layout_generator.propose_layout(db, owner, warehouse_id, draft)

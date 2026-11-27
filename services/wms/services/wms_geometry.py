@@ -288,18 +288,38 @@ def lies_within(
             and not _any_sides_cross(inner, outer))
 
 
+def _boxes_cross(
+    first: list[Point],
+    second: list[Point]
+) -> bool:
+    '''
+        Whether the boxes that hold two flat polygons share more than a side.
+
+        Args:
+            first (list[Point]): One flat polygon.
+            second (list[Point]): The other.
+    '''
+    return all(min(point[axis] for point in first) < max(point[axis] for point in second)
+               and min(point[axis] for point in second) < max(point[axis] for point in first)
+               for axis in (0, 1))
+
+
 def overlap(
     first: list[Point],
     second: list[Point]
 ) -> bool:
     '''
         Whether two flat polygons share floor. Two buildings may share a
-        wall (touching sides or vertices), never floor.
+        wall (touching sides or vertices), never floor. Two whose boxes do
+        not cross cannot share floor: that is told first, since a layout
+        compares every pair of its elements.
 
         Args:
             first (list[Point]): One flat polygon.
             second (list[Point]): The other.
     '''
+    if not _boxes_cross(first, second):
+        return False
     if _any_sides_cross(first, second):
         return True
 

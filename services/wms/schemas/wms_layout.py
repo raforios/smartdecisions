@@ -35,6 +35,8 @@ class LayoutError(str, Enum):
     NOTHING_TO_LABEL = 'NOTHING_TO_LABEL'
     OPENING_OFF_WALL = 'OPENING_OFF_WALL'
     OPENINGS_OVERLAP = 'OPENINGS_OVERLAP'
+    LAYOUT_NOT_EMPTY = 'LAYOUT_NOT_EMPTY'
+    NOTHING_FITS = 'NOTHING_FITS'
 
 
 class LayoutItem(str, Enum):
@@ -215,6 +217,29 @@ class LayoutIn(BaseModel):
     elements: list[ElementIn] = Field(default_factory = list)
     openings: list[OpeningIn] = Field(default_factory = list)
     note: str | None = Field(None, max_length = 200, description = 'Why the layout changed.')
+
+
+class LayoutDraftIn(BaseModel):
+    '''
+        What the generator needs to propose the layout of an empty warehouse:
+        one kind of element with its measures, levels and capacity, the
+        width of the aisles, the room kept free along the walls and in front
+        of each loading door (where unloads wait before going in), and
+        whether what is left becomes floor zones.
+    '''
+    element_type_id: int
+    element_width_m: float = Field(..., gt = 0, le = 50, description = 'Along the aisle: a module.')
+    element_depth_m: float = Field(..., gt = 0, le = 20, description = 'Across the aisle.')
+    levels: int = Field(..., ge = 1, le = MAX_LEVELS)
+    level_height_m: float = Field(..., gt = 0, le = 30)
+    capacity_pallets: float | None = Field(None, ge = 0)
+    capacity_weight_kg: float | None = Field(None, ge = 0)
+    aisle_width_m: float = Field(..., gt = 0, le = 30)
+    wall_margin_m: float = Field(..., ge = 0, le = 30, description = 'Free along every wall.')
+    staging_depth_m: float = Field(..., ge = 0, le = 60,
+                                   description = 'Free in front of each loading door.')
+    floor_zones: bool = Field(False, description = 'What is left beside the last aisle, as '
+                                                   'floor zones on an aisle of its own.')
 
 
 class AisleOut(BaseModel):

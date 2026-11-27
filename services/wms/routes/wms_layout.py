@@ -19,6 +19,7 @@ from controllers.wms_layout import (
     list_element_types_controller,
     list_warehouse_layout_versions_controller,
     print_labels_controller,
+    preview_layout_controller,
     save_layout_controller,
     set_coding_controller
 )
@@ -33,6 +34,7 @@ from schemas.wms_layout import (
     ElementTypesResponse,
     LabelsIn,
     LabelsOut,
+    LayoutDraftIn,
     LayoutIn,
     LayoutOut,
     WarehouseLayoutVersionsResponse
@@ -171,6 +173,35 @@ async def save_layout_endpoint(
     message = f'{current_user} saves the layout of warehouse {target[0]} of {owner}.'
     logger.info(message)
     return await save_layout_controller(
+        db = db, owner = owner, target = target, request = request, current_user = current_user
+    )
+
+
+def draft_target(
+    warehouse_id: int = WAREHOUSE_ID,
+    draft: LayoutDraftIn = Body(...)
+) -> tuple[int, LayoutDraftIn]:
+    '''
+        Which warehouse gets a proposed layout, and what it is built from.
+
+        Returns:
+            tuple[int, LayoutDraftIn]: What the controller receives.
+    '''
+    return warehouse_id, draft
+
+
+@router.post('/warehouses/{warehouse_id}/layout/proposal', response_model = LayoutIn)
+async def propose_layout_endpoint(
+    request: Request,
+    target: tuple[int, LayoutDraftIn] = Depends(draft_target),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(get_current_owner),
+    current_user: str = Depends(get_current_user)
+) -> LayoutIn:
+    ''' Endpoint for a proposed layout of an empty warehouse being built; nothing is saved. '''
+    message = f'{current_user} asks for a layout proposal for warehouse {target[0]} of {owner}.'
+    logger.info(message)
+    return await preview_layout_controller(
         db = db, owner = owner, target = target, request = request, current_user = current_user
     )
 
