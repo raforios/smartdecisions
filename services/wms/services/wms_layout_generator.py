@@ -1,8 +1,10 @@
 '''
-    A proposed layout for an empty warehouse being built: a base the person
-    in charge adjusts in the editor and saves, to build the warehouse
-    sooner. Nothing is saved here, and a warehouse that already has a
-    layout, or is in use, is never proposed one.
+    A proposed layout for a warehouse being built: a base the person in
+    charge adjusts in the editor and saves, to build the warehouse sooner.
+    It is built as if the warehouse were empty: saved, it replaces
+    whatever aisles and elements were inside (the doors and windows stay,
+    they belong to the walls). Nothing is saved here, and a warehouse in
+    use is never proposed one.
 
     Parallel aisles cross the warehouse with rows of one kind of element on
     both sides: back to back between two aisles, and a single row against
@@ -23,7 +25,7 @@ from sqlalchemy.orm import Session
 from core.exceptions import InvalidInputError
 from core.logger_config import custom_logger as logger
 from models.wms import Warehouse
-from models.wms_layout import Aisle, Element, ElementType
+from models.wms_layout import ElementType
 from schemas.wms import WarehouseStatus, WmsError
 from schemas.wms_layout import AisleIn, ElementIn, LayoutDraftIn, LayoutError, LayoutIn, LevelIn
 from schemas.wms_layout import OpeningIn, OpeningKind
@@ -31,7 +33,6 @@ from services import wms_geometry
 from services.wms import find_warehouse
 from services.wms_geometry import Point
 from services.wms_layout_records import client_types, find_type, plan_of, walls_on_plan
-from services.wms_layout_records import warehouse_rows
 from services.wms_members import check_design
 from services.wms_openings import door_points, opening_out, openings_of, to_door, wall_of
 
@@ -288,21 +289,19 @@ def _middle(rect: tuple[float, float, float, float]) -> Point:
     return (rect[0] + rect[2] / 2, rect[1] + rect[3] / 2)
 
 
-def _check_empty(warehouse: Warehouse) -> None:
+def _check_building(warehouse: Warehouse) -> None:
     '''
-        Refuses to propose a layout for a warehouse in use or one that
-        already has aisles or elements: an existing layout is never touched.
+        Refuses to propose a layout for a warehouse in use: its locations
+        hold stock and their labels are printed.
 
         Args:
             warehouse (Warehouse): The warehouse.
 
         Raises:
-            InvalidInputError: WAREHOUSE_IN_USE or LAYOUT_NOT_EMPTY.
+            InvalidInputError: WAREHOUSE_IN_USE.
     '''
     if warehouse.status is WarehouseStatus.IN_USE:
         raise InvalidInputError(detail = WmsError.WAREHOUSE_IN_USE.value)
-    if warehouse_rows(warehouse, Aisle) or warehouse_rows(warehouse, Element):
-        raise InvalidInputError(detail = LayoutError.LAYOUT_NOT_EMPTY.value)
 
 
 def _elements_of(
@@ -366,8 +365,8 @@ def propose_layout(
     draft: LayoutDraftIn
 ) -> LayoutIn:
     '''
-        Proposes the layout of an empty warehouse being built, with its
-        doors and windows as they are; nothing is saved.
+        Proposes the layout of a warehouse being built as if it were empty,
+        with its doors and windows as they are; nothing is saved.
 
         Args:
             db (Session): The database session.
@@ -379,12 +378,12 @@ def propose_layout(
             LayoutIn: Aisles, elements and openings, ready to adjust and save.
 
         Raises:
-            InvalidInputError: WAREHOUSE_IN_USE, LAYOUT_NOT_EMPTY or NOTHING_FITS.
+            InvalidInputError: WAREHOUSE_IN_USE or NOTHING_FITS.
             RegisterNotFoundError: ELEMENT_TYPE_NOT_FOUND.
     '''
     warehouse = find_warehouse(db, client, warehouse_id)
     check_design(warehouse.facility_id)
-    _check_empty(warehouse)
+    _check_building(warehouse)
     types = client_types(db, client)
     main = find_type(types, draft.element_type_id)
     floor = next((kind for kind in types.values() if kind.code == _FLOOR_CODE), None)

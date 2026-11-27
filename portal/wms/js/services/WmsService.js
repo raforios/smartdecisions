@@ -30,7 +30,6 @@ export const ERRORS = {
     ELEMENTS_OVERLAP: 'Dos elementos, o un elemento y un pasillo, ocupan el mismo lugar.',
     OPENING_OFF_WALL: 'Una puerta o ventana se sale de su pared: con esas paredes o medidas ya no entra.',
     OPENINGS_OVERLAP: 'Dos puertas o ventanas ocupan el mismo tramo de una pared.',
-    LAYOUT_NOT_EMPTY: 'El almacén ya tiene pasillos o elementos: el layout base sólo se genera en uno vacío.',
     NOTHING_FITS: 'Con esas medidas no entra ningún pasillo con sus elementos: prueba con medidas más chicas o menos margen.',
     LEVELS_WITHOUT_TYPE_LEVELS: 'Ese tipo de elemento no tiene niveles.',
     WAREHOUSE_IN_USE: 'Ese almacén está en uso: ya no se elimina.',

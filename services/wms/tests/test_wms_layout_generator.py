@@ -1,12 +1,12 @@
 '''
-    A proposed layout for an empty warehouse being built.
+    A proposed layout for a warehouse being built.
 
     What they protect: parallel aisles with rows back to back between them
     fill the warehouse, and the proposal saves as it comes; the floor in
     front of a loading door stays free and the aisle nearest to it is the
     first; what is left beside the last aisle becomes floor zones when
-    asked; a warehouse in use, one with a layout, or one where nothing fits
-    gets no proposal.
+    asked; a warehouse with a layout is proposed one as if empty, and saving
+    it replaces what was there; one in use, or where nothing fits, gets none.
 '''
 import pytest
 
@@ -89,19 +89,24 @@ def test_what_is_left_becomes_floor_zones_when_asked(db):
     wms_layout.save_layout(db, CLIENT, warehouse_id, proposal, MANAGER)
 
 
-def test_no_proposal_for_a_warehouse_in_use_with_a_layout_or_too_small(db):
-    '''Nothing fits; a layout already there; in use.'''
+def test_a_warehouse_with_a_layout_is_proposed_one_as_if_empty(db):
+    '''An aisle drawn by hand: the proposal leaves it out, and saving it replaces it.'''
     warehouse_id, _ = _warehouse(db)
-    cases = [(_draft(db, element_depth_m = 20, aisle_width_m = 30),
-              LayoutError.NOTHING_FITS.value)]
-    for draft, error in cases:
-        with pytest.raises(InvalidInputError) as refused:
-            wms_layout_generator.propose_layout(db, CLIENT, warehouse_id, draft)
-        assert refused.value.detail == error
     wms_layout.save_layout(db, CLIENT, warehouse_id, LayoutIn(aisles = AISLES[:1]), MANAGER)
-    with pytest.raises(InvalidInputError) as taken:
-        wms_layout_generator.propose_layout(db, CLIENT, warehouse_id, _draft(db))
-    assert taken.value.detail == LayoutError.LAYOUT_NOT_EMPTY.value
+    proposal = wms_layout_generator.propose_layout(db, CLIENT, warehouse_id, _draft(db))
+    saved = wms_layout.save_layout(db, CLIENT, warehouse_id, proposal, MANAGER)
+
+    assert (len(saved.aisles), len(saved.elements)) == (7, 280)
+    assert AISLES[0].pos_y_m not in {aisle.pos_y_m for aisle in saved.aisles}
+
+
+def test_no_proposal_for_a_warehouse_in_use_or_too_small(db):
+    '''Nothing fits; in use.'''
+    warehouse_id, _ = _warehouse(db)
+    with pytest.raises(InvalidInputError) as refused:
+        wms_layout_generator.propose_layout(db, CLIENT, warehouse_id, _draft(
+            db, element_depth_m = 20, aisle_width_m = 30))
+    assert refused.value.detail == LayoutError.NOTHING_FITS.value
     put_in_use(db, warehouse_id)
     with pytest.raises(InvalidInputError) as in_use:
         wms_layout_generator.propose_layout(db, CLIENT, warehouse_id, _draft(db))

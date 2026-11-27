@@ -95,7 +95,7 @@ export async function mountWarehouse(host, { go, view }) {
         <div class="plan-layout">
             <section class="card plan-card">
                 <div class="plan-tools">
-                    ${!warehouse.in_use && !saved.length ? generatorMarkup(types) : ''}
+                    ${warehouse.in_use ? '' : generatorMarkup(types)}
                     <form id="addElement" class="tool-group" novalidate>
                         <p class="tool-title">Nuevo elemento</p>
                         <label class="field"><span>Tipo</span>
@@ -568,33 +568,57 @@ export async function mountWarehouse(host, { go, view }) {
             propose([...draft, aisle], 'Agregar');
         });
     });
-    // The base layout: only for an empty warehouse being built, and only on request.
+    // The base layout: only for a warehouse being built, and only on request.
     const generator = host.querySelector('#generateLayout');
+    /** Asks for the proposal and puts it in the plan, in place of every aisle and element. */
+    async function generate() {
+        let items;
+        try {
+            items = await proposeLayout(warehouse.id, draftFrom(generator, types));
+        } catch (error) {
+            notify(errorText(error, 'El servicio no respondió: no se generó la propuesta.'), 'error');
+            paintSelected();
+            return;
+        }
+        const aisles = items.filter((one) => one.entity === 'AISLE').length;
+        editor.selectedId = null;
+        views.show('2D');
+        commit(arrange(items));
+        notify(`Propuesta lista: ${aisles} pasillo${aisles === 1 ? '' : 's'} y ${items.length - aisles} elementos.
+            Ajústala y guárdala; hasta entonces no se guarda nada.`, 'success');
+    }
+    /** What generating removes, said before it happens: everything inside, once saved. */
+    function confirmGenerate() {
+        const aisles = aislesOf(draft).length;
+        const elements = elementsOf(draft).length;
+        panel.innerHTML = `
+            <div class="recode-confirm" role="alertdialog" aria-labelledby="generateTitle">
+                <h3 id="generateTitle">Generar reemplaza todo lo que hay adentro</h3>
+                <p>Al guardar la propuesta se eliminan los ${aisles} pasillo${aisles === 1 ? '' : 's'} y
+                   ${elements} elemento${elements === 1 ? '' : 's'} de este almacén y quedan los generados.
+                   Las puertas y ventanas se quedan. Si descartas la propuesta, no se pierde nada.</p>
+                <div class="form-actions">
+                    <button type="button" class="btn btn-cancel btn-small" data-btn-icon="close" id="generateCancel">Cancelar</button>
+                    <button type="button" class="btn btn-delete btn-small" data-btn-icon="check" id="generateOk">Generar de todos modos</button>
+                </div>
+            </div>`;
+        panel.querySelector('#generateCancel').addEventListener('click', paintSelected);
+        panel.querySelector('#generateOk').addEventListener('click', generate);
+    }
     if (generator) {
         bindGeneratorKind(generator, types);
-        generator.addEventListener('submit', async (event) => {
+        generator.addEventListener('submit', (event) => {
             event.preventDefault();
             if (!generator.reportValidity()) return;
             if (pendingCount(savedOpenings, openings)) {
                 notify('Guarda primero las puertas y ventanas: la propuesta deja libre el frente de las guardadas.', 'error');
                 return;
             }
-            if (pendingCount(saved, draft)) {
-                notify('Ya hay una propuesta o cambios sin guardar en el plano: descártalos para generar otra.', 'error');
+            if (draft.length) {
+                confirmGenerate();
                 return;
             }
-            let items;
-            try {
-                items = await proposeLayout(warehouse.id, draftFrom(generator, types));
-            } catch (error) {
-                notify(errorText(error, 'El servicio no respondió: no se generó la propuesta.'), 'error');
-                return;
-            }
-            const aisles = items.filter((one) => one.entity === 'AISLE').length;
-            views.show('2D');
-            commit(arrange(items));
-            notify(`Propuesta lista: ${aisles} pasillo${aisles === 1 ? '' : 's'} y ${items.length - aisles} elementos.
-                Ajústala y guárdala; hasta entonces no se guarda nada.`, 'success');
+            generate();
         });
     }
     const openingForm = host.querySelector('#addOpening');

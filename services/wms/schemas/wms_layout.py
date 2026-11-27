@@ -35,7 +35,6 @@ class LayoutError(str, Enum):
     NOTHING_TO_LABEL = 'NOTHING_TO_LABEL'
     OPENING_OFF_WALL = 'OPENING_OFF_WALL'
     OPENINGS_OVERLAP = 'OPENINGS_OVERLAP'
-    LAYOUT_NOT_EMPTY = 'LAYOUT_NOT_EMPTY'
     NOTHING_FITS = 'NOTHING_FITS'
 
 
@@ -221,7 +220,7 @@ class LayoutIn(BaseModel):
 
 class LayoutDraftIn(BaseModel):
     '''
-        What the generator needs to propose the layout of an empty warehouse:
+        What the generator needs to propose the layout of a warehouse:
         one kind of element with its measures, levels and capacity, the
         width of the aisles, the room kept free along the walls and in front
         of each loading door (where unloads wait before going in), and

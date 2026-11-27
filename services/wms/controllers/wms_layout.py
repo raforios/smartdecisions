@@ -170,7 +170,7 @@ async def preview_layout_controller(
     current_user: str # pylint: disable=unused-argument
 ) -> LayoutIn:
     '''
-        A proposed layout for an empty warehouse being built; nothing is saved.
+        A proposed layout for a warehouse being built, as if empty; nothing is saved.
     '''
     warehouse_id, draft = target
     return wms_layout_generator.propose_layout(db, owner, warehouse_id, draft)

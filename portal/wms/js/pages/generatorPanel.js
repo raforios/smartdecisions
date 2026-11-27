@@ -1,9 +1,10 @@
 /**
- * Generar layout base: for an empty warehouse being built, the WMS proposes
+ * Generar layout base: for a warehouse being built, the WMS proposes
  * parallel aisles with rows of one kind of element back to back, keeping
  * free the room along the walls and in front of each loading door. The
- * proposal goes into the editor: the user adjusts it (other kinds, sizes,
- * places) and saves it like any layout.
+ * proposal goes into the editor in place of whatever was inside (the page
+ * warns first): the user adjusts it (other kinds, sizes, places) and saves
+ * it like any layout.
  */
 import { escapeHtml, numberOf } from '../ui.js';
 
@@ -16,9 +17,10 @@ export function generatorMarkup(types) {
     return `
         <form id="generateLayout" class="tool-group generator" novalidate>
             <p class="tool-title">Generar layout base</p>
-            <p class="muted small generator-note">El almacén está vacío: el WMS puede proponer pasillos paralelos con filas
-               espalda con espalda, dejando libre el margen junto a las paredes y la zona de descarga frente a cada
-               puerta de carga. La propuesta queda en el plano para ajustarla; no se guarda hasta que la guardes.</p>
+            <p class="muted small generator-note">El WMS propone pasillos paralelos con filas espalda con espalda,
+               dejando libre el margen junto a las paredes y la zona de descarga frente a cada puerta de carga. La
+               propuesta reemplaza lo que hay adentro y queda en el plano para ajustarla; no se guarda hasta que la
+               guardes.</p>
             <label class="field"><span>Elemento de las filas</span><select name="type">${types.map((one) => `
                 <option value="${escapeHtml(one.code)}" ${one.code === rack.code ? 'selected' : ''}>${escapeHtml(one.name)}</option>`).join('')}</select></label>
             <label class="field"><span>Ancho (m)</span><input type="number" name="element_width_m" step="0.1" min="0.3"

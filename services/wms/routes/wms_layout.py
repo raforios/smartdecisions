@@ -198,7 +198,7 @@ async def propose_layout_endpoint(
     owner: str = Depends(get_current_owner),
     current_user: str = Depends(get_current_user)
 ) -> LayoutIn:
-    ''' Endpoint for a proposed layout of an empty warehouse being built; nothing is saved. '''
+    ''' Endpoint for a proposed layout of a warehouse being built; nothing is saved. '''
     message = f'{current_user} asks for a layout proposal for warehouse {target[0]} of {owner}.'
     logger.info(message)
     return await preview_layout_controller(
