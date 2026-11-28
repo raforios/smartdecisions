@@ -25,10 +25,12 @@ import decimal
 import enum
 import inspect
 import json
+import re
 import time
 from datetime import date, datetime, time as dt_time
 from zoneinfo import ZoneInfo
 from functools import wraps
+from pathlib import Path
 from typing import Any
 
 import requests as req
@@ -37,7 +39,8 @@ from jose import JWTError, jwt
 from pydantic import BaseModel, ValidationError
 from botocore.exceptions import ClientError as AWSClientError
 from sqlalchemy import select
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from core.logger_config import custom_logger as logger
@@ -555,9 +558,10 @@ def _read_service_parameters() -> dict[str, Any]:
                 split on spaces.
     '''
     # Read on import, before the service creates its tables on startup: on a
-    # first deploy the table is created here, and stays empty until the
-    # INSERT of docs/parametros.md is applied.
+    # first deploy the table is created here. The codes the release brings
+    # and the table lacks go in first (`seed_service_parameters`).
     Parameter.__table__.create(ENGINE, checkfirst = True)
+    seed_service_parameters(ENGINE)
     with Session(ENGINE) as db:
         rows = db.execute(select(Parameter.code, Parameter.value_type, Parameter.value)).all()
     message = f'Read {len(rows)} parameter(s) from {Parameter.__tablename__}.'
@@ -616,3 +620,61 @@ def load_parameters(spec: dict[str, type]) -> dict[str, Any]:
         raise ValueError(error_msg)
     return {code: _typed_parameter(code, _SERVICE_PARAMETERS[code], kind)
             for code, kind in spec.items()}
+
+
+# ---------------------------------------------------------------------------
+# SERVICE PARAMETERS SEED: what a release brings, on startup
+# ---------------------------------------------------------------------------
+#
+# A release that reads a new parameter used to need its row loaded by hand
+# before deploying, or the service stopped. The service ships its
+# `models/<service>_parameters.sql`, generated from docs/parametros.md: on
+# startup, before the table is read, every code of that file the table
+# lacks is inserted. A code already there is never rewritten: a value
+# changed in the table stays, and changing one is still a deliberate act
+# (psql with that file, or an UPDATE).
+#
+# The same block, word for word, in every service whose parameters live in
+# PostgreSQL.
+
+# The file the service ships, named like its table.
+_SEED_FILE = Path(__file__).resolve().parents[1] / 'models' / f'{Parameter.__tablename__}.sql'
+# A text between single quotes as SQL writes it, a quote inside doubled.
+_SQL_TEXT = re.compile(r"'((?:[^']|'')*)'")
+
+
+def seed_service_parameters(engine: Engine) -> list[str]:
+    '''
+        Inserts the parameters the service ships that its table lacks.
+
+        Args:
+            engine (Engine): The service's engine.
+
+        Returns:
+            list[str]: The codes inserted; none when the table had them all.
+    '''
+    if not _SEED_FILE.is_file():
+        return []
+    rows = [[text.replace("''", "'") for text in _SQL_TEXT.findall(line)]
+            for line in _SEED_FILE.read_text(encoding = 'utf-8').splitlines()
+            if line.startswith('VALUES (')]
+    with Session(engine) as db:
+        present = set(db.scalars(select(Parameter.code)))
+        added = [Parameter(code = code, value_type = kind, value = value,
+                           description = description)
+                 for code, kind, value, description in rows if code not in present]
+        if not added:
+            return []
+        db.add_all(added)
+        try:
+            db.commit()
+        except IntegrityError:
+            # Another container starting at the same time inserted them first.
+            db.rollback()
+            error_msg = f'Parameters seeded by another container: {[one.code for one in added]}.'
+            logger.warning(error_msg)
+            return []
+        codes = [one.code for one in added]
+    message = f'Seeded {len(codes)} parameter(s) into {Parameter.__tablename__}: {codes}.'
+    logger.info(message)
+    return codes

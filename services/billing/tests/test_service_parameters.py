@@ -10,6 +10,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core import utils
@@ -40,14 +41,19 @@ def test_a_whole_number_must_be_whole(monkeypatch: pytest.MonkeyPatch):
 
 
 def test_the_table_is_read_by_code():
-    '''Missing, the table is created empty; then every row comes back by its code.'''
+    '''Missing, the table is created with the release's values; every row comes back by its
+    code, and a value changed in the table is never rewritten by the next start.'''
     try:
-        assert not utils._read_service_parameters()  # pylint: disable=protected-access
+        seeded = utils._read_service_parameters()  # pylint: disable=protected-access
+        assert seeded['BILLING_TOP_ROWS'] == '5'
         with Session(ENGINE) as db:
             db.add_all([Parameter(code = 'A', value_type = ParameterType.NUMBER, value = '1'),
                         Parameter(code = 'B', value_type = ParameterType.TEXT, value = 'x')])
+            db.scalar(select(Parameter).where(Parameter.code == 'BILLING_TOP_ROWS')).value = '8'
             db.commit()
-        assert utils._read_service_parameters() == {'A': '1', 'B': 'x'}  # pylint: disable=protected-access
+        stored = utils._read_service_parameters()  # pylint: disable=protected-access
+        assert stored == {**seeded, 'A': '1', 'B': 'x', 'BILLING_TOP_ROWS': '8'}
+        assert utils.seed_service_parameters(ENGINE) == []
     finally:
         Parameter.__table__.drop(ENGINE)
 

@@ -563,11 +563,15 @@ por eso se llaman `terraform-…`. Un túnel sin tráfico se cierra solo a los
 
 3. **Las tablas ya están.** Las crea el servicio en su primer arranque
    después de desplegarse (`create_all` en el `lifespan` de `main.py`), como
-   LOCALIZATION y TRADE; no se crean a mano. Por eso los parámetros se
-   cargan después del primer despliegue.
+   LOCALIZATION y TRADE; no se crean a mano.
 
-4. **Cargar los parámetros**, con el usuario del servicio (`psql` pide su
-   contraseña, la del `.env` del servicio):
+4. **Los parámetros nuevos los carga el servicio al arrancar**:
+   `seed_service_parameters` (al final de `core/utils.py`) inserta los
+   códigos de `models/<servicio>_parameters.sql` que la tabla no tiene,
+   antes de leerla, y nunca reescribe uno que ya está. Un despliegue que
+   trae un parámetro nuevo ya no pide ningún paso a mano. Sólo para
+   **cambiar el valor** de uno que ya existe se aplica el archivo con el
+   usuario del servicio (`psql` pide su contraseña, la del `.env`):
 
    ```bash
    psql "host=127.0.0.1 port=15432 user=billing dbname=billing sslmode=require" \
@@ -576,8 +580,8 @@ por eso se llaman `terraform-…`. Un túnel sin tráfico se cierra solo a los
    ```
 
 
-   Cada línea responde `INSERT 0 1`. Se puede volver a aplicar: reescribe
-   los valores del documento. El archivo se genera de `docs/parametros.md`
+   Cada línea responde `INSERT 0 1`. Aplicado así reescribe los valores del
+   documento, también los que alguien cambió en la tabla. El archivo se genera de `docs/parametros.md`
    con `python -m tools.seeds.seed_service_parameters billing --sql` (una
    prueba lo mantiene igual al documento); cada servicio sobre PostgreSQL
    tiene el suyo.

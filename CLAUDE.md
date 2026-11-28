@@ -162,10 +162,13 @@ no guarda nada. La red y la instancia las crea `services/ci/api/create_private_n
   sus tablas, sus parámetros (`<servicio>_parameters`) y su chequeo de salud.
   Los nombres de las tablas viven en los modelos (`__tablename__`), como en
   TRADE y LOCALIZATION, nunca en el `.env`. Las tablas las crea SQLAlchemy al
-  arrancar (`Base.metadata.create_all` en el `lifespan`); el único SQL a mano
-  es el INSERT de los parámetros, que se ejecuta directo sobre la base por un
-  túnel de Session Manager (Rafael, 11-nov-2026; procedimiento en
-  `services/ci/api/README.md` §9).
+  arrancar (`Base.metadata.create_all` en el `lifespan`). **Los parámetros
+  nuevos los carga el propio servicio al arrancar** (Rafael, 27-nov-2026,
+  opción A): `seed_service_parameters`, al final de `core/utils.py` e igual
+  en WMS y BILLING, inserta los códigos de `models/<servicio>_parameters.sql`
+  que la tabla no tiene, sin reescribir ninguno. Cambiar el valor de uno que
+  ya existe sigue siendo un acto aparte: el mismo archivo con `psql` por el
+  túnel de Session Manager (`services/ci/api/README.md` §9).
 - **Los modelos SQL siguen el estándar de TRADE, FORMS y LOCALIZATION**
   (Rafael, 10-nov-2026): los modelos de BILLING del paso 2 no lo seguían.
   Las tablas llevan el prefijo del servicio (`billing_*`), **sin `t_`**: ese
