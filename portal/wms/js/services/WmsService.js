@@ -80,6 +80,7 @@ export const ERRORS = {
     STOCK_NOT_HERE: 'Esa ubicación no tiene tanto de ese producto.',
     VEHICLE_NOT_FOUND: 'Ese vehículo no existe o no es de esta instalación.',
     PRODUCT_NOT_FOUND: 'Ese producto no existe.',
+    CODE_NOT_FOUND: 'Ese código ya no existe.',
     ROLE_NOT_ALLOWED: 'Tu rol no permite esta acción.'
 };
 
@@ -243,6 +244,10 @@ export const WmsService = {
     listMessages: (day) => call(`/integration-messages?day=${encodeURIComponent(day)}`),
     listInbound: (warehouseId) => call(`/inbound?warehouse_id=${encodeURIComponent(warehouseId)}`),
     warehouseStock: (warehouseId) => call(`/warehouses/${warehouseId}/stock`),
+    productCodes: (productId) => call(`/products/${productId}/codes`),
+    addProductCode: (productId, body) => call(`/products/${productId}/codes`, send('POST', body)),
+    removeProductCode: (codeId) => call(`/product-codes/${codeId}`, { method: 'DELETE' }),
+    initialLoad: (warehouseId) => call(`/warehouses/${warehouseId}/initial-load`),
 
     listOutbound: (warehouseId) => call(`/outbound?warehouse_id=${encodeURIComponent(warehouseId)}`),
     runWaiting: (warehouseId) => call(`/warehouses/${warehouseId}/run-waiting`, send('POST', {})),

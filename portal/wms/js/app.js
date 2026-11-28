@@ -15,6 +15,7 @@ import { mountFacilities } from './pages/FacilitiesPage.js';
 import { mountFacilityPlan } from './pages/FacilityPlanPage.js';
 import { mountWarehouse } from './pages/WarehousePage.js';
 import { mountIndicators } from './pages/IndicatorsPage.js';
+import { mountInitialLoad } from './pages/InitialLoadPage.js';
 import { mountHistory } from './pages/HistoryPage.js';
 import { mountInbound } from './pages/InboundPage.js';
 import { mountOutbound } from './pages/OutboundPage.js';
@@ -44,6 +45,7 @@ const MENU = [
             { id: 'catalog', label: 'Catálogo', mount: mountCatalog },
             { id: 'integration', label: 'Integración VENDER', mount: mountIntegration },
             { id: 'inbound', label: 'Ingresos', mount: mountInbound },
+            { id: 'initial-load', label: 'Carga inicial', mount: mountInitialLoad },
             { id: 'replacements', label: 'Reemplazos por confirmar', mount: mountReplacements },
             { id: 'outbound', label: 'Salidas', mount: mountOutbound },
             { id: 'direct', label: 'Documento sin conexión', mount: mountDirect },

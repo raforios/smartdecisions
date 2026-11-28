@@ -60,6 +60,13 @@ function walkOf(order, elementOf) {
 }
 
 function spotMarkup(line, spot, stopOf, chosen) {
+    // Taken from what the initial load has not found yet: it has no location to walk to.
+    if (spot.to_place) {
+        return `<li class="is-to-place"><span class="badge badge-warn">Por ubicar</span>
+            ${spot.lot ? `lote ${escapeHtml(spot.lot)}` : ''}${spot.expiry_date ? ` · vence ${escapeHtml(spot.expiry_date)}` : ''}
+            · <strong>${spot.quantity} u.</strong>
+            <span class="muted small">de la carga inicial, todavía sin ubicación en el WMS</span></li>`;
+    }
     return `<li class="${chosen ? 'is-chosen' : ''}"><span class="stop-number">${stopOf(spot.label_id)}</span>
         <span class="code">${escapeHtml(spot.code)}</span>
         ${spot.lot ? `lote ${escapeHtml(spot.lot)}` : ''}${spot.expiry_date ? ` · vence ${escapeHtml(spot.expiry_date)}` : ''}
@@ -67,11 +74,15 @@ function spotMarkup(line, spot, stopOf, chosen) {
         · <strong>${spot.quantity} u.</strong></li>`;
 }
 
-/** The lines in the order the walk reaches them, each with its locations in that order. */
+/**
+ * The lines in the order the walk reaches them, each with its locations in
+ * that order; what is still to place, with no location, goes last.
+ */
 function walkOrder(lines, stopOf) {
-    const first = (line) => Math.min(...line.locations.map((spot) => stopOf(spot.label_id)), Infinity);
+    const stop = (spot) => (spot.to_place ? Infinity : stopOf(spot.label_id));
+    const first = (line) => Math.min(...line.locations.map(stop), Infinity);
     return lines.map((line) => ({ ...line, locations: [...line.locations]
-        .sort((one, other) => stopOf(one.label_id) - stopOf(other.label_id)) }))
+        .sort((one, other) => stop(one) - stop(other)) }))
         .sort((one, other) => first(one) - first(other));
 }
 

@@ -401,3 +401,15 @@
 
 /* Results loaded under a row of buttons start with the same air as a table. */
 .form-actions + .results { margin-top: 1.25rem; }
+
+/* A report printed from a page (the initial load's differences): the page
+   alone, without the menu, the top bar or the controls. */
+.print-only { display: none; }
+@media print {
+    .sd-sidebar, .sd-topbar, .no-print, .sd-toast-container { display: none !important; }
+    body.sd-app { padding-left: 0; }
+    body.sd-app main { padding: 0; }
+    .print-only { display: block; margin: 0 0 0.8rem; font-weight: 700; }
+    .card { box-shadow: none; break-inside: avoid-page; }
+    .table-wrapper { overflow: visible; }
+}

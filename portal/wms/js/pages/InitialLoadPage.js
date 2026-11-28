@@ -1,0 +1,133 @@
+/**
+ * Carga inicial: in a warehouse that already works, VENDER sends what it
+ * holds and the walk registers where each product is. Per product and lot:
+ * what VENDER sent, what the walk found, what orders took out before it was
+ * found, what is still to place (VENDER says it is there and it was not
+ * found) and what was found beyond it. The report of differences is printed
+ * or downloaded for the client to show VENDER.
+ */
+import { WmsService, errorText } from '../services/WmsService.js';
+import { listFacilities, listWarehouses } from '../store.js';
+import { escapeHtml, selection } from '../ui.js';
+import { downloadSheet } from '../xlsx.js';
+
+const number = (value) => Number(value).toLocaleString('es-BO', { maximumFractionDigits: 3 });
+const HEADERS = ['Código', 'Producto', 'Lote', 'Envió VENDER (u.)', 'Encontrado (u.)', 'Salió antes (u.)',
+                 'Por ubicar (u.)', 'De más (u.)'];
+const WIDTHS = [16, 34, 14, 17, 15, 15, 15, 12];
+const SHOWS = { all: 'Todo', to_place: 'Por ubicar', surplus: 'De más' };
+
+const rowsOf = (load, show) => load.lines
+    .filter((one) => show === 'all' || one[show] > 0)
+    .map((one) => [one.sku, one.name || '', one.lot || '', one.expected, one.found, one.taken_out, one.to_place, one.surplus]);
+
+function figuresMarkup(load) {
+    const done = load.expected ? Math.min(100, Math.round(100 * (load.found + load.taken_out) / load.expected)) : 0;
+    const stat = (label, value, other) => `<div class="sd-stat"><p class="sd-stat-label">${label}</p>
+        <p class="sd-stat-value">${value}</p><p class="sd-stat-other">${other}</p></div>`;
+    return `<div class="sd-grid sd-grid-quarters">
+        ${stat('Avance', `${done} %`, `${number(load.found)} u. encontradas de ${number(load.expected)}`)}
+        ${stat('Por ubicar', number(load.to_place), 'u. que VENDER envió y no se encontraron')}
+        ${stat('Salió antes', number(load.taken_out), 'u. que salieron antes de encontrarse')}
+        ${stat('De más', number(load.surplus), 'u. encontradas por encima de lo que envió VENDER')}
+    </div>`;
+}
+
+function tableMarkup(rows) {
+    if (!rows.length) return '<p class="muted">Nada que mostrar con ese filtro.</p>';
+    return `<div class="table-wrapper"><table class="data-table" data-no-pager>
+        <thead><tr>${HEADERS.map((header) => `<th>${header}</th>`).join('')}</tr></thead>
+        <tbody>${rows.map((row) => `<tr>${row.map((value, index) => (index > 2
+            ? `<td class="num${(index === 6 || index === 7) && value > 0 ? ' is-off' : ''}">${number(value)}</td>`
+            : `<td${index !== 1 ? ' class="nowrap"' : ''}>${escapeHtml(value === '' ? '—' : value)}</td>`)).join('')}</tr>`).join('')}
+        </tbody></table></div>`;
+}
+
+export async function mountInitialLoad(host) {
+    const facilities = await listFacilities();
+    const facility = facilities.find((one) => String(one.id) === String(selection.facility)) || facilities[0];
+    const warehouses = facility ? await listWarehouses(facility.id) : [];
+    const current = warehouses.find((one) => one.id === selection.warehouse) || warehouses[0];
+    if (!current) {
+        host.innerHTML = '<div class="card"><p>Esta instalación todavía no tiene almacenes.</p></div>';
+        return;
+    }
+    let show = 'all';
+    let load = null;
+
+    host.innerHTML = `
+        <header class="sd-page-head"><div>
+            <h1>Carga inicial</h1>
+            <p>En un almacén que ya funciona, VENDER envía lo que tiene y el recorrido registra en qué ubicación está cada
+               producto. Aquí se ve cuánto falta y las diferencias con VENDER, para imprimirlas o descargarlas y
+               mostrárselas a VENDER.</p>
+        </div></header>
+        <section class="card no-print">
+            <div class="field-row">
+                <label class="field"><span>Almacén</span><select id="loadWarehouse">${warehouses.map((one) => `
+                    <option value="${escapeHtml(one.id)}" ${one.id === current.id ? 'selected' : ''}>${escapeHtml(one.code)}
+                    · ${escapeHtml(one.name)}</option>`).join('')}</select></label>
+            </div>
+        </section>
+        <p class="print-only" id="printTitle"></p>
+        <div id="loadFigures"></div>
+        <section class="card">
+            <div class="form-actions no-print">
+                ${Object.entries(SHOWS).map(([id, label]) => `<button type="button" class="btn ${id === show ? 'btn-primary' : 'btn-ghost'}"
+                    data-show="${id}" aria-pressed="${id === show}">${label}</button>`).join('')}
+                <button type="button" class="btn btn-secondary" data-btn-icon="download" id="loadExcel" disabled>Descargar Excel</button>
+                <button type="button" class="btn btn-secondary" data-btn-icon="print" id="loadPrint" disabled>Imprimir</button>
+            </div>
+            <div id="loadRows" class="results"><p class="muted">Cargando…</p></div>
+        </section>`;
+
+    const target = host.querySelector('#loadRows');
+    const buttons = [host.querySelector('#loadExcel'), host.querySelector('#loadPrint')];
+    const pick = host.querySelector('#loadWarehouse');
+    const chosen = () => warehouses.find((one) => String(one.id) === pick.value);
+    const paint = () => {
+        target.innerHTML = load.lines.length ? tableMarkup(rowsOf(load, show))
+            : '<p class="muted">Este almacén no tiene carga inicial: VENDER no envió ningún ingreso marcado como carga inicial.</p>';
+    };
+    const read = async () => {
+        load = null;
+        buttons.forEach((button) => { button.disabled = true; });
+        host.querySelector('#loadFigures').innerHTML = '';
+        target.innerHTML = '<p class="muted">Cargando…</p>';
+        try {
+            load = await WmsService.initialLoad(pick.value);
+        } catch (error) {
+            target.innerHTML = `<p class="muted">${escapeHtml(errorText(error, 'No se pudo leer la carga inicial.'))}</p>`;
+            return;
+        }
+        const warehouse = chosen();
+        host.querySelector('#printTitle').textContent = `${facility.name} · ${warehouse.code} · ${warehouse.name} — `
+            + `carga inicial al ${new Date().toLocaleDateString('es-BO')}`;
+        host.querySelector('#loadFigures').innerHTML = figuresMarkup(load);
+        buttons.forEach((button) => { button.disabled = !load.lines.length; });
+        paint();
+    };
+
+    pick.addEventListener('change', () => {
+        selection.warehouse = pick.value;
+        read();
+    });
+    host.querySelectorAll('[data-show]').forEach((button) => button.addEventListener('click', () => {
+        show = button.dataset.show;
+        host.querySelectorAll('[data-show]').forEach((one) => {
+            const on = one === button;
+            one.setAttribute('aria-pressed', String(on));
+            one.classList.toggle('btn-primary', on);
+            one.classList.toggle('btn-ghost', !on);
+        });
+        paint();
+    }));
+    buttons[0].addEventListener('click', () => {
+        const warehouse = chosen();
+        downloadSheet(`carga_inicial_${warehouse.code}_${new Date().toLocaleDateString('en-CA')}.xlsx`, {
+            name: 'Carga inicial', headers: HEADERS, widths: WIDTHS, rows: rowsOf(load, show)
+        });
+    });
+    buttons[1].addEventListener('click', () => window.print());
+    await read();
+}
