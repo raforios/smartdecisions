@@ -54,8 +54,8 @@ def _found(
     units: float,
     **changes
 ):
-    data = FoundIn(label_id = _label(db, code), sku = 'NUT-GALL-40', lot = 'L-2611-07',
-                   units = units, **changes)
+    data = FoundIn(**{'label_id': _label(db, code), 'sku': 'NUT-GALL-40', 'lot': 'L-2611-07',
+                      'units': units, **changes})
     return wms_initial_load.register_found(db, CLIENT, data, WALKER)
 
 
@@ -101,12 +101,28 @@ def test_an_order_during_the_walk_takes_what_is_placed_and_then_what_is_to_place
         30, 20, 50, 0)
 
 
+def test_what_vender_did_not_send_is_registered_as_a_difference(db):
+    '''A lot and a product VENDER never sent: each found where it stands, all of it surplus.'''
+    _warehouse(db)
+    _load(db, 100)
+    other_lot = _found(db, 'A1P1R1N1', 8, lot = 'L-OTRO')
+    other_product = _found(db, 'A1P1R1N2', 3, sku = 'SAL-MIN-25', lot = None)
+
+    assert (other_lot.quantity, other_lot.to_place, other_lot.surplus) == (8, 0, 8)
+    assert (other_product.quantity, other_product.surplus) == (3, 3)
+    progress = wms_initial_load.initial_load(db, CLIENT, 1)
+    figures = {(one.sku, one.lot): (one.expected, one.found, one.surplus) for one in progress.lines}
+    assert figures == {
+        ('NUT-GALL-40', 'L-2611-07'): (100, 0, 0), ('NUT-GALL-40', 'L-OTRO'): (0, 8, 8),
+        ('SAL-MIN-25', None): (0, 3, 3)}
+
+
 def test_what_cannot_be_registered_is_refused(db):
     '''No initial load, no quantity, an unknown product or location.'''
     _warehouse(db)
     with pytest.raises(InvalidInputError) as no_load:
         _found(db, 'A1P1R1N1', 5)
-    assert no_load.value.detail == LoadError.NOT_IN_INITIAL_LOAD.value
+    assert no_load.value.detail == LoadError.NO_INITIAL_LOAD.value
     _load(db, 10)
     with pytest.raises(InvalidInputError) as nothing:
         _found(db, 'A1P1R1N1', 0)

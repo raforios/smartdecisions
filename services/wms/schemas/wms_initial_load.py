@@ -17,7 +17,7 @@ class LoadError(str, Enum):
     '''
         Why something found could not be registered.
     '''
-    NOT_IN_INITIAL_LOAD = 'NOT_IN_INITIAL_LOAD'
+    NO_INITIAL_LOAD = 'NO_INITIAL_LOAD'
     QUANTITY_REQUIRED = 'QUANTITY_REQUIRED'
 
 

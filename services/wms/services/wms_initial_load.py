@@ -241,7 +241,7 @@ def register_found(
         Raises:
             RegisterNotFoundError: LOCATION_NOT_FOUND, also in a facility the
                 caller does not see, or PRODUCT_NOT_FOUND.
-            InvalidInputError: NOT_IN_INITIAL_LOAD when VENDER sent no
+            InvalidInputError: NO_INITIAL_LOAD when VENDER sent no
                 initial load for the warehouse, QUANTITY_REQUIRED.
     '''
     warehouse, spot = find_spot(db, client, data.label_id)
@@ -252,7 +252,7 @@ def register_found(
         raise RegisterNotFoundError(detail = MoveError.PRODUCT_NOT_FOUND.value)
     lines = load_lines(db, client, warehouse.vender_warehouse_id)
     if not lines:
-        raise InvalidInputError(detail = LoadError.NOT_IN_INITIAL_LOAD.value)
+        raise InvalidInputError(detail = LoadError.NO_INITIAL_LOAD.value)
     quantity = round(data.packages * product.factor + data.units, 3)
     if quantity <= _EPSILON:
         raise InvalidInputError(detail = LoadError.QUANTITY_REQUIRED.value)
