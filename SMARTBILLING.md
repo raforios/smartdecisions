@@ -133,6 +133,21 @@ venta o de la devolución abierta; aviso al comprador por correo.
 
 ## Pendiente para retomar
 
+**Primero, al terminar el WMS** (Rafael, 27-nov-2026), en este orden:
+
+- **Emitir en dos tiempos**, aprobado y en pausa (arriba, en «Estado
+  actual»).
+- **COMMERCIAL y FINANCE a PostgreSQL.** Lo decidido el 10-nov para los
+  cuatro servicios transaccionales (`CLAUDE.md` §4): hoy sólo WMS y BILLING
+  están en la instancia RDS compartida; COMMERCIAL y FINANCE siguen en
+  DynamoDB (datos y parámetros). Sus bases y usuarios `commercial` y
+  `finance` ya existen en la instancia. COMMERCIAL es el reflejo de BILLING
+  por la cola SQS (ventas, productos, compras, stock) y FINANCE recibe lo
+  suyo: con transacciones, una venta y sus líneas entran enteras o no
+  entran. Al pasar, toman la siembra de parámetros al arrancar
+  (`seed_service_parameters`, igual que WMS y BILLING) y sus migraciones con
+  Alembic.
+
 1. **CAFC del piloto** con el NIT de Rafael. Antes de pedirlo afuera, releer todos
    los manuales y PDFs que ya tenemos. Rafael irá al SIN la semana del 2-nov.
    Con el CAFC, probar la transcripción y el envío en el piloto.
