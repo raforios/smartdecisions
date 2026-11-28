@@ -84,7 +84,7 @@ límite de tasa.
 - **El `.env` es configuración** (entorno, Lambda, tablas, URLs, timeouts),
   nunca valores de cálculo. **Cada servicio guarda sus parámetros en sus
   tablas:** `<servicio>_parameters` (iguales para todas las empresas, bloque
-  SERVICE PARAMETERS de `utils.py`, definidos en `docs/parametros.md`) y la
+  SERVICE PARAMETERS en `core/service_parameters.py`, definidos en `docs/parametros.md`) y la
   tabla de cada empresa. Ningún servicio depende de otro para arrancar
   (Rafael, 24-oct-2026).
 - **Un cálculo común vive una sola vez, en ML_FUNCTIONS**: las proyecciones de
@@ -245,7 +245,7 @@ Falta que Rafael despliegue los 10.
   y servicios, devoluciones, compras, inventario inicial y final
   reconstruido desde el stock de hoy. Cuentas en `billing_parameters`
   (`BILLING_FINANCE_*`, sembradas). Cola `finance-live-requests.fifo`;
-  bloque estándar QUEUED REQUESTS en `utils.py` de COMMERCIAL y FINANCE.
+  bloque estándar QUEUED REQUESTS en `core/queued_requests.py` de COMMERCIAL y FINANCE.
   FINANCE acepta por la cola a cualquier usuario de la empresa (Rafael,
   8-nov); la carga directa sigue siendo del gerente. El inventario se
   valora sin el IVA de las compras con factura, como FINANCE.

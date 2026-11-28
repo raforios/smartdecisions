@@ -28,7 +28,7 @@ PRODUCT_SERVICES = (
 BOILERPLATE = {'api_exceptions.py', 'crud.py', 'crud_dydb.py', 'db_connection.py',
                'db_connection_dydb.py',
                'environment.py', 'exceptions.py', 'logger_config.py', 'security.py',
-               'utils.py'}
+               'utils.py', 'service_parameters.py', 'files_client.py', 'queued_requests.py'}
 SPLIT_AT = 800
 LINT_TARGETS = ('core', 'services', 'controllers', 'routes', 'schemas', 'tests')
 

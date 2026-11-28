@@ -10,7 +10,7 @@
 
 from boto3.resources.base import ServiceResource
 
-from core.utils import load_parameters
+from core.service_parameters import load_parameters
 from core.logger_config import custom_logger as logger
 from models.localization import (
     ExecutedPointItem,

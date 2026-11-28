@@ -22,7 +22,7 @@ import re
 from datetime import date as date_type, timedelta
 from typing import Any
 
-from core.utils import load_parameters
+from core.service_parameters import load_parameters
 from core.exceptions import (
     InvalidInputError,
     ResourceNotFoundError,

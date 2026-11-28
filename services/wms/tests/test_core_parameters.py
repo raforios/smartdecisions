@@ -8,7 +8,7 @@
 from sqlalchemy import select
 
 from core.db_connection import ENGINE
-from core.utils import seed_service_parameters
+from core.service_parameters import seed_service_parameters
 from models.wms import Parameter
 from tests.layout_fixtures import _database  # pylint: disable=unused-import
 

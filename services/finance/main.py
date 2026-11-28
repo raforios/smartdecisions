@@ -21,7 +21,7 @@ from core.api_exceptions import setup_exception_handlers
 from core.security import require_roles
 from core.environment import load_and_validate_env_vars
 from core.logger_config import custom_logger as logger
-from core.utils import serve_queued
+from core.queued_requests import serve_queued
 from routes.entries import router as entries_router
 from routes.finance import router as finance_router
 from routes.report import router as report_router
@@ -275,7 +275,7 @@ if __name__ == '__main__':
 # Lambda entry point: every invocation comes from API Gateway.
 # The Lambda answers two kinds of caller: API Gateway's HTTP events, and the
 # records of the FIFO queue SmartBilling fills, each one an HTTP request kept
-# for later (the QUEUED REQUESTS block of `core/utils.py`).
+# for later (`core/queued_requests.py`).
 _asgi_handler = Mangum(app)
 
 

@@ -27,9 +27,9 @@ _SPEC.loader.exec_module(_DOCUMENT)
 # them on import: no AWS and no simulated table. That is why the service's
 # modules are imported here, after the values, and not with the others.
 # pylint: disable=wrong-import-position,ungrouped-imports
-from core import utils as _utils
+from core import service_parameters as _service_parameters
 
-_utils._SERVICE_PARAMETERS.update(_DOCUMENT.values('quotes'))  # pylint: disable=protected-access
+_service_parameters._SERVICE_PARAMETERS.update(_DOCUMENT.values('quotes'))  # pylint: disable=protected-access
 
 from models.quotes import USD, ExchangeRateItem  # noqa: E402
 from services import bcb_source, factors, quotes, rate_forecast  # noqa: E402

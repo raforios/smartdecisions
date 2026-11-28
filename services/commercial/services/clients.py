@@ -23,7 +23,7 @@ import pandas as pd
 from boto3.resources.base import ServiceResource
 
 from core.crud import find_item_by_key, query_by_partition
-from core.utils import load_parameters
+from core.service_parameters import load_parameters
 from core.environment import load_and_validate_env_vars
 from core.exceptions import ResourceNotFoundError
 from core.logger_config import custom_logger as logger

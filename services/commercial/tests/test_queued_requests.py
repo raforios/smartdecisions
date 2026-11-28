@@ -7,7 +7,7 @@ import asyncio
 import json
 
 import main
-from core import utils
+from core import queued_requests
 
 LIVE_PATH = '/v1/commercial/sales/live'
 
@@ -17,7 +17,8 @@ def _record(
     authorization: str
 ) -> dict:
     '''One SQS record carrying a queued live sale.'''
-    return {'messageId': message_id, 'eventSource': utils.QUEUE_SOURCE, 'body': json.dumps({
+    source = queued_requests.QUEUE_SOURCE
+    return {'messageId': message_id, 'eventSource': source, 'body': json.dumps({
         'path': LIVE_PATH, 'authorization': authorization,
         'body': {'rows': [{'date': '2026-11-06', 'order_id': 'A-1', 'product_name': 'Leche',
                            'quantity': 1}]}})}
@@ -60,9 +61,9 @@ def test_an_http_event_goes_to_mangum_untouched(monkeypatch):
 
 def test_a_queued_correction_is_served_with_its_method():
     '''A PATCH kept in the queue reaches the PATCH route, refused only for its token.'''
-    record = {'messageId': 'm-9', 'eventSource': utils.QUEUE_SOURCE, 'body': json.dumps({
+    record = {'messageId': 'm-9', 'eventSource': queued_requests.QUEUE_SOURCE, 'body': json.dumps({
         'method': 'PATCH', 'path': '/v1/commercial/products/SKU-1',
         'authorization': 'Bearer forged', 'body': {'category': 'Vitaminas'}})}
     asyncio.set_event_loop(asyncio.new_event_loop())
-    answer = main._asgi_handler(utils.queued_request(record), None) # pylint: disable=protected-access
+    answer = main._asgi_handler(queued_requests.queued_request(record), None) # pylint: disable=protected-access
     assert answer['statusCode'] == 401

@@ -1,6 +1,6 @@
 '''
     Tests for the business values read from the service's parameters table
-    (the SERVICE PARAMETERS block of `core/utils.py`).
+    (`core/service_parameters.py`).
 
     The table was seeded in moto from `docs/parametros.md` before the modules
     were imported (tests/conftest.py); here the reading itself is tested.
@@ -9,8 +9,9 @@ from decimal import Decimal
 
 import pytest
 
-from core import utils
-from core.utils import load_parameters
+
+from core import service_parameters
+from core.service_parameters import load_parameters
 
 
 def test_the_values_come_typed_from_the_table():
@@ -27,7 +28,7 @@ def test_a_missing_value_stops_the_service():
 
 def test_a_whole_number_must_be_whole(monkeypatch: pytest.MonkeyPatch):
     '''2.5 days is refused where the module counts whole days.'''
-    monkeypatch.setitem(utils._SERVICE_PARAMETERS, 'HALF', Decimal('2.5')) # pylint: disable=protected-access
+    monkeypatch.setitem(service_parameters._SERVICE_PARAMETERS, 'HALF', Decimal('2.5')) # pylint: disable=protected-access
     with pytest.raises(ValueError, match = 'whole number'):
         load_parameters({'HALF': int})
 
@@ -57,5 +58,5 @@ def test_the_table_is_read_page_by_page(monkeypatch: pytest.MonkeyPatch):
             '''The table.'''
             return _Table()
 
-    monkeypatch.setattr(utils.boto3, 'resource', lambda service: _Resource())
-    assert utils._read_service_parameters() == {'A': 1, 'B': 'x'}  # pylint: disable=protected-access
+    monkeypatch.setattr(service_parameters.boto3, 'resource', lambda service: _Resource())
+    assert service_parameters._read_service_parameters() == {'A': 1, 'B': 'x'}  # pylint: disable=protected-access

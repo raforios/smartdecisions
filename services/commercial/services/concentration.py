@@ -17,7 +17,7 @@
 
 import pandas as pd
 
-from core.utils import load_parameters
+from core.service_parameters import load_parameters
 from core.logger_config import custom_logger as logger
 from schemas.analytics import ClientConcentration, ConcentrationBlock
 from services.analytics_utils import (

@@ -8,7 +8,7 @@ from typing import Any
 
 import requests
 
-from core.utils import load_parameters
+from core.service_parameters import load_parameters
 from core.exceptions import ServiceUnavailableError
 from core.logger_config import custom_logger as logger
 from core.utils import API_URL, REQUEST_TIMEOUT_SECONDS

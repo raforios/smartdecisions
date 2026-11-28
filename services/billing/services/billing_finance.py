@@ -30,7 +30,8 @@ from sqlalchemy.orm import Session
 from fastapi import Request
 
 from core.environment import load_and_validate_env_vars
-from core.utils import get_current_time_gmt, load_parameters
+from core.utils import get_current_time_gmt
+from core.service_parameters import load_parameters
 from schemas.billing import ProductUnit, SaleStatus
 from services.billing import (
     MONEY_DECIMALS,

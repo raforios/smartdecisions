@@ -21,7 +21,7 @@ import pandas as pd
 import requests
 from pydantic import BaseModel
 
-from core.utils import load_parameters
+from core.service_parameters import load_parameters
 from core.environment import load_and_validate_env_vars
 from core.exceptions import ServiceUnavailableError
 from core.logger_config import custom_logger as logger

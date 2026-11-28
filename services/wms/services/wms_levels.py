@@ -10,7 +10,7 @@ from collections import defaultdict
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from core.utils import load_parameters
+from core.service_parameters import load_parameters
 from models.wms import Warehouse
 from models.wms_inbound import Product
 from models.wms_stock import Movement

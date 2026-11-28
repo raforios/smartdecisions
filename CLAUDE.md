@@ -97,7 +97,12 @@ nombrados por funcionalidad.
 2. **El boilerplate es contrato.** `core/api_exceptions.py`, `crud.py`,
    `db_connection.py`, `environment.py`, `exceptions.py`, `logger_config.py`,
    `security.py` y `utils.py` no se modifican sin consulta; si se autoriza una
-   adición, va al final del archivo.
+   adición, va al final del archivo. Los bloques estándar viven cada uno en su
+   archivo de `core/` (Rafael, 28-nov-2026), igual en cada servicio que lo
+   usa y también contrato: `service_parameters.py` (SERVICE PARAMETERS y, en
+   PostgreSQL, su siembra al arrancar), `files_client.py` (FILES) y
+   `queued_requests.py` (QUEUED REQUESTS). `utils.py` queda con lo común:
+   la hora, el codificador y los decoradores de EVENTS.
    - **Los seis servicios con el boilerplate común** (COMMERCIAL,
      MINING_ANALYSIS, QUOTES, BILLING y FINANCE, y el base AI) tienen el
      **mismo boilerplate con las mismas funciones** (Rafael, 19-oct-2026;
@@ -164,8 +169,8 @@ no guarda nada. La red y la instancia las crea `services/ci/api/create_private_n
   TRADE y LOCALIZATION, nunca en el `.env`. Las tablas las crea SQLAlchemy al
   arrancar (`Base.metadata.create_all` en el `lifespan`). **Los parámetros
   nuevos los carga el propio servicio al arrancar** (Rafael, 27-nov-2026,
-  opción A): `seed_service_parameters`, al final de `core/utils.py` e igual
-  en WMS y BILLING, inserta los códigos de `models/<servicio>_parameters.sql`
+  opción A): `seed_service_parameters`, en `core/service_parameters.py` e
+  igual en WMS y BILLING, inserta los códigos de `models/<servicio>_parameters.sql`
   que la tabla no tiene, sin reescribir ninguno. Cambiar el valor de uno que
   ya existe sigue siendo un acto aparte: el mismo archivo con `psql` por el
   túnel de Session Manager (`services/ci/api/README.md` §9).
@@ -222,8 +227,8 @@ de un servicio llevan su prefijo (`commercial_*`).
      (Rafael, 24-oct-2026): los que no cambian
      por empresa, en su tabla `<servicio>_parameters`; los que cambian, en
      otra tabla del servicio que asocia el parámetro a la empresa. Se leen
-     con `load_parameters` del bloque estándar SERVICE PARAMETERS, al final
-     de `core/utils.py` e idéntico en cada servicio que lo usa. La
+     con `load_parameters` del bloque estándar SERVICE PARAMETERS, en
+     `core/service_parameters.py` e idéntico en cada servicio que lo usa. La
      definición única es `docs/parametros.md`; la siembra,
      `tools/seeds/seed_service_parameters.py`.
    - En el código se quedan sólo las constantes físicas y las conversiones de
@@ -312,11 +317,11 @@ archivo grande se entrega como archivo, con una URL firmada de FILES
 (`download_file_bytes`), nunca leyendo el bucket por cuenta propia.
 
 Se agrega **sólo al servicio que lo necesita**, no a todos por simetría.
-**El bloque estándar vive al final de `services/finance/core/utils.py`**
-(aprobado por Rafael el 16-oct-2026), con sus códigos en
-`schemas/files.py`: leer, guardar y borrar un archivo a través de FILES,
-reenviando el token del que llama. Se copia tal cual al final del `utils.py`
-del servicio que carga archivos. **No acopla nada:** habla sólo con FILES, y
+**El bloque estándar vive en `services/finance/core/files_client.py`**
+(aprobado por Rafael el 16-oct-2026; en su propio archivo desde el
+28-nov-2026), con sus códigos en `schemas/files.py`: leer, guardar y borrar
+un archivo a través de FILES, reenviando el token del que llama. Se copia
+tal cual al `core/` del servicio que carga archivos. **No acopla nada:** habla sólo con FILES, y
 la validación de las filas es del servicio, nunca del bloque.
 
 Las plantillas que el cliente descarga son **archivos estáticos** en S3, no se

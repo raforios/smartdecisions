@@ -19,7 +19,8 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import InvalidInputError
 from core.logger_config import custom_logger as logger
-from core.utils import delete_stored_file, get_current_time_gmt, read_file_rows
+from core.utils import get_current_time_gmt
+from core.files_client import delete_stored_file, read_file_rows
 from models.wms_inbound import Product, Supplier
 from schemas.wms_inbound import (
     CATALOG_HEADER_TO_FIELD,

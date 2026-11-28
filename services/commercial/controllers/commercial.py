@@ -7,7 +7,8 @@ from boto3.resources.base import ServiceResource
 from fastapi import Request
 
 from core.exceptions import ResourceNotFoundError
-from core.utils import audit_event, delete_stored_file, handle_service_errors
+from core.utils import audit_event, handle_service_errors
+from core.files_client import delete_stored_file
 from controllers.common import (
     dataset_with_content,
     store_new_or_known,

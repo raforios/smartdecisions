@@ -12,7 +12,7 @@ from fastapi import (
 from boto3.resources.base import ServiceResource
 from core.logger_config import custom_logger as logger
 from core.db_connection import GET_DB_DEPENDENCY
-from core.utils import load_parameters
+from core.service_parameters import load_parameters
 from core.security import require_roles
 from routes.market import MINERALS_ROLES
 from controllers.mining_analysis import (

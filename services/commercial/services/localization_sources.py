@@ -29,7 +29,7 @@ import pandas as pd
 from boto3.resources.base import ServiceResource
 from pydantic import ValidationError
 
-from core.utils import load_parameters
+from core.service_parameters import load_parameters
 from core.exceptions import InvalidInputError, RegisterAlreadyExistsError
 from core.logger_config import custom_logger as logger
 from models.localization import (

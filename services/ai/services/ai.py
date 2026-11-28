@@ -31,11 +31,8 @@ from core.exceptions import (
     ServiceUnavailableError
 )
 from core.logger_config import custom_logger as logger
-from core.utils import (
-    get_current_time_gmt,
-    handle_service_errors,
-    load_parameters
-)
+from core.utils import get_current_time_gmt, handle_service_errors
+from core.service_parameters import load_parameters
 from models.ai import ExplanationItem, PromptItem
 from schemas.ai import AIError, PromptCaller
 from services.ai_utils import (

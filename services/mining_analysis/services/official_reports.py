@@ -14,7 +14,7 @@ from typing import Any
 
 from boto3.resources.base import ServiceResource
 
-from core.utils import load_parameters
+from core.service_parameters import load_parameters
 from core.exceptions import InvalidInputError
 from core.logger_config import custom_logger as logger
 from core.utils import handle_service_errors

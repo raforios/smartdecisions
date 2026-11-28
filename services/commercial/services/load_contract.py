@@ -20,7 +20,7 @@ import pandas as pd
 import pandera.pandas as pa
 from pandera.errors import SchemaErrors
 
-from core.utils import load_parameters
+from core.service_parameters import load_parameters
 from core.logger_config import custom_logger as logger
 from schemas.commercial import (
     CLIENT_COLUMNS,

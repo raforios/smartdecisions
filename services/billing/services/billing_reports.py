@@ -15,7 +15,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from core.utils import load_parameters
+from core.service_parameters import load_parameters
 from schemas.billing import SaleStatus
 from schemas.billing_reports import (
     BillingDashboard,

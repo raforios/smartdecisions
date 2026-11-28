@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from core.db_connection import TIMEZONE
 from core.exceptions import InvalidInputError
 from core.logger_config import custom_logger as logger
-from core.utils import load_parameters
+from core.service_parameters import load_parameters
 from models.wms import ClientParameter, Facility, Warehouse
 from models.wms_inbound import InboundRequest, Lot
 from models.wms_layout import Element, ElementLevel

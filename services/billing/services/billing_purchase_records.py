@@ -11,7 +11,8 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.utils import get_current_time_gmt, load_parameters
+from core.utils import get_current_time_gmt
+from core.service_parameters import load_parameters
 from models.billing import Shop
 from models.billing_columns import stored_time
 from models.billing_inventory import InventoryMovement, Lot, Purchase

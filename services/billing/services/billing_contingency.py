@@ -27,7 +27,8 @@ from fastapi import HTTPException
 
 from core.exceptions import RegisterNotFoundError, ServiceUnavailableError
 from core.logger_config import custom_logger as logger
-from core.utils import get_current_time_gmt, load_parameters
+from core.utils import get_current_time_gmt
+from core.service_parameters import load_parameters
 from models.billing_records import SALE_SORT_KEY
 from schemas.billing import BillingError
 from schemas.billing_siat import (

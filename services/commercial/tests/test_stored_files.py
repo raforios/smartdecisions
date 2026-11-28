@@ -9,6 +9,8 @@ import pandas as pd
 import pytest
 
 from core import utils
+
+from core import files_client
 from core.exceptions import ServiceUnavailableError
 from services import commercial_utils
 
@@ -59,8 +61,8 @@ def test_a_stored_file_comes_through_the_url_files_signs(monkeypatch: pytest.Mon
                                    'expires_in': 300})
         return _Response(200, content = b'order_id,total_amount\nF-1,10\nF-2,5\n')
 
-    monkeypatch.setattr(utils, 'API_URL', 'https://api.test')
-    monkeypatch.setattr(utils, 'BUCKET_NAME', 'bucket')
+    monkeypatch.setattr(files_client, 'API_URL', 'https://api.test')
+    monkeypatch.setattr(files_client, 'BUCKET_NAME', 'bucket')
     monkeypatch.setattr(utils.req, 'get', _get)
 
     frame = commercial_utils.read_stored_frame('commercial/normalized/ventas.csv', 'Bearer t')
@@ -81,12 +83,12 @@ def test_a_bucket_that_does_not_answer_is_unavailable(monkeypatch: pytest.Monkey
             return _Response(200, {'url': 'https://bucket/signed'})
         return _Response(403)
 
-    monkeypatch.setattr(utils, 'API_URL', 'https://api.test')
-    monkeypatch.setattr(utils, 'BUCKET_NAME', 'bucket')
+    monkeypatch.setattr(files_client, 'API_URL', 'https://api.test')
+    monkeypatch.setattr(files_client, 'BUCKET_NAME', 'bucket')
     monkeypatch.setattr(utils.req, 'get', _get)
 
     with pytest.raises(ServiceUnavailableError) as raised:
-        utils.download_file_bytes('k.csv', 'Bearer t')
+        files_client.download_file_bytes('k.csv', 'Bearer t')
     assert raised.value.detail == 'FILES_SERVICE_UNREACHABLE'
 
 
@@ -113,12 +115,12 @@ def test_a_stored_frame_goes_up_through_the_url_files_signs(monkeypatch: pytest.
         calls.append(('put', url, kwargs['headers']['Content-Type'], len(kwargs['data'])))
         return _Response(200)
 
-    monkeypatch.setattr(utils, 'API_URL', 'https://api.test')
-    monkeypatch.setattr(utils, 'BUCKET_NAME', 'bucket')
+    monkeypatch.setattr(files_client, 'API_URL', 'https://api.test')
+    monkeypatch.setattr(files_client, 'BUCKET_NAME', 'bucket')
     monkeypatch.setattr(utils.req, 'post', _post)
     monkeypatch.setattr(utils.req, 'put', _put)
 
-    stored = utils.store_file('commercial/normalized/x.csv', b'a,b\n1,2\n', 'Bearer t')
+    stored = files_client.store_file('commercial/normalized/x.csv', b'a,b\n1,2\n', 'Bearer t')
 
     assert stored == 'commercial/normalized/x.csv'
     assert calls == [

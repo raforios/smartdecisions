@@ -1,10 +1,11 @@
 '''
     Tests for the business values read from the service's parameters table
-    (the SERVICE PARAMETERS block of `core/utils.py`).
+    (`core/service_parameters.py`).
 '''
 import pytest
 
-from core import utils
+
+from core import service_parameters
 
 
 def test_the_table_is_read_page_by_page(monkeypatch: pytest.MonkeyPatch):
@@ -32,5 +33,5 @@ def test_the_table_is_read_page_by_page(monkeypatch: pytest.MonkeyPatch):
             '''The table.'''
             return _Table()
 
-    monkeypatch.setattr(utils.boto3, 'resource', lambda service: _Resource())
-    assert utils._read_service_parameters() == {'A': 1, 'B': 'x'}  # pylint: disable=protected-access
+    monkeypatch.setattr(service_parameters.boto3, 'resource', lambda service: _Resource())
+    assert service_parameters._read_service_parameters() == {'A': 1, 'B': 'x'}  # pylint: disable=protected-access

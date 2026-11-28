@@ -33,5 +33,5 @@ if CONFIGURED:
     _DOCUMENT = importlib.util.module_from_spec(_SPEC)
     _SPEC.loader.exec_module(_DOCUMENT)
     # pylint: disable-next=wrong-import-position
-    from core import utils as _utils
-    _utils._SERVICE_PARAMETERS.update(_DOCUMENT.values('ai'))  # pylint: disable=protected-access
+    from core import service_parameters as _service_parameters
+    _service_parameters._SERVICE_PARAMETERS.update(_DOCUMENT.values('ai'))  # pylint: disable=protected-access

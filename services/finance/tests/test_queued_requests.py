@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from jose import jwt
 
 import main
-from core import security, utils
+from core import queued_requests, security
 from routes import entries as entries_routes
 from schemas.entries import LoadChannel, LoadFlow, LoadResultSchema
 
@@ -22,7 +22,8 @@ def _record(
     authorization: str
 ) -> dict:
     '''One SQS record carrying a queued load.'''
-    return {'messageId': message_id, 'eventSource': utils.QUEUE_SOURCE, 'body': json.dumps({
+    source = queued_requests.QUEUE_SOURCE
+    return {'messageId': message_id, 'eventSource': source, 'body': json.dumps({
         'path': LOADS_PATH, 'authorization': authorization,
         'body': {'flow': 'PROCESSED', 'rows': [{'date': '2026-11', 'periodicity': 'MONTHLY',
                                                 'account_code': '4.1.05', 'amount': 10}]}})}

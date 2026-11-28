@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import ForbiddenError, InvalidInputError, RegisterNotFoundError
 from core.logger_config import custom_logger as logger
-from core.utils import load_parameters
+from core.service_parameters import load_parameters
 from models.wms import ClientParameter, Facility, FacilityMember, Warehouse
 from schemas.wms import Brand, CallerOut, FacilityRole, MemberIn, MemberOut, MembersResponse
 from schemas.wms import WmsError

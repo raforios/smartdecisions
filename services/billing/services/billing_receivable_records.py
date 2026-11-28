@@ -15,7 +15,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.utils import load_parameters
+from core.service_parameters import load_parameters
 from models.billing_cash import Collection, Installment, InstallmentAdjustment, Receivable
 from models.billing_sales import CreditNote, Sale
 from schemas.billing import PaymentMethod, SaleStatus

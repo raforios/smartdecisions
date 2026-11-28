@@ -17,7 +17,7 @@ from boto3.dynamodb.conditions import Attr
 from boto3.resources.base import ServiceResource
 
 from core.crud import create_item
-from core.utils import load_parameters
+from core.service_parameters import load_parameters
 from core.environment import load_and_validate_env_vars
 from core.exceptions import (
     InvalidInputError,

@@ -15,7 +15,7 @@ from typing import Any
 
 import pandas as pd
 
-from core.utils import load_parameters
+from core.service_parameters import load_parameters
 from schemas.analytics import (
     KpiCard,
     MarginAlert,

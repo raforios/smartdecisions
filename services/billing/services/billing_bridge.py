@@ -36,7 +36,8 @@ from fastapi import Request
 from core.environment import load_and_validate_env_vars
 from core.exceptions import RegisterNotFoundError
 from core.logger_config import custom_logger as logger
-from core.utils import get_current_time_gmt, load_parameters
+from core.utils import get_current_time_gmt
+from core.service_parameters import load_parameters
 from schemas.billing import PaymentMethod, ProductOut, PurchaseNoteOut, SaleNoteOut, SaleStatus
 from schemas.billing_returns import CreditNoteOut
 from schemas.billing_siat import InvoiceState, SiatCatalog

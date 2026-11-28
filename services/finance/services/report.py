@@ -19,7 +19,7 @@ from typing import Any
 from boto3.resources.base import ServiceResource
 from pydantic import BaseModel, ConfigDict
 
-from core.utils import load_parameters
+from core.service_parameters import load_parameters
 from schemas.entries import EntrySchema, LoadFlow, Periodicity
 from schemas.finance import AccountType
 from schemas.report import (

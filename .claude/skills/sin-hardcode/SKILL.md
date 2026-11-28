@@ -40,7 +40,7 @@ cd services/$1
 
 # Respaldos en el código
 grep -rn "\] or [0-9'\"]" services/*.py controllers/*.py routes/*.py \
-  | grep -v 'utils.py\|environment.py'
+  | grep -v 'utils.py\|environment.py\|service_parameters.py\|files_client.py\|queued_requests.py'
 
 # Valores por defecto en firmas
 grep -rnE ": int = [0-9]|: float = [0-9]|: bool = (True|False)" \

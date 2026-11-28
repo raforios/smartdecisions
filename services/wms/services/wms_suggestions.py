@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from core.utils import load_parameters
+from core.service_parameters import load_parameters
 from models.wms_inbound import Lot, Product
 from schemas.wms_stock import Suggestion, SuggestionKind, SuggestionsResponse
 from services.wms import find_warehouse

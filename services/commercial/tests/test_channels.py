@@ -14,7 +14,7 @@ import pandas as pd
 import pytest
 from fastapi import HTTPException
 
-from core.utils import DEFAULT_BUCKET_PATH
+from core.files_client import DEFAULT_BUCKET_PATH
 from controllers import channels
 from controllers import common
 from controllers import sales_load

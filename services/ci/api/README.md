@@ -566,7 +566,7 @@ por eso se llaman `terraform-…`. Un túnel sin tráfico se cierra solo a los
    LOCALIZATION y TRADE; no se crean a mano.
 
 4. **Los parámetros nuevos los carga el servicio al arrancar**:
-   `seed_service_parameters` (al final de `core/utils.py`) inserta los
+   `seed_service_parameters` (en `core/service_parameters.py`) inserta los
    códigos de `models/<servicio>_parameters.sql` que la tabla no tiene,
    antes de leerla, y nunca reescribe uno que ya está. Un despliegue que
    trae un parámetro nuevo ya no pide ningún paso a mano. Sólo para

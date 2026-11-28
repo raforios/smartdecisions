@@ -25,12 +25,8 @@ from boto3.resources.base import ServiceResource
 from core.environment import load_and_validate_env_vars
 from core.exceptions import InvalidInputError, ResourceNotFoundError
 from core.logger_config import custom_logger as logger
-from core.utils import (
-    TARGET_TIMEZONE,
-    delete_stored_file,
-    get_current_time_gmt,
-    read_file_rows
-)
+from core.utils import TARGET_TIMEZONE, get_current_time_gmt
+from core.files_client import delete_stored_file, read_file_rows
 from models.finance import EntryItem, LoadItem
 from schemas.entries import (
     HEADER_TO_FIELD,

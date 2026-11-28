@@ -20,11 +20,11 @@ from boto3.resources.base import ServiceResource
 from fastapi import Request
 from pydantic import BaseModel
 
-from core.utils import load_parameters
+from core.service_parameters import load_parameters
 from core.environment import load_and_validate_env_vars
 from core.exceptions import ResourceNotFoundError, ServiceUnavailableError
 from core.logger_config import custom_logger as logger
-from core.utils import DEFAULT_BUCKET_PATH, delete_stored_file, store_file
+from core.files_client import DEFAULT_BUCKET_PATH, delete_stored_file, store_file
 from schemas.commercial import (
     TEMPLATE_VERSION,
     IngestError,

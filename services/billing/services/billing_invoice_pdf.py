@@ -20,7 +20,7 @@ from typing import Final
 import segno
 from fpdf import FPDF
 
-from core.utils import load_parameters
+from core.service_parameters import load_parameters
 from schemas.billing import BillingSettings, Buyer, SaleLineOut, SaleNoteOut, SaleStatus
 from schemas.billing_siat import SaleInvoice
 from services.billing_invoicing import QR_ERROR_CORRECTION, invoice_lines

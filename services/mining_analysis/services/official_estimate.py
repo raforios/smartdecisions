@@ -12,7 +12,7 @@ from datetime import date as date_type
 
 from boto3.resources.base import ServiceResource
 
-from core.utils import load_parameters
+from core.service_parameters import load_parameters
 from core.exceptions import InvalidInputError, RegisterNotFoundError
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt

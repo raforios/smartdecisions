@@ -26,10 +26,10 @@ PARAMETERS_DOCUMENT = _DOCUMENT
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.sql.functions import now
 
-from core import utils as _utils
+from core import service_parameters as _service_parameters
 from core.db_connection import TIMEZONE
 
-_utils._SERVICE_PARAMETERS.update(_DOCUMENT.values('billing'))  # pylint: disable=protected-access
+_service_parameters._SERVICE_PARAMETERS.update(_DOCUMENT.values('billing'))  # pylint: disable=protected-access
 
 
 # pylint: enable=wrong-import-position,ungrouped-imports

@@ -19,7 +19,7 @@ from core.security import (
     require_roles,
     resolve_owner
 )
-from core.utils import is_queued
+from core.queued_requests import is_queued
 from controllers.entries import (
     delete_entry_controller,
     delete_period_controller,

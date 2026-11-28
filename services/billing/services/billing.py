@@ -14,7 +14,8 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import RegisterAlreadyExistsError, RegisterNotFoundError
 from core.logger_config import custom_logger as logger
-from core.utils import get_current_time_gmt, load_parameters
+from core.utils import get_current_time_gmt
+from core.service_parameters import load_parameters
 from models.billing import Branch, PointOfSale, Shop
 from models.billing_catalog import Product
 from schemas.billing import (

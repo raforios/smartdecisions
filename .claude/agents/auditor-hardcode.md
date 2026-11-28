@@ -36,7 +36,7 @@ punto de partida:
 
 | Patrón | Qué delata |
 |---|---|
-| `\] or [0-9'"]` | Respaldo en el código a una variable de entorno. Ignora `utils.py` y `environment.py`. |
+| `\] or [0-9'"]` | Respaldo en el código a una variable de entorno. Ignora `utils.py`, `environment.py` y los bloques estándar de `core/` (`service_parameters.py`, `files_client.py`, `queued_requests.py`). |
 | `: int = [0-9]` · `: float = [0-9]` · `: bool = (True\|False)` | Valores por defecto en firmas. Descarta los que están dentro de `ge = ` o `le = `. |
 | `round\(.*, [0-9]\)` | Decimales elegidos en el código. |
 | `Query\([0-9]` | Literales en parámetros de FastAPI. |

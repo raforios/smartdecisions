@@ -9,7 +9,7 @@
     invoice (`billing_invoice_pdf.py`), whose pieces it uses, and every word on
     it is a parameter of `billing_parameters`.
 '''
-from core.utils import load_parameters
+from core.service_parameters import load_parameters
 from schemas.billing import BillingSettings, SaleLineOut, SaleNoteOut
 from schemas.billing_returns import CreditNoteOut
 from schemas.billing_siat import InvoiceState

@@ -20,7 +20,8 @@ from boto3.resources.base import ServiceResource
 from fastapi import Request
 from pydantic import BaseModel
 
-from core.utils import audit_event, delete_stored_file, handle_service_errors
+from core.utils import audit_event, handle_service_errors
+from core.files_client import delete_stored_file
 from controllers.collections import SPEC as COLLECTIONS
 from controllers.objectives import SPEC as OBJECTIVES
 from controllers.common import (

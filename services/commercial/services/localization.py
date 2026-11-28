@@ -17,7 +17,7 @@ from typing import Any
 from boto3.resources.base import ServiceResource
 
 from core.crud import get_item_by_key, put_unique_composite_item, query_by_partition
-from core.utils import load_parameters
+from core.service_parameters import load_parameters
 from core.environment import load_and_validate_env_vars
 from core.exceptions import (
     InvalidInputError,

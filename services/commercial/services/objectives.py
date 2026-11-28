@@ -23,7 +23,7 @@ from typing import Final
 
 import pandas as pd
 
-from core.utils import load_parameters
+from core.service_parameters import load_parameters
 from core.logger_config import custom_logger as logger
 from schemas.modules import AnalysisUnavailable
 from schemas.closed_options import PaymentTerms

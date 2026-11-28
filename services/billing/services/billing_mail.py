@@ -23,7 +23,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 from core.environment import load_and_validate_env_vars
 from core.logger_config import custom_logger as logger
-from core.utils import load_parameters
+from core.service_parameters import load_parameters
 from schemas.billing import BillingSettings, SaleNoteOut
 from schemas.billing_returns import CreditNoteOut
 from services.billing_credit_note_pdf import credit_note_pdf

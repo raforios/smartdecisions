@@ -23,7 +23,8 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import InvalidInputError, ServiceUnavailableError
 from core.logger_config import custom_logger as logger
-from core.utils import get_current_time_gmt, load_parameters
+from core.utils import get_current_time_gmt
+from core.service_parameters import load_parameters
 from schemas.billing import (
     EMISSION_OFFLINE,
     EMISSION_ONLINE,

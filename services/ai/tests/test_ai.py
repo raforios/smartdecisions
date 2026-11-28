@@ -14,7 +14,7 @@ import pytest
 
 from fastapi import HTTPException
 
-from core import utils
+from core import service_parameters
 from models.ai import PromptItem
 from schemas.ai import AIError, PromptCaller
 from services import ai, ai_utils
@@ -454,7 +454,7 @@ def test_settings_are_read_from_the_service_table():
 
 def test_a_missing_setting_stops_the_explanation(monkeypatch: pytest.MonkeyPatch):
     '''No value is invented: a missing one stops the explanation.'''
-    monkeypatch.delitem(utils._SERVICE_PARAMETERS, 'BEDROCK_TEMPERATURE') # pylint: disable=protected-access
+    monkeypatch.delitem(service_parameters._SERVICE_PARAMETERS, 'BEDROCK_TEMPERATURE') # pylint: disable=protected-access
     with pytest.raises(ValueError, match = 'BEDROCK_TEMPERATURE'):
         real_explain_settings()
 

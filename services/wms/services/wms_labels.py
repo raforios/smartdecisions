@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import InvalidInputError
 from core.logger_config import custom_logger as logger
-from core.utils import store_file
+from core.files_client import store_file
 from schemas.wms_layout import LabelFormat, LabelsIn, LabelsOut, LayoutError, LayoutOut
 from services.wms_layout import get_layout
 
