@@ -144,7 +144,8 @@ export function openingsLayer({ openings, outline, selectedId, numbers }) {
         outline.forEach((_, index) => {
             const side = wallOf(outline, index + 1);
             if (!side) return;
-            const where = pointOn(side, side.length / 2, 1.2);
+            // A quarter along the wall: a door added goes to its middle.
+            const where = pointOn(side, side.length / 4, 1.2);
             const label = node('text', { class: 'plan-wall-number', x: where.x, y: where.y });
             label.textContent = index + 1;
             layer.append(label);

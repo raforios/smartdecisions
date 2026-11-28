@@ -171,9 +171,11 @@ export async function mountWarehouse(host, { go, view }) {
         look: (item) => {
             if (item.entity === 'AISLE') {
                 const priority = priorities.get(item.id);
+                // Short on the plan, where a narrow aisle has no room; whole in its tooltip.
                 return { kind: 'aisle', fill: 'url(#aisleStripes)', stroke: 'var(--plan-aisle-line)',
-                         label: aisleLabel(item, coding), sub: priority ? `Prioridad ${priority}` : '',
-                         title: `${item.name} · ${metres(item.width_m)} × ${metres(item.length_m)}` };
+                         label: aisleLabel(item, coding), sub: priority ? `${priority}.º` : '',
+                         title: `${item.name} · ${metres(item.width_m)} × ${metres(item.length_m)}${priority
+                             ? ` · prioridad ${priority} de ${priorities.size}` : ''}` };
             }
             const type = typeOf(item);
             const code = codeOf(item);
@@ -594,9 +596,10 @@ export async function mountWarehouse(host, { go, view }) {
         panel.innerHTML = `
             <div class="recode-confirm" role="alertdialog" aria-labelledby="generateTitle">
                 <h3 id="generateTitle">Generar reemplaza todo lo que hay adentro</h3>
-                <p>Al guardar la propuesta se eliminan los ${aisles} pasillo${aisles === 1 ? '' : 's'} y
-                   ${elements} elemento${elements === 1 ? '' : 's'} de este almacén y quedan los generados.
-                   Las puertas y ventanas se quedan. Si descartas la propuesta, no se pierde nada.</p>
+                <p>Al guardar la propuesta se elimina lo que hay en este almacén (${[
+                       aisles ? `${aisles} pasillo${aisles === 1 ? '' : 's'}` : '',
+                       elements ? `${elements} elemento${elements === 1 ? '' : 's'}` : ''].filter(Boolean).join(' y ')})
+                   y quedan los generados. Las puertas y ventanas se quedan. Si descartas la propuesta, no se pierde nada.</p>
                 <div class="form-actions">
                     <button type="button" class="btn btn-cancel btn-small" data-btn-icon="close" id="generateCancel">Cancelar</button>
                     <button type="button" class="btn btn-delete btn-small" data-btn-icon="check" id="generateOk">Generar de todos modos</button>
