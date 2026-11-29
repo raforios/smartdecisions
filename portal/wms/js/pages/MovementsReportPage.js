@@ -135,14 +135,16 @@ export async function mountMovementsReport(host) {
                 <label class="field"><span>Producto</span>
                     <input type="search" name="product" placeholder="Código o nombre" maxlength="60"></label>
             </form>
+        </section>
+        ${chartBox('reportTopChart', `Los ${TOP} productos con más movimiento (u.)`)}
+        <section class="card">
             <div class="form-actions">
                 ${Object.entries(VIEWS).map(([id, one]) => `<button type="button" class="btn ${id === view ? 'btn-primary' : 'btn-ghost'}"
                     data-view="${id}" aria-pressed="${id === view}">${one.label}</button>`).join('')}
                 <button type="button" class="btn btn-secondary" data-btn-icon="download" id="downloadExcel" disabled>Descargar Excel</button>
             </div>
             <div id="reportRows"></div>
-        </section>
-        ${chartBox('reportTopChart', `Los ${TOP} productos con más movimiento (u.)`)}`;
+        </section>`;
 
     const form = host.querySelector('#reportForm');
     const target = host.querySelector('#reportRows');
