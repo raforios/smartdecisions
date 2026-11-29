@@ -204,18 +204,22 @@ def _hours(documents: list) -> float | None:
     return round(sum(spans) / len(spans), 1) if spans else None
 
 
-def _by_day(documents: list[tuple[date, float]]) -> list[DayCount]:
+def _by_day(documents: list[tuple[date, float, float]]) -> list[DayCount]:
     '''
-        The documents of each day: how many and how many units.
+        The documents of each day: how many, the units sent or asked and
+        the units done.
 
         Args:
-            documents (list[tuple[date, float]]): Each document's day and units.
+            documents (list[tuple[date, float, float]]): Each document's
+                day, units and units done.
     '''
-    days: dict[date, list[float]] = defaultdict(list)
-    for day, units in documents:
-        days[day].append(units)
-    return [DayCount(day = day, documents = len(units), units = round(sum(units), 3))
-            for day, units in sorted(days.items())]
+    days: dict[date, list[tuple[float, float]]] = defaultdict(list)
+    for day, units, done in documents:
+        days[day].append((units, done))
+    return [DayCount(day = day, documents = len(figures),
+                     units = round(sum(one[0] for one in figures), 3),
+                     done = round(sum(one[1] for one in figures), 3))
+            for day, figures in sorted(days.items())]
 
 
 def _receipts(rows: list[InboundRequest]) -> ReceiptIndicators:
@@ -227,13 +231,14 @@ def _receipts(rows: list[InboundRequest]) -> ReceiptIndicators:
     '''
     trucks = [row for row in rows if not row.initial_load]
     units = {row.id: sum(units_of(line) for line in row.lines) for row in trucks}
+    placed = {row.id: sum(placed_of(line) for line in row.lines) for row in trucks}
     return ReceiptIndicators(
         documents = len(trucks), units = round(sum(units.values()), 3),
-        placed = round(sum(placed_of(line) for row in trucks for line in row.lines), 3),
+        placed = round(sum(placed.values()), 3),
         completed = sum(1 for row in trucks if row.status is InboundStatus.COMPLETED),
         waiting = sum(1 for row in trucks if row.status is not InboundStatus.COMPLETED),
         average_hours = _hours(trucks),
-        by_day = _by_day([(row.document_date, units[row.id]) for row in trucks]))
+        by_day = _by_day([(row.document_date, units[row.id], placed[row.id]) for row in trucks]))
 
 
 def _orders(rows: list[OutboundOrder]) -> OrderIndicators:
@@ -245,7 +250,8 @@ def _orders(rows: list[OutboundOrder]) -> OrderIndicators:
     '''
     figures = {row.id: [line_figures(line) for line in row.lines] for row in rows}
     asked = {row_id: sum(one[0] for one in lines) for row_id, lines in figures.items()}
-    taken = sum(one[1] for lines in figures.values() for one in lines)
+    out = {row_id: sum(one[1] for one in lines) for row_id, lines in figures.items()}
+    taken = sum(out.values())
     total = sum(asked.values())
     return OrderIndicators(
         documents = len(rows), units = round(total, 3), taken = round(taken, 3),
@@ -253,7 +259,7 @@ def _orders(rows: list[OutboundOrder]) -> OrderIndicators:
         completed = sum(1 for row in rows if row.status is OutboundStatus.COMPLETED),
         short = sum(1 for row in rows if row.status is OutboundStatus.SHORT),
         average_hours = _hours(rows),
-        by_day = _by_day([(row.document_date, asked[row.id]) for row in rows]))
+        by_day = _by_day([(row.document_date, asked[row.id], out[row.id]) for row in rows]))
 
 
 def _operators(

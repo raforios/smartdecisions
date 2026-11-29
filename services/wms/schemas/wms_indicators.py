@@ -41,11 +41,13 @@ class WarehouseOccupancy(BaseModel):
 
 class DayCount(BaseModel):
     '''
-        The documents of one day, by VENDER's date: trucks and units.
+        The documents of one day, by VENDER's date: trucks, the units sent or
+        asked, and the units done (placed or taken out).
     '''
     day: date
     documents: int
     units: float
+    done: float
 
 
 class ReceiptIndicators(BaseModel):

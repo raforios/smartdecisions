@@ -61,8 +61,10 @@ def test_the_indicators_of_the_trucks_the_stock_and_the_operators(db):
     receipts, orders = found.receipts, found.orders
     assert (receipts.documents, receipts.units, receipts.placed, receipts.completed,
             receipts.waiting) == (3, 18, 18, 3, 0)
-    assert [(one.day, one.documents, one.units) for one in receipts.by_day] == [
-        (date(2026, 11, 12), 3, 18)]
+    assert [(one.day, one.documents, one.units, one.done) for one in receipts.by_day] == [
+        (date(2026, 11, 12), 3, 18, 18)]
+    assert [(one.day, one.units, one.done) for one in orders.by_day] == [
+        (date(2026, 11, 13), 54, 10)]
     assert (orders.documents, orders.units, orders.taken, orders.fill_rate_pct,
             orders.completed) == (2, 54, 10, 18.5, 1)
     assert receipts.average_hours is not None and orders.average_hours is not None
