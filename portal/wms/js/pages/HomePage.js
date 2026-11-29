@@ -14,6 +14,7 @@ import { occupancyOf, occupancyTitle, PlanEditor } from '../plan.js';
 import { attachPlan3D } from '../planSwitch.js';
 import { aislePart, planLabel } from '../codes.js';
 import { alarmMarkup, levelBadge, levelsBySku } from '../levels.js';
+import { drawHomeCharts, homeChartsMarkup } from './homeCharts.js';
 
 const statusBadge = (inUse) => (inUse
     ? '<span class="badge badge-info">en uso</span>'
@@ -157,6 +158,7 @@ export async function mountHome(host, { go, view }) {
             <div class="sd-stat"><p class="sd-stat-label">Movimientos</p><p class="sd-stat-value">${kardex.items.length}</p>
                 <p class="sd-stat-other">en su kárdex</p></div>
         </div>
+        ${homeChartsMarkup()}
         <div class="sd-grid sd-grid-wide">
             <section class="card plan-card"><div class="plan-host" id="homePlan"></div></section>
             <div class="sd-grid">${movementMarkup('Último ingreso', lastIn)}${movementMarkup('Última salida', lastOut)}</div>
@@ -165,6 +167,7 @@ export async function mountHome(host, { go, view }) {
         <section class="card"><h3>Existencias</h3>${holdingsMarkup(holdings, levelsBySku(stockLevels))}</section>
         <dialog class="home-dialog" id="levelDialog"></dialog>`;
 
+    drawHomeCharts(host, { fullness, movements: kardex.items, layout, byLabel, levels: stockLevels.items });
     const typeOf = (element) => types.find((one) => one.code === element.type) || {};
     const editor = new PlanEditor({
         host: host.querySelector('#homePlan'), width: warehouse.width_m, length: warehouse.length_m,

@@ -10,6 +10,7 @@ import { WmsService, errorText } from '../services/WmsService.js';
 import { listFacilities, listWarehouses } from '../store.js';
 import { escapeHtml, selection } from '../ui.js';
 import { downloadSheet } from '../xlsx.js';
+import { drawIndicatorCharts, indicatorChartsMarkup } from './indicatorCharts.js';
 
 const REASONS = {
     RESENT_WITH_DIFFERENCES: 'Reenvío con otras cantidades de una salida ya ejecutada',
@@ -160,7 +161,8 @@ export async function mountIndicators(host) {
         try {
             found = await WmsService.indicators(form.elements.from.value, form.elements.to.value,
                 form.elements.warehouse.value);
-            figures.innerHTML = figuresMarkup(found);
+            figures.innerHTML = figuresMarkup(found) + indicatorChartsMarkup();
+            drawIndicatorCharts(figures, found, REASONS);
             paint();
         } catch (error) {
             target.innerHTML = `<p class="muted">${escapeHtml(errorText(error, 'No se pudieron leer los indicadores.'))}</p>`;

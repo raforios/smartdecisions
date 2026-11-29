@@ -413,3 +413,7 @@
     .card { box-shadow: none; break-inside: avoid-page; }
     .table-wrapper { overflow: visible; }
 }
+
+/* A chart's box: its title and the canvas, the height of the common panels. */
+.chart-card h3 { margin: 0 0 0.6rem; }
+.chart-card .sd-empty { display: block; padding: 2rem 0; text-align: center; }

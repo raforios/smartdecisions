@@ -10,6 +10,7 @@ import { WmsService, errorText } from '../services/WmsService.js';
 import { listFacilities, listWarehouses } from '../store.js';
 import { escapeHtml, selection } from '../ui.js';
 import { downloadSheet } from '../xlsx.js';
+import { COLORS, bars, chartBox } from '../charts.js';
 
 const number = (value) => Number(value).toLocaleString('es-BO', { maximumFractionDigits: 3 });
 const HEADERS = ['Código', 'Producto', 'Lote', 'Envió VENDER (u.)', 'Encontrado (u.)', 'Salió antes (u.)',
@@ -31,6 +32,18 @@ function figuresMarkup(load) {
         ${stat('Salió antes', number(load.taken_out), 'u. que salieron antes de encontrarse')}
         ${stat('De más', number(load.surplus), 'u. encontradas por encima de lo que envió VENDER')}
     </div>`;
+}
+
+/** Each product and lot of the load: found, out before being found, still to place and beyond. */
+function progressChart(canvas, load) {
+    const label = (one) => (one.lot ? `${one.sku} · ${one.lot}` : one.sku);
+    bars(canvas, {
+        labels: load.lines.map(label), lying: true, stacked: true, unit: ' u.',
+        series: [{ label: 'Encontrado', data: load.lines.map((one) => one.found), color: COLORS.teal },
+                 { label: 'Salió antes', data: load.lines.map((one) => one.taken_out), color: COLORS.blue },
+                 { label: 'Por ubicar', data: load.lines.map((one) => one.to_place), color: COLORS.amber },
+                 { label: 'De más', data: load.lines.map((one) => one.surplus), color: COLORS.red }]
+    });
 }
 
 function tableMarkup(rows) {
@@ -105,7 +118,9 @@ export async function mountInitialLoad(host) {
         const warehouse = chosen();
         host.querySelector('#printTitle').textContent = `${facility.name} · ${warehouse.code} · ${warehouse.name} — `
             + `carga inicial al ${new Date().toLocaleDateString('es-BO')}`;
-        host.querySelector('#loadFigures').innerHTML = figuresMarkup(load);
+        const figures = host.querySelector('#loadFigures');
+        figures.innerHTML = figuresMarkup(load) + (load.lines.length ? chartBox('loadChart', 'Avance por producto y lote (u.)') : '');
+        if (load.lines.length) progressChart(figures.querySelector('#loadChart'), load);
         buttons.forEach((button) => { button.disabled = !load.lines.length; });
         paint();
     };

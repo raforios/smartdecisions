@@ -9,6 +9,7 @@ import { WmsService, errorText } from '../services/WmsService.js';
 import { listFacilities, listWarehouses } from '../store.js';
 import { escapeHtml, selection, stamp } from '../ui.js';
 import { downloadSheet } from '../xlsx.js';
+import { COLORS, bars, chartBox, empty } from '../charts.js';
 
 const KINDS = { RECEIPT: 'Ingreso', ORDER: 'Salida' };
 const STATUSES = {
@@ -74,6 +75,24 @@ const EMPTY = {
 const NUMERIC = { documents: [13, 14, 15], products: [2, 3, 4, 5, 6], inconsistencies: [8, 9] };
 const ONE_LINE = { documents: [0, 2, 10, 12], products: [0], inconsistencies: [0, 2, 6, 7] };
 
+// How many products the chart shows: those that moved the most, in and out.
+const TOP = 10;
+
+/** The products that moved the most in the report's days: placed against taken out. */
+function topChart(canvas, report) {
+    const top = [...report.products].sort((one, other) => (other.placed + other.taken) - (one.placed + one.taken))
+        .slice(0, TOP);
+    if (!top.length) {
+        empty(canvas, 'Ningún producto se movió entre esos días.');
+        return;
+    }
+    bars(canvas, {
+        labels: top.map((one) => one.sku), lying: true, unit: ' u.',
+        series: [{ label: 'Ubicado', data: top.map((one) => one.placed), color: COLORS.teal },
+                 { label: 'Retirado', data: top.map((one) => one.taken), color: COLORS.blue }]
+    });
+}
+
 function tableMarkup(view, rows) {
     if (!rows.length) return `<p class="muted">${EMPTY[view]}</p>`;
     const numeric = new Set(NUMERIC[view]);
@@ -122,7 +141,8 @@ export async function mountMovementsReport(host) {
                 <button type="button" class="btn btn-secondary" data-btn-icon="download" id="downloadExcel" disabled>Descargar Excel</button>
             </div>
             <div id="reportRows"></div>
-        </section>`;
+        </section>
+        ${chartBox('reportTopChart', `Los ${TOP} productos con más movimiento (u.)`)}`;
 
     const form = host.querySelector('#reportForm');
     const target = host.querySelector('#reportRows');
@@ -148,6 +168,7 @@ export async function mountMovementsReport(host) {
             report = await WmsService.movementsReport(form.elements.from.value, form.elements.to.value,
                 form.elements.warehouse.value);
             paint();
+            topChart(host.querySelector('#reportTopChart'), report);
         } catch (error) {
             target.innerHTML = `<p class="muted">${escapeHtml(errorText(error, 'No se pudo leer el reporte.'))}</p>`;
         }
