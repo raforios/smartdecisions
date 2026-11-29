@@ -35,8 +35,10 @@ function figuresMarkup(load) {
 
 function tableMarkup(rows) {
     if (!rows.length) return '<p class="muted">Nada que mostrar con ese filtro.</p>';
-    return `<div class="table-wrapper"><table class="data-table" data-no-pager>
-        <thead><tr>${HEADERS.map((header) => `<th>${header}</th>`).join('')}</tr></thead>
+    // On screen the unit is said once, so the table fits; the sheet keeps it in every header.
+    return `<p class="muted small">Cantidades en unidades.</p>
+        <div class="table-wrapper"><table class="data-table" data-no-pager>
+        <thead><tr>${HEADERS.map((header) => `<th>${header.replace(' (u.)', '')}</th>`).join('')}</tr></thead>
         <tbody>${rows.map((row) => `<tr>${row.map((value, index) => (index > 2
             ? `<td class="num${(index === 6 || index === 7) && value > 0 ? ' is-off' : ''}">${number(value)}</td>`
             : `<td${index !== 1 ? ' class="nowrap"' : ''}>${escapeHtml(value === '' ? '—' : value)}</td>`)).join('')}</tr>`).join('')}
