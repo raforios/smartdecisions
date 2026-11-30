@@ -186,6 +186,29 @@ En síntesis lo que es para hoy a futuro es con el cambio de hoy, las vistas ini
 > Lo escribe Claude cada vez que se detiene esperando algo. Sólo hechos
 > comprobados; el detalle vive en `docs/smartdecisions/plan.md`.
 
+**30-nov-2026.**
+
+- **Los 11 servicios desplegados** (Rafael, 30-nov): AI, BILLING,
+  COMMERCIAL, FINANCE, MINING_ANALYSIS y QUOTES, más el WMS con la migración
+  0022. Sin deuda técnica abierta.
+- **WMS:** la carga inicial y la app móvil quedaron hechas, desplegadas y
+  probadas en vivo con PROANI. Lo que pidió DETESIM el 30-nov también:
+  - solo almacenes en uso;
+  - qué hay en una ubicación;
+  - salidas como guía con ruta sobre el plano;
+  - lista por ubicar;
+  - plano.
+
+  Además:
+  - un sobrante se registra solo confirmado como diferencia;
+  - lo registrado por error se corrige desde la app y desde el portal.
+
+  Falta el APK firmado (paso 13). Detalle en `docs/wms/plan.md` y
+  `mobile/wms/README.md`.
+- **IICA-SENAMHI:** reunión inaugural el 1-dic. Es una consultoría de
+  control de calidad de datos hidrometeorológicos, fuera del API. Documentos
+  en `docs/iica_senamhi/`.
+
 **25-nov-2026.**
 
 - **Desplegados y comprobados en AWS (salud 200, sin errores en CloudWatch):**
@@ -256,12 +279,11 @@ Falta que Rafael despliegue los 10.
   sólo para lo que todavía no alcanza. BILLING manda el NIT/CI como código
   del cliente. Margen al precio sugerido en Rentabilidad › Margen por
   producto. Lo que falta para la versión oficial, en el plan (12.1).
-- **Inventario real desde SmartBilling (8-nov, en código, falta desplegar
-  BILLING y COMMERCIAL; desplegado y probado el 8-nov):** cada movimiento manda la foto del día de todos
+- **Inventario real desde SmartBilling (8-nov, desplegado y probado el 8-nov):** cada movimiento manda la foto del día de todos
   los productos a `stock/live` y cada compra a `purchases/live`; la
   categoría del producto de BILLING viaja al maestro. Siguiente: el
   frontend de SmartBilling igual al de SmartDecisions, con `portal/common/`.
-- **8-nov, en código (falta desplegar BILLING, COMMERCIAL y FINANCE):**
+- **8-nov (desplegado después):**
   editar un producto en SmartBilling corrige el maestro (la cola lleva el
   método: PATCH); el laboratorio va como marca, no como proveedor; el stock
   trae el costo sin IVA y SmartDecisions › Inventario muestra los dos

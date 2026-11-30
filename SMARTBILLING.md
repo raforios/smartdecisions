@@ -97,6 +97,9 @@ venta o de la devolución abierta; aviso al comprador por correo.
   (22-nov: el resto del SIAT sobre las tablas nuevas, sin la capa de
   transición) y el 9 (22-nov: el portal sobre el API nuevo —Configuración,
   Caja, Compras, Ventas y Catálogo—, en código).
+- **Desplegado al día el 30-nov** (Rafael): incluye el boilerplate partido
+  en `core/` (`fadd5601`) y la siembra de parámetros al arrancar
+  (`1e0d5a76`). Sin despliegues pendientes.
 - **Desplegado el 24-nov:** backend sobre PostgreSQL (las tablas las crea
   el servicio al arrancar) y portal publicado; la configuración de The
   Pharma ya está guardada. **Recorrido en vivo del paso 9 hecho el 25-nov**
