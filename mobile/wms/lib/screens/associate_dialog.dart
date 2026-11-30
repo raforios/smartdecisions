@@ -93,7 +93,8 @@ class _AssociateDialogState extends State<AssociateDialog> {
                       RadioListTile<int>(
                         dense: true,
                         value: one['product_id'] as int,
-                        title: Text('${one['sku']} · ${one['name'] ?? ''}'),
+                        title: Text(one['sku'] as String),
+                        subtitle: one['name'] == null ? null : Text(one['name'] as String),
                       ),
                   ]),
                 ),

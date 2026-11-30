@@ -18,7 +18,11 @@ class CodeInput extends StatefulWidget {
   final ValueChanged<ReadValue> onRead;
   final bool enabled;
 
-  const CodeInput({super.key, required this.label, required this.onRead, this.enabled = true});
+  /// The field's focus, when the screen moves it there itself.
+  final FocusNode? focusNode;
+
+  const CodeInput(
+      {super.key, required this.label, required this.onRead, this.enabled = true, this.focusNode});
 
   @override
   State<CodeInput> createState() => _CodeInputState();
@@ -26,12 +30,14 @@ class CodeInput extends StatefulWidget {
 
 class _CodeInputState extends State<CodeInput> {
   final _controller = TextEditingController();
-  final _focus = FocusNode();
+  final _own = FocusNode();
+
+  FocusNode get _focus => widget.focusNode ?? _own;
 
   @override
   void dispose() {
     _controller.dispose();
-    _focus.dispose();
+    _own.dispose();
     super.dispose();
   }
 

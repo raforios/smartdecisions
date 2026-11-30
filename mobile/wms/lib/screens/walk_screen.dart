@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -50,6 +52,7 @@ class _WalkScreenState extends State<WalkScreen> {
   final _quantity = TextEditingController();
   final _otherLot = TextEditingController();
   final _quantityFocus = FocusNode();
+  final _productFocus = FocusNode();
   final List<_Registered> _done = [];
 
   @override
@@ -63,6 +66,7 @@ class _WalkScreenState extends State<WalkScreen> {
     _quantity.dispose();
     _otherLot.dispose();
     _quantityFocus.dispose();
+    _productFocus.dispose();
     super.dispose();
   }
 
@@ -194,21 +198,23 @@ class _WalkScreenState extends State<WalkScreen> {
           lot: lot,
           units: packages ? 0 : quantity,
           packages: packages ? quantity : 0));
-      // The quantity's field goes away: the product's, back for the next read, takes the focus.
-      FocusManager.instance.primaryFocus?.unfocus();
       setState(() {
         _done.insert(0, _Registered(result['code'] as String, result['sku'] as String,
             result['lot'] as String?, (result['quantity'] as num).toDouble(),
             (result['to_place'] as num).toDouble(), (result['surplus'] as num).toDouble()));
         _product = null;
+        // Ready for the next read at once: the progress refreshes behind.
+        _busy = false;
         _notice = Notice(
             kind: NoticeKind.done,
             text: 'Registrado: ${_number(result['quantity'] as num)} u. en ${result['code']}',
             detail: _left(_done.first));
       });
+      // Back to the product's field, for the next product of this location.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _productFocus.requestFocus());
       HapticFeedback.mediumImpact();
       SystemSound.play(SystemSoundType.click);
-      await _refreshLoad();
+      unawaited(_refreshLoad());
     } on ApiError catch (error) {
       _fail(error, 'No se pudo registrar.');
     } finally {
@@ -410,7 +416,7 @@ class _WalkScreenState extends State<WalkScreen> {
               TrackState.current => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   Text('Lee el producto', style: text.titleLarge),
                   const SizedBox(height: 12),
-                  CodeInput(label: 'Producto', onRead: _readProduct, enabled: !_busy),
+                  CodeInput(label: 'Producto', onRead: _readProduct, enabled: !_busy, focusNode: _productFocus),
                 ]),
               TrackState.done => _doneStep(product!['sku'] as String, product['name'] as String? ?? '',
                   detail: product['presentation'] == 'PACKAGE'

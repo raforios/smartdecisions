@@ -94,5 +94,8 @@ void main() {
     expect(foundCalls, 2);
     expect(signedOut, isFalse);
     expect(find.textContaining('Registrado: 2 u. en A2E1N1'), findsOneWidget);
+    // Ready for the next product of the same location.
+    final product = find.widgetWithText(TextField, 'Producto');
+    expect(tester.widget<TextField>(product).focusNode!.hasFocus, isTrue);
   });
 }
