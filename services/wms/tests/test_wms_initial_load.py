@@ -7,14 +7,16 @@
     left; an order meanwhile takes what is placed first and the rest from
     what is still to place, with no location; the progress says per
     product and lot what VENDER sent, what was found, what went out, what
-    is still to place and the surplus; a resend cannot lower it below what
-    was found.
+    is still to place and the surplus; a surplus goes only when confirmed;
+    what was registered by mistake is taken back, never beyond what was
+    found there nor what the location still holds; a resend cannot lower
+    it below what was found.
 '''
 import pytest
 
 from core.exceptions import InvalidInputError, RegisterNotFoundError
 from schemas.wms_inbound import InboundError, InboundIn, InboundStatus
-from schemas.wms_initial_load import FoundIn, LoadError
+from schemas.wms_initial_load import FoundIn, FoundItem, LoadError
 from schemas.wms_outbound import OutboundStatus
 from schemas.wms_stock import MoveError
 from services import wms, wms_initial_load, wms_inbound, wms_outbound, wms_outbound_records
@@ -67,7 +69,7 @@ def test_the_walk_takes_the_initial_load_off_what_is_to_place(db):
 
     first = _found(db, 'A1P1R1N1', 60)
     assert (first.code, first.quantity, first.to_place, first.surplus) == ('A1P1R1N1', 60, 40, 0)
-    second = _found(db, 'A1P1R1N2', 50)
+    second = _found(db, 'A1P1R1N2', 50, confirm_surplus = True)
     assert (second.to_place, second.surplus) == (0, 10)
     assert _held(db, warehouse_id) == {'A1P1R1N1': [('NUT-GALL-40', 60)],
                                        'A1P1R1N2': [('NUT-GALL-40', 50)]}
@@ -105,8 +107,9 @@ def test_what_vender_did_not_send_is_registered_as_a_difference(db):
     '''A lot and a product VENDER never sent: each found where it stands, all of it surplus.'''
     _warehouse(db)
     _load(db, 100)
-    other_lot = _found(db, 'A1P1R1N1', 8, lot = 'L-OTRO')
-    other_product = _found(db, 'A1P1R1N2', 3, sku = 'SAL-MIN-25', lot = None)
+    other_lot = _found(db, 'A1P1R1N1', 8, lot = 'L-OTRO', confirm_surplus = True)
+    other_product = _found(db, 'A1P1R1N2', 3, sku = 'SAL-MIN-25', lot = None,
+                           confirm_surplus = True)
 
     assert (other_lot.quantity, other_lot.to_place, other_lot.surplus) == (8, 0, 8)
     assert (other_product.quantity, other_product.surplus) == (3, 3)
@@ -135,3 +138,65 @@ def test_what_cannot_be_registered_is_refused(db):
         wms_initial_load.register_found(db, CLIENT, FoundIn(
             label_id = 'NO-EXISTE', sku = 'NUT-GALL-40', units = 1), MANAGER)
     assert nowhere.value.detail == MoveError.LOCATION_NOT_FOUND.value
+
+
+def test_a_surplus_goes_only_when_confirmed(db):
+    '''10 sent: 1280 is refused as it comes, and registered once the walker confirms it.'''
+    warehouse_id, _ = _warehouse(db)
+    _load(db, 10)
+    with pytest.raises(InvalidInputError) as unconfirmed:
+        _found(db, 'A1P1R1N1', 1280)
+    assert unconfirmed.value.detail == LoadError.SURPLUS_NOT_CONFIRMED.value
+    assert wms_initial_load.initial_load(db, CLIENT, warehouse_id).found == 0
+
+    confirmed = _found(db, 'A1P1R1N1', 1280, confirm_surplus = True)
+    assert (confirmed.to_place, confirmed.surplus) == (0, 1270)
+
+
+def _take_back(
+    db,
+    code: str,
+    units: float,
+    **changes
+):
+    data = FoundItem(**{'label_id': _label(db, code), 'sku': 'NUT-GALL-40', 'lot': 'L-2611-07',
+                        'units': units, **changes})
+    return wms_initial_load.take_back_found(db, CLIENT, data, WALKER)
+
+
+def test_what_was_registered_by_mistake_is_taken_back_to_place_again(db):
+    '''100 sent, 130 found in R1 N1: 40 back takes the surplus and 10 to place again.'''
+    warehouse_id, _ = _warehouse(db)
+    accepted = _load(db, 100)
+    _found(db, 'A1P1R1N1', 130, confirm_surplus = True)
+
+    back = _take_back(db, 'A1P1R1N1', 40)
+    assert (back.quantity, back.to_place, back.surplus) == (40, 10, 0)
+    assert _held(db, warehouse_id) == {'A1P1R1N1': [('NUT-GALL-40', 90)]}
+    progress = wms_initial_load.initial_load(db, CLIENT, warehouse_id)
+    assert (progress.found, progress.to_place, progress.surplus) == (90, 10, 0)
+    status = wms_inbound.inbound_status(db, CLIENT, int(accepted.request_id))
+    assert status.status is InboundStatus.IN_PROGRESS
+
+    again = _found(db, 'A1P1R1N2', 10)
+    assert (again.to_place, again.surplus) == (0, 0)
+    assert wms_inbound.inbound_status(db, CLIENT, int(accepted.request_id)).status is (
+        InboundStatus.COMPLETED)
+
+
+def test_nothing_is_taken_back_beyond_what_was_found_or_is_still_there(db):
+    '''30 found in R1 N1: 31 is more than found; after an order of 20, 15 is no longer there.'''
+    _warehouse(db)
+    _load(db, 100)
+    _found(db, 'A1P1R1N1', 30)
+    with pytest.raises(InvalidInputError) as beyond:
+        _take_back(db, 'A1P1R1N1', 31)
+    assert beyond.value.detail == LoadError.MORE_THAN_FOUND.value
+    with pytest.raises(InvalidInputError) as elsewhere:
+        _take_back(db, 'A1P1R1N2', 1)
+    assert elsewhere.value.detail == LoadError.MORE_THAN_FOUND.value
+
+    wms_outbound.receive_outbound(db, CLIENT, order('PD-1', 20), VENDER)
+    with pytest.raises(InvalidInputError) as gone:
+        _take_back(db, 'A1P1R1N1', 15)
+    assert gone.value.detail == MoveError.STOCK_NOT_HERE.value

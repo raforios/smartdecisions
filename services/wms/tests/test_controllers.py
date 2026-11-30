@@ -51,7 +51,7 @@ from schemas.wms_inbound import (
 )
 from schemas.wms_direct import ConfirmIn, ConfirmOut, DirectKind, PendingResponse
 from schemas.wms_codes import CodeIn, CodeKind, CodePresentation, CodesResponse, ReadOut
-from schemas.wms_initial_load import FoundIn, FoundOut, InitialLoadOut
+from schemas.wms_initial_load import FoundIn, FoundItem, FoundOut, InitialLoadOut
 from schemas.wms_integration import MessagesResponse
 from schemas.wms_layout import (
     AisleIn,
@@ -353,10 +353,15 @@ def test_the_initial_load_endpoints_return_their_models(
         **common))
     progress = asyncio.run(stock_controllers.initial_load_controller(
         warehouse_id = warehouse_id, **common))
+    assert audited[-1] == ('Movement', 'FOUND')
+    back = asyncio.run(stock_controllers.take_back_found_controller(item = FoundItem(
+        label_id = spot.level.label_id, sku = 'NUT-GALL-40', lot = 'L-2611-07', units = 1),
+        **common))
 
     assert isinstance(found, FoundOut) and found.to_place == 6
     assert isinstance(progress, InitialLoadOut) and progress.found == 4
-    assert audited[-1] == ('Movement', 'FOUND')
+    assert isinstance(back, FoundOut) and back.to_place == 7
+    assert audited[-1] == ('Movement', 'ADJUST')
 
 
 def test_the_code_endpoints_return_their_models(

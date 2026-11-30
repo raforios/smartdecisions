@@ -32,6 +32,7 @@ void tallScreen(WidgetTester tester) {
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  surplusAndCorrection();
 
   testWidgets('only the warehouses in use are listed', (tester) async {
     WmsApi.client = MockClient((request) async => request.url.path.endsWith('/facilities')
@@ -123,6 +124,81 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
 
-    expect(registered, {'label_id': 'R2N1', 'sku': 'NUT-GALL-40', 'lot': 'L-CI-01', 'units': 3.0, 'packages': 0});
+    expect(registered, {'label_id': 'R2N1', 'sku': 'NUT-GALL-40', 'lot': 'L-CI-01', 'units': 3.0, 'packages': 0,
+                        'confirm_surplus': false});
+  });
+}
+
+/// A walk in A2 at location A2P1R2N1 with NUT-GALL-40 read; `found` and
+/// `takeBack` answer what the WMS would, and record what was sent.
+Future<void> _readyToCount(WidgetTester tester, List<Map<String, dynamic>> sent) async {
+  WmsApi.client = MockClient((request) async {
+    final path = request.url.path;
+    if (path.endsWith('/initial-load')) return json(load);
+    if (path.endsWith('/initial-load/found') || path.endsWith('/take-back')) {
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      sent.add({'path': path.split('/').last, ...body});
+      final units = (body['units'] as num).toDouble();
+      return json({'code': 'A2P1R2N1', 'sku': 'NUT-GALL-40', 'lot': 'L-CI-01', 'quantity': units,
+                   'to_place': path.endsWith('/take-back') ? 400 : 0, 'surplus': 0});
+    }
+    final value = request.url.queryParameters['value'];
+    return value == 'A2P1R2N1'
+        ? json({'code': value, 'kind': 'LOCATION',
+                'location': {'label_id': 'R2N1', 'code': 'A2P1R2N1', 'warehouse_id': 7}, 'product': null})
+        : json({'code': value, 'kind': 'PRODUCT', 'location': null,
+                'product': {'product_id': 1, 'sku': 'NUT-GALL-40', 'name': 'Balanceado',
+                            'presentation': 'UNIT', 'factor': 1}});
+  });
+  await tester.pumpWidget(MaterialApp(
+      home: WalkScreen(source: MapSource(warehouse), onBack: () {}, onHelp: () {}, onSignOut: () {})));
+  await tester.pumpAndSettle();
+  for (final code in ['A2P1R2N1', '7771234500012']) {
+    await tester.enterText(find.byType(TextField).first, code);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+  }
+}
+
+void surplusAndCorrection() {
+  testWidgets('more than what is still to place asks first, and goes only when confirmed', (tester) async {
+    tallScreen(tester);
+    final sent = <Map<String, dynamic>>[];
+    await _readyToCount(tester, sent);
+    await tester.enterText(find.widgetWithText(TextField, 'Unidades encontradas'), '1280');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    expect(find.text('¿Es una diferencia?'), findsOneWidget);
+    await tester.tap(find.text('Corregir la cantidad'));
+    await tester.pumpAndSettle();
+    expect(sent, isEmpty);
+
+    await tester.enterText(find.widgetWithText(TextField, 'Unidades encontradas'), '1280');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sí, registrar'));
+    await tester.pumpAndSettle();
+    expect(sent.single['confirm_surplus'], isTrue);
+  });
+
+  testWidgets('what was registered by mistake is corrected from the list of the walk', (tester) async {
+    tallScreen(tester);
+    final sent = <Map<String, dynamic>>[];
+    await _readyToCount(tester, sent);
+    await tester.enterText(find.widgetWithText(TextField, 'Unidades encontradas'), '12');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Corregir'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Unidades a quitar'), '2');
+    await tester.tap(find.text('Quitar'));
+    await tester.pumpAndSettle();
+
+    expect(sent.last, {'path': 'take-back', 'label_id': 'R2N1', 'sku': 'NUT-GALL-40', 'lot': 'L-CI-01',
+                       'units': 2.0, 'packages': 0});
+    expect(find.textContaining('Corregido: 2 u. menos en A2P1R2N1'), findsOneWidget);
+    expect(find.textContaining('(2 corregidas)'), findsOneWidget);
   });
 }

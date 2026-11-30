@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from fastapi import Request
 
 from core.utils import audit_event, handle_service_errors
-from schemas.wms_initial_load import FoundIn, FoundOut, InitialLoadOut
+from schemas.wms_initial_load import FoundIn, FoundItem, FoundOut, InitialLoadOut
 from schemas.wms_stock import (
     MoveIn,
     MovementsResponse,
@@ -203,6 +203,21 @@ async def register_found_controller(
         Registers what the walk of an initial load found in a location.
     '''
     return wms_initial_load.register_found(db, owner, found, current_user)
+
+
+@handle_service_errors(SERVICE)
+@audit_event(SERVICE, 'Movement', 'ADJUST')
+async def take_back_found_controller(
+    db: Session,
+    owner: str,
+    item: FoundItem,
+    request: Request, # pylint: disable=unused-argument
+    current_user: str
+) -> FoundOut:
+    '''
+        Takes back what the walk of an initial load registered by mistake in a location.
+    '''
+    return wms_initial_load.take_back_found(db, owner, item, current_user)
 
 
 @handle_service_errors(SERVICE)

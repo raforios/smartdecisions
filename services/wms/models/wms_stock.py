@@ -37,6 +37,9 @@ class Movement(Base):  # pylint: disable=too-few-public-methods
     quantity = Column(Numeric(14, 3), nullable = False)
     inbound_line_id = parent('wms_inbound_lines', nullable = True)
     reservation_id = parent('wms_outbound_reservations', nullable = True)
+    # What the walk registered by mistake is taken back by an ADJUST out of
+    # the same location that names it: the kárdex keeps both.
+    reverses_id = parent('wms_movements', nullable = True)
     created_by = user()
     created_at = created_stamp()
 

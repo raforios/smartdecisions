@@ -9,22 +9,28 @@ import '../map_source.dart';
 import '../texts.dart';
 import '../widgets/code_input.dart';
 import '../widgets/notice.dart';
+import '../widgets/quantity_dialogs.dart';
 import '../widgets/reauth_dialog.dart';
 import '../widgets/step_track.dart';
 import 'associate_dialog.dart';
 import 'progress_screen.dart';
 import 'to_place_screen.dart';
 
-/// One thing registered in this walk, to see what was just done.
+/// One thing registered in this walk, to see what was just done and to
+/// correct it if it was a mistake.
 class _Registered {
+  final String labelId;
   final String location;
   final String sku;
   final String? lot;
   final double quantity;
-  final double toPlace;
-  final double surplus;
+  double toPlace;
+  double surplus;
+  double takenBack = 0;
 
-  const _Registered(this.location, this.sku, this.lot, this.quantity, this.toPlace, this.surplus);
+  _Registered(this.labelId, this.location, this.sku, this.lot, this.quantity, this.toPlace, this.surplus);
+
+  double get standing => quantity - takenBack;
 }
 
 /// The walk of a warehouse that already works: read the location, read the
@@ -202,6 +208,12 @@ class _WalkScreenState extends State<WalkScreen> {
     }
   }
 
+  /// What is still to place of a product and lot, in units.
+  double _leftOf(String sku, String? lot) => ((_load?['lines'] as List?) ?? [])
+      .cast<Map<String, dynamic>>()
+      .where((line) => line['sku'] == sku && line['lot'] == lot)
+      .fold<double>(0, (sum, line) => sum + (line['to_place'] as num));
+
   Future<void> _confirm() async {
     final product = _product!;
     final quantity = double.tryParse(_quantity.text.replaceAll(',', '.'));
@@ -215,16 +227,41 @@ class _WalkScreenState extends State<WalkScreen> {
       return;
     }
     final packages = product['presentation'] == 'PACKAGE';
+    final sku = product['sku'] as String;
+    final units = packages ? quantity * (product['factor'] as num) : quantity;
+    // More than what is still to place: a difference only if the walker says so.
+    final left = _leftOf(sku, lot);
+    var surplus = false;
+    if (units - left > 0.0005) {
+      surplus = await confirmSurplus(context, sku: sku, lot: lot, left: left, units: units);
+      if (!surplus) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _quantityFocus.requestFocus());
+        return;
+      }
+    }
     setState(() => _busy = true);
+    final labelId = _location!.labelId!;
     try {
-      final result = await _call(() => WmsApi.found(
-          labelId: _location!.labelId!,
-          sku: product['sku'] as String,
+      Future<Map<String, dynamic>> send(bool confirmed) => _call(() => WmsApi.found(
+          labelId: labelId,
+          sku: sku,
           lot: lot,
           units: packages ? 0 : quantity,
-          packages: packages ? quantity : 0));
+          packages: packages ? quantity : 0,
+          confirmSurplus: confirmed));
+      Map<String, dynamic> result;
+      try {
+        result = await send(surplus);
+      } on ApiError catch (error) {
+        // Someone else registered meanwhile: what is left is less than shown.
+        if (error.code != 'SURPLUS_NOT_CONFIRMED' || !mounted) rethrow;
+        await _refreshLoad();
+        if (!mounted) return;
+        if (!await confirmSurplus(context, sku: sku, lot: lot, left: _leftOf(sku, lot), units: units)) return;
+        result = await send(true);
+      }
       setState(() {
-        _done.insert(0, _Registered(result['code'] as String, result['sku'] as String,
+        _done.insert(0, _Registered(labelId, result['code'] as String, result['sku'] as String,
             result['lot'] as String?, (result['quantity'] as num).toDouble(),
             (result['to_place'] as num).toDouble(), (result['surplus'] as num).toDouble()));
         _product = null;
@@ -243,6 +280,31 @@ class _WalkScreenState extends State<WalkScreen> {
       unawaited(_refreshLoad());
     } on ApiError catch (error) {
       _fail(error, 'No se pudo registrar.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Takes back what was registered by mistake: it is to place again.
+  Future<void> _takeBack(_Registered one) async {
+    final units = await askTakeBack(context, sku: one.sku, location: one.location, registered: one.standing);
+    if (units == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final result = await _call(
+          () => WmsApi.takeBack(labelId: one.labelId, sku: one.sku, lot: one.lot, units: units));
+      setState(() {
+        one.takenBack += units;
+        one.toPlace = (result['to_place'] as num).toDouble();
+        one.surplus = (result['surplus'] as num).toDouble();
+        _notice = Notice(
+            kind: NoticeKind.done,
+            text: 'Corregido: ${quantityText(units)} u. menos en ${one.location}',
+            detail: _left(one));
+      });
+      unawaited(_refreshLoad());
+    } on ApiError catch (error) {
+      _fail(error, 'No se pudo corregir.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -482,9 +544,16 @@ class _WalkScreenState extends State<WalkScreen> {
             for (final one in _done.take(10))
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: Icon(Icons.check_circle_outline, color: Theme.of(context).colorScheme.secondary),
-                title: Text('${quantityText(one.quantity)} u. de ${one.sku} en ${one.location}'),
+                leading: Icon(one.standing > 0 ? Icons.check_circle_outline : Icons.undo,
+                    color: Theme.of(context).colorScheme.secondary),
+                title: Text(one.takenBack == 0
+                    ? '${quantityText(one.quantity)} u. de ${one.sku} en ${one.location}'
+                    : '${quantityText(one.standing)} u. de ${one.sku} en ${one.location} '
+                        '(${quantityText(one.takenBack)} corregidas)'),
                 subtitle: Text(_left(one, withSku: false)),
+                trailing: one.standing > 0
+                    ? TextButton(onPressed: _busy ? null : () => _takeBack(one), child: const Text('Corregir'))
+                    : null,
               ),
           ],
         ]),

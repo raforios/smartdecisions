@@ -15,17 +15,23 @@ from pydantic import BaseModel, Field
 
 class LoadError(str, Enum):
     '''
-        Why something found could not be registered.
+        Why something found could not be registered or taken back: a
+        quantity beyond what is still to place of its product and lot is a
+        surplus and goes only when confirmed; what is taken back cannot be
+        more than the walk registered in that location.
     '''
     NO_INITIAL_LOAD = 'NO_INITIAL_LOAD'
     QUANTITY_REQUIRED = 'QUANTITY_REQUIRED'
+    SURPLUS_NOT_CONFIRMED = 'SURPLUS_NOT_CONFIRMED'
+    MORE_THAN_FOUND = 'MORE_THAN_FOUND'
 
 
-class FoundIn(BaseModel):
+class FoundItem(BaseModel):
     '''
-        What the walk found in a location: the location by its label, the
+        A product in a location of the walk: the location by its label, the
         product by its SKU, its lot (none when it has none) and how many
-        units and packages.
+        units and packages. Registered as found, or taken back when it was
+        registered by mistake.
     '''
     label_id: str = Field(..., min_length = 1, max_length = 36)
     sku: str = Field(..., min_length = 1, max_length = 60)
@@ -34,10 +40,20 @@ class FoundIn(BaseModel):
     packages: float = Field(0, ge = 0)
 
 
+class FoundIn(FoundItem):
+    '''
+        What the walk found in a location. What goes beyond what is still to
+        place of its product and lot is a surplus: it is registered only
+        when the walker confirms it, so a slip of the keyboard is not.
+    '''
+    confirm_surplus: bool = Field(False, description = 'Register what goes beyond what is to '
+                                                       'place as a surplus.')
+
+
 class FoundOut(BaseModel):
     '''
-        What was registered, in units, and where that product and lot stand
-        now in the initial load.
+        What was registered or taken back, in units, and where that product
+        and lot stand now in the initial load.
     '''
     code: str = Field(..., description = 'The location.')
     sku: str

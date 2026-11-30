@@ -23,12 +23,13 @@ from controllers.wms_stock import (
     stock_levels_controller,
     suggestions_controller,
     swap_controller,
+    take_back_found_controller,
     update_vehicle_controller,
     warehouse_stock_controller
 )
 from routes.wms import WAREHOUSE_ID
 from routes.wms_members import load_caller
-from schemas.wms_initial_load import FoundIn, FoundOut, InitialLoadOut
+from schemas.wms_initial_load import FoundIn, FoundItem, FoundOut, InitialLoadOut
 from schemas.wms_stock import (
     MoveIn,
     MovementsResponse,
@@ -125,6 +126,22 @@ async def register_found_endpoint(
     logger.info(message)
     return await register_found_controller(
         db = db, owner = owner, found = found, request = request, current_user = current_user
+    )
+
+
+@router.post('/initial-load/found/take-back', response_model = FoundOut)
+async def take_back_found_endpoint(
+    request: Request,
+    item: FoundItem,
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(get_current_owner),
+    current_user: str = Depends(get_current_user)
+) -> FoundOut:
+    ''' Endpoint to take back what the walk of an initial load registered by mistake. '''
+    message = f'{current_user} takes back {item.sku} from {item.label_id} for {owner}.'
+    logger.info(message)
+    return await take_back_found_controller(
+        db = db, owner = owner, item = item, request = request, current_user = current_user
     )
 
 

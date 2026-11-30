@@ -85,6 +85,7 @@ void main() {
       return json({'movement_id': 9});
     });
     await WmsApi.found(labelId: 'L1', sku: 'NUT-GALL-40', lot: 'L-CI-01', packages: 2);
-    expect(sent, {'label_id': 'L1', 'sku': 'NUT-GALL-40', 'lot': 'L-CI-01', 'units': 0, 'packages': 2});
+    expect(sent, {'label_id': 'L1', 'sku': 'NUT-GALL-40', 'lot': 'L-CI-01', 'units': 0, 'packages': 2,
+                  'confirm_surplus': false});
   });
 }

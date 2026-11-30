@@ -154,18 +154,28 @@ class WmsApi {
       ((await _send('GET', '/v1/wms/outbound?warehouse_id=$warehouseId'))['items'] as List)
           .cast<Map<String, dynamic>>();
 
-  /// Registers what the walk found in a location.
+  /// Registers what the walk found in a location. What goes beyond what is
+  /// still to place is refused (`SURPLUS_NOT_CONFIRMED`) unless the walker
+  /// confirmed it as a difference.
   static Future<Map<String, dynamic>> found(
           {required String labelId,
           required String sku,
           String? lot,
           double units = 0,
-          double packages = 0}) async =>
+          double packages = 0,
+          bool confirmSurplus = false}) async =>
       Map<String, dynamic>.from(await _send('POST', '/v1/wms/initial-load/found', body: {
         'label_id': labelId,
         'sku': sku,
         'lot': lot,
         'units': units,
         'packages': packages,
+        'confirm_surplus': confirmSurplus,
       }));
+
+  /// Takes back units the walk registered by mistake in a location.
+  static Future<Map<String, dynamic>> takeBack(
+          {required String labelId, required String sku, String? lot, required double units}) async =>
+      Map<String, dynamic>.from(await _send('POST', '/v1/wms/initial-load/found/take-back',
+          body: {'label_id': labelId, 'sku': sku, 'lot': lot, 'units': units, 'packages': 0}));
 }

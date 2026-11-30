@@ -10,8 +10,10 @@ operator walks the warehouse, reads each location's label and each
 product's code (barcode, QR or the client's own) and writes how many, and
 the WMS registers where each part of the load stands
 (`POST /v1/wms/initial-load/found`). A code nobody knows is given to a
-catalog product on the spot. What VENDER did not send is registered as a
-difference.
+catalog product on the spot. What goes beyond what is still to place
+(what VENDER did not send, or more than it sent) is registered as a
+difference only once the walker confirms it, and what was registered by
+mistake is corrected from the walk's list.
 
 The product may also be chosen first, from the list of what is still to
 place, which shows where the WMS already holds it (the same lot first);
@@ -93,7 +95,8 @@ then `flutter run`. Building the APK needs the Docker VM to have about
 | `GET` | `/v1/wms/codes?value=` | What a code read is: a location, a product or unknown |
 | `GET` | `/v1/wms/products` | The catalog, to find an unknown code's product |
 | `POST` | `/v1/wms/products/{id}/codes` | Give an unknown code to a product |
-| `POST` | `/v1/wms/initial-load/found` | Register what was found in a location |
+| `POST` | `/v1/wms/initial-load/found` | Register what was found in a location; beyond what is to place, only confirmed as a difference |
+| `POST` | `/v1/wms/initial-load/found/take-back` | Take back what was registered by mistake |
 
 ## Signing
 

@@ -9,6 +9,9 @@ const Map<String, String> errorTexts = {
   'LOCATION_NOT_FOUND': 'Esa ubicación no existe en este almacén.',
   'NO_INITIAL_LOAD': 'VENDER todavía no envió la carga inicial de este almacén: el recorrido empieza cuando llegue.',
   'QUANTITY_REQUIRED': 'Escribe la cantidad encontrada.',
+  'SURPLUS_NOT_CONFIRMED': 'La cantidad pasa lo que falta ubicar: confírmala como diferencia.',
+  'MORE_THAN_FOUND': 'Es más de lo que se registró en esa ubicación.',
+  'STOCK_NOT_HERE': 'La ubicación ya no tiene esa cantidad: salió con una orden o se movió.',
   'WAREHOUSE_NOT_FOUND': 'Ese almacén no existe.',
   'DESIGN_NOT_ALLOWED': 'Tu usuario no puede hacer eso.',
 };
