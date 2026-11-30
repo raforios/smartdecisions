@@ -138,8 +138,22 @@ venta o de la devolución abierta; aviso al comprador por correo.
 
 **Primero, al terminar el WMS** (Rafael, 27-nov-2026), en este orden:
 
-- **Emitir en dos tiempos**, aprobado y en pausa (arriba, en «Estado
-  actual»).
+- **Emitir en dos tiempos** (aprobado; Rafael, 30-nov: «igual es una buena
+  cosa hacer en 2 tiempos porque si el SIN es intermitente podría fallar en
+  cualquier momento»). El 30-nov el SIN tardó otra vez 32,6 s en recibir la
+  factura 7 (venta A-000009). **Ventas hecho en código** (commit del 30-nov,
+  falta que Rafael despliegue BILLING; la cola
+  `billing-invoice-requests.fifo` ya está creada con su disparador y el
+  `.env` tiene `BILLING_INVOICE_QUEUE_URL`): la venta responde con la
+  factura numerada y PENDING, el envío corre desde la cola en
+  `POST /sales/{id}/invoice/submit` (bloquea la venta, nunca envía dos
+  veces); sin SIN, fuera de línea con el mismo número; rechazada, REJECTED;
+  el correo sale al quedar válida; una PENDING no se anula ni se reenvía.
+  Lo mismo en el cambio y en «Emitir de nuevo». El portal espera la
+  respuesta del SIN (hasta un minuto) antes de imprimir, y en Ventas una
+  factura que quedó PENDING tiene «Enviar al SIN». Falta: publicar el
+  portal tras el despliegue y probar en vivo; **notas de crédito y
+  «Reintentar envío ahora»**, con preguntas abiertas a Rafael.
 - **COMMERCIAL y FINANCE a PostgreSQL.** Lo decidido el 10-nov para los
   cuatro servicios transaccionales (`CLAUDE.md` §4): hoy sólo WMS y BILLING
   están en la instancia RDS compartida; COMMERCIAL y FINANCE siguen en
