@@ -14,6 +14,7 @@ from schemas.billing import SaleNoteOut
 from schemas.billing_exchanges import SaleExchange
 from services import billing_exchanges
 from services.billing_bridge import share_cancellation, share_sale
+from services.billing_invoice_submit import queue_invoice_submission
 from services.billing_movements import share_movement
 
 SERVICE = 'BILLING'
@@ -33,6 +34,7 @@ async def exchange_sale_controller(
         SmartDecisions and FINANCE of both sales when the shop wants it.
     '''
     sale = billing_exchanges.exchange_sale(db, owner, exchange, current_user)
+    queue_invoice_submission(db, owner, sale, request)
     share_cancellation(db, owner, exchange.sale_id, request)
     share_sale(db, owner, sale, request)
     share_movement(db, owner, sale.created_at, request)

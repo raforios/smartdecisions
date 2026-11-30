@@ -21,6 +21,7 @@ import {
 } from '../services/BillingService.js';
 import { hasRole } from '../../common/js/session/auth.js';
 import { invoiceQr, printCreditNote, printTicket, ticketHtml } from './TicketPrinter.js';
+import { invoiceOutcome, sendPending, settledSale } from './invoiceResult.js';
 import { escapeHtml, money, notify, setBusy, stamp, todayIso, rowIcon } from '../ui.js';
 
 let settings = null;
@@ -39,6 +40,7 @@ function rowHtml(note) {
                 ${cancelled ? '<span class="badge badge-danger">anulada</span>' : ''}
                 ${note.invoice?.reverted_at ? '<span class="badge badge-info">anulación revertida</span>' : ''}
                 ${note.invoice?.state === 'REJECTED' ? '<span class="badge badge-danger">factura rechazada</span>' : ''}
+                ${note.invoice?.state === 'PENDING' ? '<span class="badge badge-info">enviándose al SIN</span>' : ''}
                 ${note.replaced_by_sale_id ? '<span class="badge badge-muted">cambiada</span>' : ''}
                 ${note.replaces_sale_id ? '<span class="badge badge-info">por cambio</span>' : ''}</td>
             <td>${stamp(note.created_at)}</td>
@@ -63,6 +65,8 @@ function rowHtml(note) {
                         ? 'Cambio' : 'Cambio o devolución'}" aria-label="Cambio">${rowIcon('compare')}</button>` : ''}
                 ${!cancelled && note.invoice?.state === 'REJECTED'
                     ? `<button type="button" class="btn-icon reissue" data-tip="Emitir de nuevo" aria-label="Emitir de nuevo">${rowIcon('refresh')}</button>` : ''}
+                ${!cancelled && note.invoice?.state === 'PENDING'
+                    ? `<button type="button" class="btn-icon submit" data-tip="Enviar al SIN" aria-label="Enviar al SIN">${rowIcon('upload')}</button>` : ''}
                 ${!cancelled && !note.invoice?.reverted_at && hasRole('ADMIN', 'MANAGER')
                     ? `<button type="button" class="btn-icon is-delete cancel" data-tip="Anular" aria-label="Anular">${rowIcon('close')}</button>` : ''}
                 ${cancelled && note.invoice?.cancelled_at_sin && !note.invoice.reverted_at
@@ -432,15 +436,18 @@ function wireExchangePanel(host) {
         }
         const done = setBusy(event.currentTarget, 'Registrando…');
         try {
-            const sale = await BillingService.exchangeSale(panel.dataset.saleId, {
+            const issued = await BillingService.exchangeSale(panel.dataset.saleId, {
                 lines,
                 payment_method: host.querySelector('#exchange-method').value,
                 card_number: host.querySelector('#exchange-card').value.trim() || null,
                 reason_code: panel.dataset.invoiced
                     ? Number(host.querySelector('#exchange-reason').value) : null
             });
-            notify(`Venta ${sale.number} registrada en reemplazo de la anterior.`, 'success');
-            printTicket(sale, settings, settings.ticket_width);
+            const sale = await settledSale(issued);
+            const outcome = invoiceOutcome(sale);
+            notify(`Venta ${sale.number} registrada en reemplazo de la anterior. ${outcome.text}`,
+                   outcome.variant);
+            if (outcome.printable) printTicket(sale, settings, settings.ticket_width);
             panel.hidden = true;
             await load(host);
         } catch (error) {
@@ -480,16 +487,14 @@ function wireReissuePanel(host) {
     host.querySelector('#reissue-confirm').addEventListener('click', async (event) => {
         const done = setBusy(event.currentTarget, 'Emitiendo…');
         try {
-            const sale = await BillingService.reissueInvoice(panel.dataset.saleId, {
+            const issued = await BillingService.reissueInvoice(panel.dataset.saleId, {
                 ...JSON.parse(panel.dataset.buyer),
                 name: host.querySelector('#reissue-name').value.trim() || null,
                 document: host.querySelector('#reissue-document').value.trim() || null,
                 email: host.querySelector('#reissue-email').value.trim() || null
             });
-            notify(sale.invoice.state === 'REJECTED'
-                ? 'El SIN volvió a rechazar la factura: revisa los datos del cliente.'
-                : `Factura ${sale.invoice.number} emitida.`,
-                sale.invoice.state === 'REJECTED' ? 'error' : 'success');
+            const outcome = invoiceOutcome(await settledSale(issued));
+            notify(outcome.text, outcome.variant);
             panel.hidden = true;
             await load(host);
         } catch (error) {
@@ -688,6 +693,20 @@ export async function mountSales(host) {
 
         if (event.target.closest('.exchange')) {
             await openExchange(host, await BillingService.getSale(saleId));
+            return;
+        }
+
+        if (event.target.closest('.submit')) {
+            // An invoice that stayed PENDING (its sending was lost): sent by
+            // hand, the service never sends it twice.
+            const done = setBusy(event.target.closest('.submit'), '…');
+            try {
+                const outcome = invoiceOutcome(await sendPending(saleId));
+                notify(outcome.text, outcome.variant);
+                await load(host);
+            } finally {
+                done();
+            }
             return;
         }
 

@@ -60,7 +60,8 @@ from tests.test_billing import ( # pylint: disable=unused-import
     OWNER,
     _database,
     _laboratory,
-    _receive
+    _receive,
+    sent_to_sin
 )
 from tests.test_billing_invoicing import XSD_PATH
 
@@ -168,9 +169,9 @@ def _sell(
         Returns:
             SaleNoteOut: The issued sale.
     '''
-    return billing_sales.issue_sale(db, OWNER, SaleNoteIn(
+    return sent_to_sin(db, billing_sales.issue_sale(db, OWNER, SaleNoteIn(
         lines = [SaleLineIn(sku = 'CONS1', quantity = 2)], buyer = buyer
-    ), CASHIER)
+    ), CASHIER))
 
 
 def _stock(db) -> float:

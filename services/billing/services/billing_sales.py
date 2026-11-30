@@ -165,8 +165,10 @@ def issue_sale(
         _attach_invoice(db, plan, item, paper.issue if paper else None)
         store_sale(db, item.__dict__)
         remember_customer(db, owner, note.buyer, created_by)
-        # The buyer of a paper invoice already holds it; a refused one is not sent.
-        if paper is None and (item.invoice or {}).get('state') != InvoiceState.REJECTED.value:
+        # The buyer of a paper invoice already holds it. One issued offline is
+        # valid already; a PENDING one is mailed once the SIN takes it
+        # (billing_invoice_submit).
+        if paper is None and (item.invoice or {}).get('state') == InvoiceState.OFFLINE.value:
             mail_invoice(db, item.__dict__, settings)
 
     message = (f'Sale {item.number} issued by {created_by} for {owner}: '
@@ -364,10 +366,14 @@ def resend_invoice(
 
         Raises:
             RegisterNotFoundError: No such sale in this shop.
-            InvalidInputError: The sale has no invoice, or its buyer no email.
+            InvalidInputError: The sale has no invoice, it is still PENDING,
+                or its buyer no email.
             ServiceUnavailableError: SES did not take the mail.
     '''
     stored = read_invoiced_sale(db, owner, sale_id)
+    # Not valid yet: it is mailed by itself once the SIN takes it.
+    if stored['invoice'].get('state') == InvoiceState.PENDING.value:
+        raise InvalidInputError(detail = BillingError.INVOICE_NOT_YET_AT_SIN.value)
     if not buyer_email(stored):
         raise InvalidInputError(detail = BillingError.BUYER_WITHOUT_EMAIL.value)
     if not mail_invoice(db, stored, get_settings(db, owner)):
@@ -456,7 +462,8 @@ def _cancel_invoice(
         Cancels the invoice of a note, where the SIN holds it.
 
         One issued offline is not at the SIN yet, and there is nothing to
-        cancel there until its package is validated. One the SIN observed was
+        cancel there until its package is validated; one PENDING is still on
+        its way to it. One the SIN observed was
         never valid there, so it is cancelled here only.
 
         Args:
@@ -470,12 +477,12 @@ def _cancel_invoice(
 
         Raises:
             InvalidInputError: No reason, an invoice still waiting for its
-                package, past the ninth of the following month, or the SIN
+                package or still PENDING, past the ninth of the following month, or the SIN
                 refused to cancel it.
     '''
     if reason_code is None:
         raise InvalidInputError(detail = BillingError.CANCELLATION_REASON_REQUIRED.value)
-    if invoice.state == InvoiceState.OFFLINE:
+    if invoice.state in (InvoiceState.OFFLINE, InvoiceState.PENDING):
         raise InvalidInputError(detail = BillingError.INVOICE_NOT_YET_AT_SIN.value)
     if get_current_time_gmt().date() > cancellation_deadline(invoice.issued_at):
         raise InvalidInputError(detail = BillingError.CANCELLATION_DEADLINE_PASSED.value)

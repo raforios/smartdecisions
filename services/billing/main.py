@@ -28,6 +28,7 @@ from core.db_connection import ENGINE, GET_DB_TRANSACTION, Base
 from core.security import require_roles
 from core.environment import load_and_validate_env_vars
 from core.logger_config import custom_logger as logger
+from core.queued_requests import serve_queued
 from models import MODEL_TABLES
 from routes.billing import router as billing_router
 from routes.billing_cash import router as billing_cash_router
@@ -326,7 +327,8 @@ def handler(
             context (Any): Lambda context, passed through to Mangum.
 
         Returns:
-            Any: The HTTP response, or what the contingency run touched.
+            Any: The HTTP response, what the contingency run touched, or
+                the queued records that failed (the invoices sent to the SIN).
     '''
     if isinstance(event, dict) and event.get('task') == _CONTINGENCY_TASK:
         # Outside a request there is no dependency to open the session: the
@@ -336,4 +338,5 @@ def handler(
         message = f'Scheduled SIAT contingency run touched {len(done)} row(s).'
         logger.info(message)
         return {'touched': done}
-    return _asgi_handler(event, context)
+    queued = serve_queued(event, context, _asgi_handler)
+    return queued if queued is not None else _asgi_handler(event, context)

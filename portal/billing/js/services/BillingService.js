@@ -283,6 +283,8 @@ export const BillingService = {
     saleQr: (id) => call(`/sales/${encodeURIComponent(id)}/qr`),
     resendInvoice: (id) => call(`/sales/${encodeURIComponent(id)}/invoice/mail`,
                                 { method: 'POST' }),
+    submitInvoice: (id) => call(`/sales/${encodeURIComponent(id)}/invoice/submit`,
+                                { method: 'POST' }),
     issueSale: (body) => call('/sales', { method: 'POST', body: JSON.stringify(body) }),
     cancelSale: (id, reasonCode = null) => call(`/sales/${encodeURIComponent(id)}/cancel`, {
         method: 'POST', body: JSON.stringify({ reason_code: reasonCode })

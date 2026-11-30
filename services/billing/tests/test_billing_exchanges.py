@@ -46,7 +46,8 @@ from tests.test_billing import ( # pylint: disable=unused-import
     _laboratory,
     _receive,
     _register,
-    _sell
+    _sell,
+    sent_to_sin
 )
 from tests.test_billing_receivables import _credit_sale
 from tests.test_billing_sale_invoice import ( # pylint: disable=unused-import
@@ -81,8 +82,8 @@ def _exchange(
     **fields
 ) -> SaleNoteOut:
     '''The cashier exchanges a sale for the given lines.'''
-    return billing_exchanges.exchange_sale(db, OWNER, SaleExchange(
-        sale_id = sale_id, body = SaleExchangeIn(lines = lines, **fields)), CASHIER)
+    return sent_to_sin(db, billing_exchanges.exchange_sale(db, OWNER, SaleExchange(
+        sale_id = sale_id, body = SaleExchangeIn(lines = lines, **fields)), CASHIER))
 
 
 def _refused(call) -> str:

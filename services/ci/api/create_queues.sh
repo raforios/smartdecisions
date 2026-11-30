@@ -33,6 +33,12 @@ QUEUES=(
     # SmartBilling → FINANCE (6-nov-2026): los montos del mes de cada venta,
     # anulación, devolución o compra, y el inventario de cierre, por comercio.
     "finance-live-requests.fifo|finance-handler-service|billing-handler-service|720|345600|3|Montos del mes que SmartBilling manda a FINANCE"
+    # SmartBilling → el SIN, en dos tiempos (30-nov-2026). El SIN tarda ~32 s
+    # en recibir una factura y API Gateway corta a los 30 s: la venta responde
+    # con la factura PENDING y deja acá su envío, en la fila de su comercio
+    # para que las facturas lleguen en el orden de sus números. BILLING mismo
+    # lo atiende (`POST /v1/billing/sales/{id}/invoice/submit`).
+    "billing-invoice-requests.fifo|billing-handler-service|billing-handler-service|720|345600|3|Facturas de SmartBilling que BILLING envía al SIN"
 )
 
 DLQ_RETENTION_SECONDS=1209600

@@ -33,11 +33,13 @@ from schemas.billing import (
     SaleStatus
 )
 from schemas.billing_cash import CashOpenIn
+from schemas.billing_siat import InvoiceState
 from schemas.billing_catalog import SupplierIn, SupplierTypeIn
 from services import (
     billing,
     billing_catalog,
     billing_cash,
+    billing_invoice_submit,
     billing_purchases,
     billing_reports,
     billing_sales,
@@ -156,7 +158,27 @@ def _sell(
     '''
     note = SaleNoteIn(lines = lines, payment_method = PaymentMethod.CASH,
                       buyer = buyer or Buyer())
-    return billing_sales.issue_sale(db, OWNER, note, CASHIER)
+    return sent_to_sin(db, billing_sales.issue_sale(db, OWNER, note, CASHIER))
+
+
+def sent_to_sin(
+    db,
+    sale
+):
+    '''
+        The sale once its PENDING invoice was handed to the SIN, as the
+        service's queue does right after the sale.
+
+        Args:
+            db (Session): The database session.
+            sale (SaleNoteOut): The sale just issued.
+
+        Returns:
+            SaleNoteOut: The sale with its invoice as the SIN left it.
+    '''
+    if sale.invoice is None or sale.invoice.state is not InvoiceState.PENDING:
+        return sale
+    return billing_invoice_submit.submit_sale_invoice(db, OWNER, sale.sale_id)
 
 
 # --- catalogue ---------------------------------------------------------------

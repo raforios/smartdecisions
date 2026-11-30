@@ -19,6 +19,7 @@ import {
     errorText
 } from '../services/BillingService.js';
 import { printTicket } from './TicketPrinter.js';
+import { invoiceOutcome, settledSale } from './invoiceResult.js';
 import { escapeHtml, money, notify, setBusy, rowIcon } from '../ui.js';
 
 /**
@@ -178,7 +179,7 @@ function renderPlan(host) {
 async function charge(host) {
     const done = setBusy(host.querySelector('#charge'), 'Cobrando…');
     try {
-        const sale = await BillingService.issueSale({
+        const issued = await BillingService.issueSale({
             buyer: {
                 name: host.querySelector('#buyer-name').value.trim() || null,
                 document: host.querySelector('#buyer-document').value.trim() || null,
@@ -199,12 +200,16 @@ async function charge(host) {
             }))
         });
 
-        notify(sale.invoice
-            ? `Factura ${sale.invoice.number} emitida${sale.invoice.state === 'OFFLINE'
-                ? ' fuera de línea' : ''} por Bs ${money(sale.total)}.`
-            : `Nota ${sale.number} emitida por Bs ${money(sale.total)}.`, 'success');
+        // The sale is made; its invoice goes to the SIN apart, and the ticket
+        // prints with what the SIN answered.
+        if (issued.invoice?.state === 'PENDING') {
+            host.querySelector('#charge').textContent = 'Enviando al SIN…';
+        }
+        const sale = await settledSale(issued);
+        const outcome = invoiceOutcome(sale);
+        notify(outcome.text, outcome.variant);
         if (sale.invoice) await renderContingency(host);
-        printTicket(sale, settings, settings.ticket_width);
+        if (outcome.printable) printTicket(sale, settings, settings.ticket_width);
 
         basket = new Map();
         host.querySelector('#buyer-name').value = '';

@@ -38,6 +38,7 @@ from schemas.billing_siat import InvoiceQrOut, SaleCancellation
 from services import (
     billing,
     billing_invoice_again,
+    billing_invoice_submit,
     billing_purchases,
     billing_reports,
     billing_sales,
@@ -51,6 +52,7 @@ from services.billing_bridge import (
     share_stock
 )
 from services.billing_bridge_collections import share_collections
+from services.billing_invoice_submit import queue_invoice_submission
 from services.billing_movements import share_movement
 
 SERVICE = 'BILLING'
@@ -246,6 +248,7 @@ async def issue_sale_controller(
         SmartDecisions when the shop wants it.
     '''
     sale = billing_sales.issue_sale(db, owner, note, current_user)
+    queue_invoice_submission(db, owner, sale, request)
     share_sale(db, owner, sale, request)
     if sale.receivable_id:
         # After its sale: in the shop's FIFO line SmartDecisions already has
@@ -299,14 +302,32 @@ async def invoice_again_controller(
     db: Session,
     owner: str,
     target: tuple[str, InvoiceAgainIn],
+    request: Request,
+    current_user: str # pylint: disable=unused-argument
+) -> SaleNoteOut:
+    '''
+        Issues again the invoice the SIN refused, and leaves its sending in
+        the queue.
+    '''
+    sale_id, again = target
+    sale = billing_invoice_again.invoice_again(db, owner, sale_id, again)
+    queue_invoice_submission(db, owner, sale, request)
+    return sale
+
+
+@handle_service_errors(SERVICE)
+@audit_event(SERVICE, 'SaleNote', 'SUBMIT_INVOICE', id_field = 'sale_id')
+async def submit_invoice_controller(
+    db: Session,
+    owner: str,
+    sale_id: str,
     request: Request, # pylint: disable=unused-argument
     current_user: str # pylint: disable=unused-argument
 ) -> SaleNoteOut:
     '''
-        Issues again the invoice the SIN refused.
+        Hands the PENDING invoice of a sale to the SIN.
     '''
-    sale_id, again = target
-    return billing_invoice_again.invoice_again(db, owner, sale_id, again)
+    return billing_invoice_submit.submit_sale_invoice(db, owner, sale_id)
 
 
 @handle_service_errors(SERVICE)

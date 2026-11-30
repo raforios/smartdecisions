@@ -285,7 +285,8 @@ def queue_request(
     request: dict[str, Any]
 ) -> None:
     '''
-        Leaves one request for SmartDecisions in the shop's line; never raises.
+        Leaves one request in the shop's line of a queue —SmartDecisions',
+        FINANCE's or BILLING's own—; never raises.
 
         Args:
             queue_url (str): The receiving service's queue.
@@ -298,10 +299,10 @@ def queue_request(
             MessageGroupId = queue_group(owner), MessageDeduplicationId = new_id()
         )
     except (BotoCoreError, ClientError) as error:
-        error_msg = f'SmartDecisions request {request["path"]} not queued: {error}'
+        error_msg = f'Request {request["path"]} not queued: {error}'
         logger.error(error_msg)
         return
-    message = f'Queued for SmartDecisions {request["path"]}.'
+    message = f'Queued {request["path"]}.'
     logger.info(message)
 
 

@@ -15,10 +15,10 @@ from core.exceptions import InvalidInputError
 from controllers import billing as controllers
 from schemas.billing import BillingError, Buyer, InvoiceAgainIn, SaleNoteOut
 from schemas.billing_siat import InvoiceState
-from services import billing_invoice_again, billing_invoicing, billing_sales
+from services import billing_invoice_again, billing_invoice_submit, billing_invoicing, billing_sales
 from services import billing_siat_client as siat_client
 from services.billing_siat_client import SiatReceipt
-from tests.test_billing import CASHIER, OWNER, _database # pylint: disable=unused-import
+from tests.test_billing import CASHIER, OWNER, _database, sent_to_sin # pylint: disable=unused-import
 from tests.test_billing_sale_invoice import CODES, _invoicing_shop, _sell
 
 CORRECTED = Buyer(name = 'Ana Quispe', document = '7654321', document_type = 1,
@@ -45,7 +45,7 @@ def _sin(monkeypatch: pytest.MonkeyPatch) -> dict:
 
     monkeypatch.setattr(billing_invoicing, 'current_codes', lambda *_: CODES)
     monkeypatch.setattr(siat_client, 'send_invoice', _send)
-    monkeypatch.setattr(billing_invoice_again, 'mail_invoice',
+    monkeypatch.setattr(billing_invoice_submit, 'mail_invoice',
                         lambda *args: state['mailed'].append(args))
     return state
 
@@ -58,8 +58,8 @@ def test_a_refused_invoice_is_issued_again_with_its_buyer_corrected(
     _invoicing_shop(db)
     refused = _sell(db)
     sin['accept'] = True
-    again = billing_invoice_again.invoice_again(db, OWNER, refused.sale_id,
-                                                InvoiceAgainIn(buyer = CORRECTED))
+    again = sent_to_sin(db, billing_invoice_again.invoice_again(
+        db, OWNER, refused.sale_id, InvoiceAgainIn(buyer = CORRECTED)))
     assert (again.invoice.state, again.invoice.number) == \
         (InvoiceState.ACCEPTED, refused.invoice.number)
     assert (again.buyer.document, again.invoice.rejections) == ('7654321', [])

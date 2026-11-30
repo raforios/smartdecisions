@@ -34,6 +34,7 @@ from controllers.billing import (
     reprice_lot_controller,
     resend_invoice_controller,
     sale_qr_controller,
+    submit_invoice_controller,
     update_product_controller
 )
 from schemas.billing import (
@@ -411,6 +412,23 @@ async def invoice_again_endpoint(
     logger.info(message)
     return await invoice_again_controller(
         db = db, owner = owner, target = target,
+        request = request, current_user = current_user
+    )
+
+
+@router.post('/sales/{sale_id}/invoice/submit', response_model = SaleNoteOut)
+async def submit_invoice_endpoint(
+    request: Request,
+    sale_id: str = Path(..., min_length = 1, max_length = 120),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(get_current_owner),
+    current_user: str = Depends(get_current_user)
+) -> SaleNoteOut:
+    ''' Endpoint to hand the PENDING invoice of a sale to the SIN; the queue calls it. '''
+    message = f'Shop {owner}: {current_user} sends the invoice of sale {sale_id} to the SIN.'
+    logger.info(message)
+    return await submit_invoice_controller(
+        db = db, owner = owner, sale_id = sale_id,
         request = request, current_user = current_user
     )
 

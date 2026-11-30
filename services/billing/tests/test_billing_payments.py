@@ -19,6 +19,7 @@ from schemas.billing import (
 )
 from services import billing_payments, billing_sales
 from tests.test_billing import CASHIER, LATER, OWNER, _database, _receive, _register # pylint: disable=unused-import
+from tests.test_billing import sent_to_sin
 from tests.test_billing_sale_invoice import ( # pylint: disable=unused-import
     BUYER,
     PAYMENT_CATALOGUE,
@@ -124,10 +125,10 @@ def test_a_combined_invoice_carries_the_combination_and_the_card(
     import gzip
     _invoicing_shop(db)
 
-    note = billing_sales.issue_sale(db, OWNER, _note(
+    note = sent_to_sin(db, billing_sales.issue_sale(db, OWNER, _note(
         [Payment(method = CASH, amount = 50), Payment(method = CARD, amount = 150)],
         card_number = '4111111111111111'
-    ), CASHIER)
+    ), CASHIER))
 
     xml = gzip.decompress(sent[0].archive).decode('utf-8')
     assert '<codigoMetodoPago>10</codigoMetodoPago>' in xml

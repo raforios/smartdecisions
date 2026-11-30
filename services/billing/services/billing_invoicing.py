@@ -1,16 +1,20 @@
 '''
     Turning a sale into an invoice the SIN receives.
 
-    Two halves, because stock sits between them. `prepare_invoice` runs before
-    a single unit moves: the codes, the SIN codes of every product and the
+    Three steps, because stock sits between the first two and the SIN can
+    take longer than the till may wait. `prepare_invoice` runs before a
+    single unit moves: the codes, the SIN codes of every product and the
     legend. A sale that cannot be invoiced is refused there, with the shelf
     untouched. `issue_invoice` runs once the note exists: it numbers the
-    invoice, builds its CUF and XML, and hands it to the tax office.
+    invoice and builds its CUF and XML; online, the invoice is PENDING and
+    the till answers at once. `submit_invoice` runs right after, in another
+    invocation (`billing_invoice_submit.py`): it hands the XML to the tax
+    office.
 
-    An invoice the SIN refuses is not issued: the caller gives the stock back.
-    One that cannot reach the SIN is issued offline instead, and the point of
-    sale enters contingency until the SIN answers again
-    (`billing_contingency.py`): the till keeps selling.
+    An invoice the SIN refuses stays REJECTED, with the sale standing. One
+    that cannot reach the SIN is issued offline instead, under the same
+    number, and the point of sale enters contingency until the SIN answers
+    again (`billing_contingency.py`): the till keeps selling.
 '''
 import gzip
 import random
@@ -195,8 +199,8 @@ def issue_invoice(
     number: int | None = None
 ) -> IssuedInvoice:
     '''
-        Numbers the invoice of a sale, builds it and hands it to the SIN — or
-        issues it offline when the SIN cannot be reached.
+        Numbers the invoice of a sale and builds it: online it waits PENDING
+        for `submit_invoice`; offline it is issued already.
 
         Args:
             db (Session): The database session.
@@ -207,45 +211,95 @@ def issue_invoice(
                 the SIN never registered it, so it is not skipped.
 
         Returns:
-            IssuedInvoice: The invoice — accepted, issued offline, or REJECTED
-                with the SIN's messages: the sale is registered before its
-                invoice, and a refusal does not undo it.
+            IssuedInvoice: The invoice, PENDING or OFFLINE, and its XML.
     '''
     emitter = plan.emitter
     number = number or take_invoice_number(db, owner, emitter.branch,
                                                 emitter.point_of_sale or 0)
+    if plan.offline:
+        return _offline(plan, sale, number)
+    document = _build(plan, sale, number, EMISSION_ONLINE)
+    message = f'Invoice {number} of sale {sale.number} built for {owner}, waiting for the SIN.'
+    logger.info(message)
+    return IssuedInvoice(invoice = _sale_invoice(plan, number, document, {
+        'state': InvoiceState.PENDING, 'emission_type': EMISSION_ONLINE
+    }), xml = document.xml)
+
+
+def submit_invoice(
+    db: Session,
+    owner: str,
+    plan: InvoicePlan,
+    sale: SaleNoteOut,
+    pending: IssuedInvoice
+) -> IssuedInvoice:
+    '''
+        Hands a PENDING invoice to the SIN — or issues it offline, under the
+        same number, when the SIN cannot be reached or the point of sale
+        entered contingency meanwhile.
+
+        Args:
+            db (Session): The database session.
+            owner (str): The shop.
+            plan (InvoicePlan): What `prepare_invoice` gathers now.
+            sale (SaleNoteOut): The note.
+            pending (IssuedInvoice): The invoice built online and its XML.
+
+        Returns:
+            IssuedInvoice: The invoice — accepted, issued offline, or REJECTED
+                with the SIN's messages: the sale is registered before its
+                invoice, and a refusal does not undo it.
+    '''
+    invoice, number = pending.invoice, pending.invoice.number
     if not plan.offline:
-        document = _build(plan, sale, number, EMISSION_ONLINE)
         try:
-            receipt = siat_client.send_invoice(emitter, InvoiceSubmission(
-                cuis = plan.codes.cuis, cufd = plan.codes.cufd,
-                archive = gzip.compress(document.xml.encode('utf-8')),
-                sent_at = document.issued_at
+            receipt = siat_client.send_invoice(plan.emitter, InvoiceSubmission(
+                cuis = plan.codes.cuis, cufd = invoice.cufd,
+                archive = gzip.compress(pending.xml.encode('utf-8')),
+                sent_at = invoice.issued_at
             ))
         except ServiceUnavailableError:
             # Cut with no answer: the SIN may have registered it. The same
             # number is issued offline with its own CUF, and the doubt is
             # settled when the SIN answers again.
             enter_contingency(db, owner, plan.codes,
-                              SignificantEvent.SIN_UNREACHABLE, uncertain_cuf = document.cuf)
+                              SignificantEvent.SIN_UNREACHABLE, uncertain_cuf = invoice.cuf)
         else:
             if not receipt.accepted:
                 error_msg = (f'SIAT refused invoice {number} of sale {sale.number} for '
                              f'{owner}: {receipt.messages or "no messages"}')
                 logger.warning(error_msg)
-                return IssuedInvoice(invoice = _sale_invoice(plan, number, document, {
+                return IssuedInvoice(invoice = invoice.model_copy(update = {
                     'state': InvoiceState.REJECTED, 'siat_state': receipt.state,
-                    'emission_type': EMISSION_ONLINE, 'rejections': list(receipt.messages)
-                }), xml = document.xml)
+                    'rejections': list(receipt.messages)
+                }), xml = pending.xml)
             message = f'Invoice {number} of sale {sale.number} accepted for {owner}.'
             logger.info(message)
-            return IssuedInvoice(invoice = _sale_invoice(plan, number, document, {
+            return IssuedInvoice(invoice = invoice.model_copy(update = {
                 'state': InvoiceState.ACCEPTED, 'reception_code': receipt.reception_code,
-                'siat_state': receipt.state, 'emission_type': EMISSION_ONLINE
-            }), xml = document.xml)
+                'siat_state': receipt.state
+            }), xml = pending.xml)
+    return _offline(plan, sale, number)
 
+
+def _offline(
+    plan: InvoicePlan,
+    sale: SaleNoteOut,
+    number: int
+) -> IssuedInvoice:
+    '''
+        The invoice issued offline: valid on paper, it waits for its package.
+
+        Args:
+            plan (InvoicePlan): What `prepare_invoice` gathered.
+            sale (SaleNoteOut): The note.
+            number (int): The invoice number.
+
+        Returns:
+            IssuedInvoice: The invoice, OFFLINE, and its XML.
+    '''
     document = _build(plan, sale, number, EMISSION_OFFLINE)
-    message = f'Invoice {number} of sale {sale.number} issued offline for {owner}.'
+    message = f'Invoice {number} of sale {sale.number} issued offline.'
     logger.info(message)
     return IssuedInvoice(invoice = _sale_invoice(plan, number, document, {
         'state': InvoiceState.OFFLINE, 'emission_type': EMISSION_OFFLINE

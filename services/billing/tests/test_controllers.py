@@ -109,7 +109,7 @@ from schemas.billing_shop import (
     ShopIn,
     ShopOut
 )
-from schemas.billing_siat import InvoiceQrOut
+from schemas.billing_siat import InvoiceQrOut, InvoiceState
 from tests.test_billing import ( # pylint: disable=unused-import
     CASHIER,
     LATER,
@@ -468,15 +468,20 @@ def test_a_sale_is_issued_audited_listed_and_its_qr_printed(
     sent
 ):
     '''
-        The sale path of the counter: issue an invoiced sale, read it, list it
-        and print its QR; a sale beyond the stock charges nothing.
+        The sale path of the counter: issue an invoiced sale, its invoice
+        PENDING until it is sent to the SIN, read it, list it and print its
+        QR; a sale beyond the stock charges nothing.
     '''
     _invoicing_shop(db)
     note = _call(billing_controllers.issue_sale_controller, current_user = CASHIER,
                  db = db, note = SaleNoteIn(
                      lines = [SaleLineIn(sku = 'CONS1', quantity = 2)], buyer = BUYER))
     assert isinstance(note, SaleNoteOut)
-    assert note.invoice is not None and len(sent) == 1
+    assert note.invoice.state is InvoiceState.PENDING and not sent
+    submitted = _call(billing_controllers.submit_invoice_controller, db = db,
+                      sale_id = note.sale_id)
+    assert isinstance(submitted, SaleNoteOut)
+    assert submitted.invoice.state is InvoiceState.ACCEPTED and len(sent) == 1
 
     one = _call(billing_controllers.get_sale_controller, db = db,
                 sale_id = note.sale_id)
@@ -493,4 +498,4 @@ def test_a_sale_is_issued_audited_listed_and_its_qr_printed(
               db = db, note = SaleNoteIn(
                   lines = [SaleLineIn(sku = 'CONS1', quantity = 99)], buyer = BUYER))
     assert refused.value.detail == BillingError.INSUFFICIENT_STOCK.value
-    assert audited == [('SaleNote', 'ISSUE')]
+    assert audited == [('SaleNote', 'ISSUE'), ('SaleNote', 'SUBMIT_INVOICE')]

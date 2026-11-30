@@ -7,6 +7,8 @@
     with the buyer corrected when that was the reason — under the same
     number, which the SIN never registered.
 '''
+from typing import Any
+
 from sqlalchemy.orm import Session
 
 from core.exceptions import InvalidInputError, RegisterNotFoundError
@@ -18,12 +20,13 @@ from schemas.billing import (
     Payment,
     SaleLineOut,
     SaleNoteOut,
-    SaleStatus
+    SaleStatus,
+    SettingsResponse
 )
 from schemas.billing_siat import InvoiceState
 from services.billing import get_settings, products_by_sku, stored_payments
 from services.billing_sale_records import store_sale
-from services.billing_invoicing import InvoiceDraft, issue_invoice, prepare_invoice
+from services.billing_invoicing import InvoiceDraft, InvoicePlan, issue_invoice, prepare_invoice
 from services.billing_sales import mail_invoice, read_sale, sale_out
 
 
@@ -43,8 +46,8 @@ def invoice_again(
             again (InvoiceAgainIn): The corrected buyer, if any.
 
         Returns:
-            SaleNoteOut: The sale with its invoice — accepted, offline, or
-                refused again with the SIN's new messages.
+            SaleNoteOut: The sale with its invoice, PENDING until it is sent
+                to the SIN, or issued offline.
 
         Raises:
             RegisterNotFoundError: No such sale in this shop.
@@ -62,18 +65,41 @@ def invoice_again(
         stored['buyer'] = Buyer.model_validate(again.buyer).model_dump(mode = 'json')
 
     settings = get_settings(db, owner)
-    lines = [SaleLineOut(**line) for line in stored['lines']]
-    plan = prepare_invoice(db, owner, settings, InvoiceDraft(
-        lines, products_by_sku(db, owner),
-        [Payment(**part) for part in stored_payments(stored)]))
-    issued = issue_invoice(db, owner, plan, sale_out(stored), invoice['number'])
+    issued = issue_invoice(db, owner, stored_plan(db, owner, stored, settings), sale_out(stored),
+                           invoice['number'])
     stored['invoice'] = issued.invoice.model_dump(mode = 'json')
     stored['invoice_xml'] = issued.xml
     store_sale(db, stored)
-    if issued.invoice.state is not InvoiceState.REJECTED:
+    # PENDING, it is mailed once the SIN takes it (billing_invoice_submit);
+    # issued offline, it is valid already.
+    if issued.invoice.state is InvoiceState.OFFLINE:
         mail_invoice(db, stored, settings)
 
     message = (f'Invoice {invoice["number"]} of sale {stored["number"]} issued again for '
                f'{owner}: {issued.invoice.state.value}.')
     logger.info(message)
     return sale_out(stored)
+
+
+def stored_plan(
+    db: Session,
+    owner: str,
+    stored: dict[str, Any],
+    settings: SettingsResponse
+) -> InvoicePlan:
+    '''
+        What the invoice of a stored sale needs now: its lines and payments as
+        they were, the codes and contingency of this moment.
+
+        Args:
+            db (Session): The database session.
+            owner (str): The shop.
+            stored (dict[str, Any]): The sale as stored.
+            settings (SettingsResponse): The shop's settings.
+
+        Returns:
+            InvoicePlan: Ready to issue or send.
+    '''
+    return prepare_invoice(db, owner, settings, InvoiceDraft(
+        [SaleLineOut(**line) for line in stored['lines']], products_by_sku(db, owner),
+        [Payment(**part) for part in stored_payments(stored)]))
