@@ -1,0 +1,37 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:wms/warehouse_map.dart';
+
+import 'fixtures.dart';
+
+void main() {
+  final map = WarehouseMap.from(layout, stock);
+
+  test('an aisle gives its elements, empty locations too, in the order of their codes', () {
+    final found = map.search('a2-p1');
+    expect(found.map((one) => one.element.code), ['A2P1R1', 'A2P1R2']);
+    expect(found.first.spots.map((one) => one.code), ['A2P1R1N1', 'A2P1R1N2']);
+    expect(map.held('R1N2'), isEmpty);
+  });
+
+  test('an element gives its levels, a level only itself, nothing when no code starts so', () {
+    expect(map.search('A2P1R2').single.spots.length, 2);
+    expect(map.search('A2P1R2N2').single.spots.single.code, 'A2P1R2N2');
+    expect(map.search('B9'), isEmpty);
+  });
+
+  test('where a product is, the same lot first', () {
+    expect(map.holding('NUT-GALL-40', lot: 'L-CI-01').map((one) => one.code), ['A2P1R2N2', 'A2P1R1N1']);
+    expect(map.holding('NUT-CERD-40'), isEmpty);
+  });
+
+  test('a walk starts at the loading door and goes each time to the nearest', () {
+    final stops = map.route([map.elements[0], map.elements[1], map.elements[2]]);
+    expect(stops.map((one) => one.code), ['A2P1R1', 'A2P1R2', 'A2E1']);
+    expect(map.start, const Offset(2, 0));
+  });
+
+  test('a tap on the plan finds the element under it', () {
+    expect(map.elementAt(const Offset(12, 2.5))?.code, 'A2P1R2');
+    expect(map.elementAt(const Offset(1, 8)), isNull);
+  });
+}

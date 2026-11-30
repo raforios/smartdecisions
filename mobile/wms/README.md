@@ -1,6 +1,10 @@
 # WMS — mobile app
 
-The Android app of the WMS for the walk of a warehouse that already works.
+The Android app of the WMS, for the people who work inside a warehouse in
+use: the walk of the initial load, what each place holds, the orders to
+fetch and the plan.
+
+**The walk.** The app was born for the walk of a warehouse that already works.
 VENDER's initial load says what the warehouse holds but not where; the
 operator walks the warehouse, reads each location's label and each
 product's code (barcode, QR or the client's own) and writes how many, and
@@ -8,6 +12,22 @@ the WMS registers where each part of the load stands
 (`POST /v1/wms/initial-load/found`). A code nobody knows is given to a
 catalog product on the spot. What VENDER did not send is registered as a
 difference.
+
+The product may also be chosen first, from the list of what is still to
+place, which shows where the WMS already holds it (the same lot first);
+then the walk asks for the location.
+
+**Search.** The start of a location's code gives every location under it,
+empty ones too: an aisle its elements, an element its levels, a level only
+itself.
+
+**Orders.** The WMS takes each dispatch order out of the stock by itself as
+it arrives; the app only guides whoever fetches it: what, from where and
+how much, the stops numbered on the plan from the loading door, each time
+the nearest.
+
+**Plan.** The warehouse seen from above, as the portal draws it; tapping an
+element shows what each level holds. The phone's position is not used.
 
 Flutter, Android only, distributed as an APK from S3. The same code builds
 for the web, to work on the screens in a browser before trying the camera
@@ -40,17 +60,23 @@ then `flutter run`. Building the APK needs the Docker VM to have about
 
 | Path | What |
 |---|---|
-| `lib/main.dart` | The app: signed in or not, the guide the first time, the warehouse chosen, the walk |
+| `lib/main.dart` | The app: signed in or not, the guide the first time, the warehouse chosen |
 | `lib/config.dart` | The gateway's address, the request timeout and the look before anyone signs in |
 | `lib/brand.dart` | VENDER's and BearSoft's palettes, logos and theme; the WMS says which (`/v1/wms/me`) |
 | `lib/api.dart` | AUTH and the WMS through the gateway |
 | `lib/session.dart` | The token, the brand and whether the guide was seen, kept between openings |
 | `lib/texts.dart` | What the user reads for each code the services answer |
+| `lib/format.dart` | Quantities as the warehouse reads them, and the initial load's progress |
+| `lib/warehouse_map.dart` | The plan in metres, the locations and what each holds; search, where a product is, the order to walk |
+| `lib/map_source.dart` | The plan and stock of the warehouse chosen, read once and shared by its screens |
 | `lib/widgets/code_input.dart` | Reading a code: industrial scanner, typed or camera |
 | `lib/widgets/step_track.dart` | The three steps of the walk on their track, in the guide and the walk |
 | `lib/widgets/notice.dart` | What was registered or refused, kept on screen until the next action |
-| `lib/widgets/reauth_dialog.dart` | The session ran out mid-walk: the password again, and the walk goes on |
-| `lib/screens/` | Sign in, guide, warehouses, walk, unknown code, progress |
+| `lib/widgets/reauth_dialog.dart` | The session ran out: the password again, and the request goes on |
+| `lib/widgets/plan_view.dart` | The plan drawn, with elements marked or numbered; zoom and tap |
+| `lib/widgets/spot_list.dart` | An element level by level: what each location holds, or empty |
+| `lib/widgets/retry.dart` | Why something could not be read, and trying again |
+| `lib/screens/` | Sign in, guide, warehouses in use, the four parts of a warehouse (walk, search, orders, plan), the list to place, an order, unknown code, progress |
 | `assets/` | VENDER's and BearSoft's logos |
 
 ## Endpoints used
@@ -61,6 +87,9 @@ then `flutter run`. Building the APK needs the Docker VM to have about
 | `GET` | `/v1/wms/me` | The look of the user's company |
 | `GET` | `/v1/wms/facilities`, `/v1/wms/facilities/{id}/warehouses` | The warehouses the user sees |
 | `GET` | `/v1/wms/warehouses/{id}/initial-load` | Progress and the lots still to place |
+| `GET` | `/v1/wms/warehouses/{id}/layout` | The plan: walls, aisles, elements with their locations, doors |
+| `GET` | `/v1/wms/warehouses/{id}/stock` | What each location holds |
+| `GET` | `/v1/wms/outbound?warehouse_id=` | The dispatch orders and where each part is taken from |
 | `GET` | `/v1/wms/codes?value=` | What a code read is: a location, a product or unknown |
 | `GET` | `/v1/wms/products` | The catalog, to find an unknown code's product |
 | `POST` | `/v1/wms/products/{id}/codes` | Give an unknown code to a product |

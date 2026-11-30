@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api.dart';
+import '../format.dart';
 import '../brand.dart';
 
 /// How far the initial load is: per product and lot, what VENDER sent,
@@ -11,8 +12,6 @@ class ProgressScreen extends StatelessWidget {
 
   const ProgressScreen({super.key, required this.warehouse, required this.load});
 
-  static String _number(num value) =>
-      value == value.roundToDouble() ? value.toInt().toString() : value.toStringAsFixed(3);
 
   @override
   Widget build(BuildContext context) {
@@ -20,9 +19,7 @@ class ProgressScreen extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     final expected = load['expected'] as num;
-    final share = expected == 0
-        ? 0.0
-        : (((load['found'] as num) + (load['taken_out'] as num)) / expected).clamp(0.0, 1.0).toDouble();
+    final share = placedShare(expected, load['to_place'] as num);
     return Scaffold(
       appBar: AppBar(title: Text('Avance de ${warehouse.code}')),
       body: ListView(padding: const EdgeInsets.all(20), children: [
@@ -42,12 +39,12 @@ class ProgressScreen extends StatelessWidget {
           crossAxisSpacing: 10,
           childAspectRatio: 2.2,
           children: [
-            _Figure('Por ubicar', _number(load['to_place'] as num), scheme.primary),
-            _Figure('Encontrado', _number(load['found'] as num), scheme.secondary),
-            _Figure('Envió VENDER', _number(expected), scheme.onSurface),
-            _Figure('Salió antes de ubicarse', _number(load['taken_out'] as num), scheme.onSurfaceVariant),
+            _Figure('Por ubicar', quantityText(load['to_place'] as num), scheme.primary),
+            _Figure('Encontrado', quantityText(load['found'] as num), scheme.secondary),
+            _Figure('Envió VENDER', quantityText(expected), scheme.onSurface),
+            _Figure('Salió antes de ubicarse', quantityText(load['taken_out'] as num), scheme.onSurfaceVariant),
             if ((load['surplus'] as num) > 0)
-              _Figure('De más, diferencia', _number(load['surplus'] as num), Brand.surplus),
+              _Figure('De más, diferencia', quantityText(load['surplus'] as num), Brand.surplus),
           ],
         ),
         const SizedBox(height: 24),
@@ -94,7 +91,6 @@ class _Line extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     final expected = line['expected'] as num;
-    final done = (line['found'] as num) + (line['taken_out'] as num);
     final surplus = line['surplus'] as num;
     return Card(
       child: Padding(
@@ -107,7 +103,7 @@ class _Line extends StatelessWidget {
             ClipRRect(
               borderRadius: BorderRadius.circular(4),
               child: LinearProgressIndicator(
-                  value: (done / expected).clamp(0.0, 1.0).toDouble(),
+                  value: placedShare(expected, line['to_place'] as num),
                   minHeight: 8,
                   color: scheme.secondary,
                   backgroundColor: scheme.primaryContainer),
@@ -115,12 +111,12 @@ class _Line extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
               expected > 0
-                  ? 'Encontrado ${ProgressScreen._number(line['found'] as num)} de '
-                      '${ProgressScreen._number(expected)}, faltan ${ProgressScreen._number(line['to_place'] as num)}'
+                  ? 'Encontrado ${quantityText(line['found'] as num)} de '
+                      '${quantityText(expected)}, faltan ${quantityText(line['to_place'] as num)}'
                   : 'VENDER no lo envió',
               style: text.bodyMedium),
           if (surplus > 0)
-            Text('${ProgressScreen._number(surplus)} u. de más, quedan como diferencia',
+            Text('${quantityText(surplus)} u. de más, quedan como diferencia',
                 style: text.bodyMedium?.copyWith(color: Brand.surplus, fontWeight: FontWeight.w600)),
         ]),
       ),

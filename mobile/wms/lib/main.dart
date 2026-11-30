@@ -5,15 +5,15 @@ import 'brand.dart';
 import 'config.dart';
 import 'screens/guide_screen.dart';
 import 'screens/login_screen.dart';
-import 'screens/walk_screen.dart';
 import 'screens/warehouse_screen.dart';
+import 'screens/warehouse_shell.dart';
 import 'session.dart';
 
 void main() => runApp(const WmsApp());
 
-/// The WMS app for the warehouse's walk: sign in, learn the walk the first
-/// time, choose the warehouse and register where each product of the
-/// initial load is. It looks like VENDER or BearSoft, as the WMS says for
+/// The WMS app for the warehouse: sign in, learn the walk the first time,
+/// choose the warehouse, register where each product of the initial load
+/// is, and see what each place holds, the orders to fetch and the plan. It looks like VENDER or BearSoft, as the WMS says for
 /// the user's company.
 class WmsApp extends StatefulWidget {
   const WmsApp({super.key});
@@ -84,7 +84,7 @@ class _WmsAppState extends State<WmsApp> {
           onHelp: () => setState(() => _guideOpen = true),
           onSignOut: _signOut);
     }
-    return WalkScreen(
+    return WarehouseShell(
         key: ValueKey(warehouse.id),
         warehouse: warehouse,
         onBack: () => setState(() => _warehouse = null),

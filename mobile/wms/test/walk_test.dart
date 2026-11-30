@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wms/api.dart';
+import 'package:wms/map_source.dart';
 import 'package:wms/screens/walk_screen.dart';
 
 http.Response json(Object body) =>
@@ -33,7 +34,7 @@ void main() {
                               'presentation': 'UNIT', 'factor': 1}});
     });
     await tester.pumpWidget(MaterialApp(
-        home: WalkScreen(warehouse: const Warehouse(7, 'A2', 'Los Pinos', 'Alimentos', true),
+        home: WalkScreen(source: MapSource(const Warehouse(7, 'A2', 'Los Pinos', 'Alimentos', true)),
             onBack: () {}, onHelp: () {}, onSignOut: () {})));
     await tester.pumpAndSettle();
 
@@ -73,7 +74,7 @@ void main() {
     });
     var signedOut = false;
     await tester.pumpWidget(MaterialApp(
-        home: WalkScreen(warehouse: const Warehouse(7, 'A2', 'Los Pinos', 'Alimentos', true),
+        home: WalkScreen(source: MapSource(const Warehouse(7, 'A2', 'Los Pinos', 'Alimentos', true)),
             onBack: () {}, onHelp: () {}, onSignOut: () => signedOut = true)));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'A2E1N1');

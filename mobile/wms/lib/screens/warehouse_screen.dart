@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../api.dart';
 import '../texts.dart';
+import '../widgets/retry.dart';
 
-/// The warehouses the user sees: the walk is made in one of them.
+/// The warehouses in use the user sees: the work is done in one of them.
+/// One still being built is not worked in, so it is not listed.
 class WarehouseScreen extends StatefulWidget {
   final ValueChanged<Warehouse> onChosen;
   final VoidCallback onHelp;
@@ -37,23 +39,23 @@ class _WarehouseScreenState extends State<WarehouseScreen> {
             if (error is ApiError && error.signedOut) {
               WidgetsBinding.instance.addPostFrameCallback((_) => widget.onSignOut());
             }
-            return _Retry(
+            return RetryMessage(
               text: errorText(error is ApiError ? error.code : null,
                   'No se pudieron leer los almacenes. Revisa la conexión.'),
               onRetry: () => setState(() => _warehouses = WmsApi.warehouses()),
             );
           }
-          final warehouses = snapshot.data!;
+          final warehouses = snapshot.data!.where((one) => one.inUse).toList();
           final text = Theme.of(context).textTheme;
           return ListView(padding: const EdgeInsets.all(20), children: [
-            Text('¿Qué almacén vas a recorrer?', style: text.headlineSmall),
+            Text('¿En qué almacén estás?', style: text.headlineSmall),
             const SizedBox(height: 6),
-            Text('Elige el almacén donde estás ahora.',
+            Text('Elige el almacén donde vas a trabajar.',
                 style: text.bodyLarge?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
             const SizedBox(height: 20),
             if (warehouses.isEmpty)
-              const Text('Tu usuario todavía no trabaja en ningún almacén. Pide al encargado que te agregue '
-                  'desde el portal.'),
+              const Text('Ningún almacén en uso para tu usuario. Pide al encargado que te agregue a uno, '
+                  'o que lo ponga en uso desde el portal.'),
             for (final one in warehouses) ...[
               _WarehouseCard(warehouse: one, onTap: () => widget.onChosen(one)),
               const SizedBox(height: 12),
@@ -65,8 +67,7 @@ class _WarehouseScreenState extends State<WarehouseScreen> {
   }
 }
 
-/// A warehouse to choose: its code big, where it is, and whether it is
-/// already in use.
+/// A warehouse to choose: its code big, its name and where it is.
 class _WarehouseCard extends StatelessWidget {
   final Warehouse warehouse;
   final VoidCallback onTap;
@@ -77,7 +78,6 @@ class _WarehouseCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
-    final tone = warehouse.inUse ? scheme.secondary : scheme.onSurfaceVariant;
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -95,17 +95,7 @@ class _WarehouseCard extends StatelessWidget {
             const SizedBox(width: 16),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Flexible(child: Text(warehouse.code, style: text.titleLarge)),
-                  const SizedBox(width: 10),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                        color: tone.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(20)),
-                    child: Text(warehouse.inUse ? 'En uso' : 'En construcción',
-                        style: text.bodySmall?.copyWith(color: tone, fontWeight: FontWeight.w600)),
-                  ),
-                ]),
+                Text(warehouse.code, style: text.titleLarge),
                 Text(warehouse.name, style: text.bodyLarge),
                 const SizedBox(height: 4),
                 Row(children: [
@@ -120,28 +110,6 @@ class _WarehouseCard extends StatelessWidget {
             Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
           ]),
         ),
-      ),
-    );
-  }
-}
-
-/// A message with the button that tries again.
-class _Retry extends StatelessWidget {
-  final String text;
-  final VoidCallback onRetry;
-
-  const _Retry({required this.text, required this.onRetry});
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text(text, textAlign: TextAlign.center),
-          const SizedBox(height: 12),
-          OutlinedButton.icon(onPressed: onRetry, icon: const Icon(Icons.refresh), label: const Text('Reintentar')),
-        ]),
       ),
     );
   }

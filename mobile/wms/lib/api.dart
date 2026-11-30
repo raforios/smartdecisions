@@ -138,6 +138,22 @@ class WmsApi {
       _send('POST', '/v1/wms/products/$productId/codes',
           body: {'code': code, 'presentation': presentation, 'kind': kind});
 
+  /// The inside of a warehouse: its walls, aisles, elements with their
+  /// locations, and doors.
+  static Future<Map<String, dynamic>> layout(int warehouseId) async =>
+      Map<String, dynamic>.from(await _send('GET', '/v1/wms/warehouses/$warehouseId/layout'));
+
+  /// What each location of a warehouse holds; empty ones are not listed.
+  static Future<List<Map<String, dynamic>>> stock(int warehouseId) async =>
+      ((await _send('GET', '/v1/wms/warehouses/$warehouseId/stock'))['locations'] as List)
+          .cast<Map<String, dynamic>>();
+
+  /// The dispatch orders of a warehouse, the latest first, each with where
+  /// every part of its lines is taken from.
+  static Future<List<Map<String, dynamic>>> orders(int warehouseId) async =>
+      ((await _send('GET', '/v1/wms/outbound?warehouse_id=$warehouseId'))['items'] as List)
+          .cast<Map<String, dynamic>>();
+
   /// Registers what the walk found in a location.
   static Future<Map<String, dynamic>> found(
           {required String labelId,

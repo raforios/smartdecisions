@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../api.dart';
+import '../format.dart';
+import '../map_source.dart';
 import '../texts.dart';
 import '../widgets/code_input.dart';
 import '../widgets/notice.dart';
@@ -11,6 +13,7 @@ import '../widgets/reauth_dialog.dart';
 import '../widgets/step_track.dart';
 import 'associate_dialog.dart';
 import 'progress_screen.dart';
+import 'to_place_screen.dart';
 
 /// One thing registered in this walk, to see what was just done.
 class _Registered {
@@ -26,27 +29,33 @@ class _Registered {
 
 /// The walk of a warehouse that already works: read the location, read the
 /// product, choose its lot, write how many and confirm. The location stays
-/// for the next product until another one is read.
+/// for the next product until another one is read. The product may also be
+/// chosen first, from the list of what is still to place; then the walk
+/// asks for the location where it was found.
 class WalkScreen extends StatefulWidget {
-  final Warehouse warehouse;
+  final MapSource source;
   final VoidCallback onBack;
   final VoidCallback onHelp;
   final VoidCallback onSignOut;
 
   const WalkScreen(
-      {super.key, required this.warehouse, required this.onBack, required this.onHelp, required this.onSignOut});
+      {super.key, required this.source, required this.onBack, required this.onHelp, required this.onSignOut});
 
   @override
   State<WalkScreen> createState() => _WalkScreenState();
 }
 
 class _WalkScreenState extends State<WalkScreen> {
+  Warehouse get _warehouse => widget.source.warehouse;
+
   ReadCode? _location;
   Map<String, dynamic>? _product;
   Map<String, dynamic>? _load;
   String? _lot;
   bool _noLot = false;
   bool _busy = false;
+  // The product came from the list: it stays when the location is read.
+  bool _fromList = false;
   // What the last action left on screen: what was registered, or why not.
   Widget? _notice;
   final _quantity = TextEditingController();
@@ -72,7 +81,7 @@ class _WalkScreenState extends State<WalkScreen> {
 
   Future<void> _refreshLoad() async {
     try {
-      final load = await _call(() => WmsApi.initialLoad(widget.warehouse.id));
+      final load = await _call(() => WmsApi.initialLoad(_warehouse.id));
       if (mounted) setState(() => _load = load);
     } on ApiError catch (error) {
       _fail(error, 'No se pudo leer la carga inicial.');
@@ -85,17 +94,8 @@ class _WalkScreenState extends State<WalkScreen> {
         kind: error ? NoticeKind.error : NoticeKind.hint, text: text, detail: detail));
   }
 
-  /// A request to the WMS; if the session ran out, the user signs in again
-  /// right here and the same request goes once more, so nothing typed is
-  /// lost. Leaving instead lets the refusal through, and the app signs out.
-  Future<T> _call<T>(Future<T> Function() request) async {
-    try {
-      return await request();
-    } on ApiError catch (error) {
-      if (!error.signedOut || !mounted || !await askToSignInAgain(context)) rethrow;
-      return request();
-    }
-  }
+  /// A request to the WMS that survives a session running out.
+  Future<T> _call<T>(Future<T> Function() request) => withSession(context, request);
 
   void _fail(ApiError error, String fallback) {
     if (error.signedOut) {
@@ -117,14 +117,18 @@ class _WalkScreenState extends State<WalkScreen> {
       final found = await _call(() => WmsApi.read(read.value));
       if (!found.isLocation) {
         _say('Eso no es una ubicación: lee la etiqueta de la ubicación.', error: true);
-      } else if (found.warehouseId != widget.warehouse.id) {
+      } else if (found.warehouseId != _warehouse.id) {
         _say('Esa ubicación es de otro almacén.', error: true);
       } else {
         setState(() {
           _location = found;
-          _product = null;
+          if (!_fromList) _product = null;
           _notice = null;
         });
+        // A product chosen from the list: what follows is how many.
+        if (_product != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => _quantityFocus.requestFocus());
+        }
       }
     } on ApiError catch (error) {
       _fail(error, 'No se pudo leer el código.');
@@ -139,7 +143,7 @@ class _WalkScreenState extends State<WalkScreen> {
       final found = await _call(() => WmsApi.read(read.value));
       if (found.isLocation) {
         // Another location read: the walk moves on to it.
-        if (found.warehouseId == widget.warehouse.id) {
+        if (found.warehouseId == _warehouse.id) {
           setState(() {
             _location = found;
             _product = null;
@@ -166,6 +170,7 @@ class _WalkScreenState extends State<WalkScreen> {
     final lots = _lotsOf(product['sku'] as String);
     setState(() {
       _notice = null;
+      _fromList = false;
       _product = product;
       _lot = lots.length == 1 ? lots.first['lot'] as String? : null;
       _noLot = lots.length == 1 && lots.first['lot'] == null;
@@ -175,6 +180,26 @@ class _WalkScreenState extends State<WalkScreen> {
     // The lot is usually the one VENDER sent: what follows is how many. Asked
     // after the frame, once the product's field that held the focus is gone.
     WidgetsBinding.instance.addPostFrameCallback((_) => _quantityFocus.requestFocus());
+  }
+
+  /// The list of what is still to place: the product chosen there waits
+  /// for its location, counted in units.
+  Future<void> _chooseFromList(Map<String, dynamic> load) async {
+    final line = await Navigator.of(context).push<Map<String, dynamic>>(
+        MaterialPageRoute(builder: (_) => ToPlaceScreen(source: widget.source, load: load)));
+    if (line == null || !mounted) return;
+    setState(() {
+      _notice = null;
+      _fromList = true;
+      _product = {'sku': line['sku'], 'name': line['name'], 'presentation': 'UNIT', 'factor': 1};
+      _lot = line['lot'] as String?;
+      _noLot = line['lot'] == null;
+      _otherLot.clear();
+      _quantity.clear();
+    });
+    if (_location != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _quantityFocus.requestFocus());
+    }
   }
 
   Future<void> _confirm() async {
@@ -203,11 +228,12 @@ class _WalkScreenState extends State<WalkScreen> {
             result['lot'] as String?, (result['quantity'] as num).toDouble(),
             (result['to_place'] as num).toDouble(), (result['surplus'] as num).toDouble()));
         _product = null;
+        _fromList = false;
         // Ready for the next read at once: the progress refreshes behind.
         _busy = false;
         _notice = Notice(
             kind: NoticeKind.done,
-            text: 'Registrado: ${_number(result['quantity'] as num)} u. en ${result['code']}',
+            text: 'Registrado: ${quantityText(result['quantity'] as num)} u. en ${result['code']}',
             detail: _left(_done.first));
       });
       // Back to the product's field, for the next product of this location.
@@ -226,12 +252,10 @@ class _WalkScreenState extends State<WalkScreen> {
   static String _left(_Registered one, {bool withSku = true}) {
     final lot = one.lot != null ? 'lote ${one.lot}' : 'sin lote';
     final what = withSku ? '${one.sku}, $lot' : '${lot[0].toUpperCase()}${lot.substring(1)}';
-    if (one.surplus > 0 && one.toPlace == 0) return '$what: ${_number(one.surplus)} u. de más, quedan como diferencia';
-    return '$what: quedan ${_number(one.toPlace)} u. por ubicar';
+    if (one.surplus > 0 && one.toPlace == 0) return '$what: ${quantityText(one.surplus)} u. de más, quedan como diferencia';
+    return '$what: quedan ${quantityText(one.toPlace)} u. por ubicar';
   }
 
-  static String _number(num value) =>
-      value == value.roundToDouble() ? value.toInt().toString() : value.toStringAsFixed(3);
 
   /// Step 3: the lot and how many, for the product read.
   Widget _quantityStep() {
@@ -250,7 +274,7 @@ class _WalkScreenState extends State<WalkScreen> {
           for (final line in lots)
             ChoiceChip(
               labelPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-              label: Text('${line['lot'] ?? 'Sin lote'}, faltan ${_number(line['to_place'] as num)} u.',
+              label: Text('${line['lot'] ?? 'Sin lote'}, faltan ${quantityText(line['to_place'] as num)} u.',
                   style: text.bodyLarge),
               selected: !_noLot && _lot == line['lot'] || (_noLot && line['lot'] == null),
               onSelected: (_) => setState(() {
@@ -289,7 +313,7 @@ class _WalkScreenState extends State<WalkScreen> {
         style: text.headlineSmall,
         decoration: InputDecoration(
             labelText: packages ? 'Paquetes encontrados' : 'Unidades encontradas',
-            helperText: packages ? 'Cada paquete trae ${_number(product['factor'] as num)} u.' : null,
+            helperText: packages ? 'Cada paquete trae ${quantityText(product['factor'] as num)} u.' : null,
             suffixText: packages ? 'paq.' : 'u.'),
         onSubmitted: (_) => _confirm(),
       ),
@@ -302,7 +326,12 @@ class _WalkScreenState extends State<WalkScreen> {
       ),
       const SizedBox(height: 8),
       TextButton(
-          onPressed: _busy ? null : () => setState(() => _product = null),
+          onPressed: _busy
+              ? null
+              : () => setState(() {
+                    _product = null;
+                    _fromList = false;
+                  }),
           child: const Text('Leer otro producto')),
     ]);
   }
@@ -342,7 +371,7 @@ class _WalkScreenState extends State<WalkScreen> {
           text: 'VENDER todavía no envió la carga inicial de este almacén.',
           detail: 'El recorrido empieza cuando llegue.');
     }
-    final share = (((load['found'] as num) + (load['taken_out'] as num)) / expected).clamp(0.0, 1.0);
+    final share = placedShare(expected, load['to_place'] as num);
     return InkWell(
       borderRadius: BorderRadius.circular(12),
       onTap: () => _openProgress(load),
@@ -350,14 +379,14 @@ class _WalkScreenState extends State<WalkScreen> {
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
-            Expanded(child: Text('${_number(load['to_place'] as num)} u. por ubicar', style: text.titleMedium)),
+            Expanded(child: Text('${quantityText(load['to_place'] as num)} u. por ubicar', style: text.titleMedium)),
             Text('${(share * 100).round()} %', style: text.titleMedium?.copyWith(color: scheme.secondary)),
           ]),
           const SizedBox(height: 8),
           ClipRRect(
             borderRadius: BorderRadius.circular(6),
             child: LinearProgressIndicator(
-                value: share.toDouble(), minHeight: 10, color: scheme.secondary, backgroundColor: scheme.primaryContainer),
+                value: share, minHeight: 10, color: scheme.secondary, backgroundColor: scheme.primaryContainer),
           ),
         ]),
       ),
@@ -365,7 +394,7 @@ class _WalkScreenState extends State<WalkScreen> {
   }
 
   void _openProgress(Map<String, dynamic> load) => Navigator.of(context)
-      .push(MaterialPageRoute(builder: (_) => ProgressScreen(warehouse: widget.warehouse, load: load)));
+      .push(MaterialPageRoute(builder: (_) => ProgressScreen(warehouse: _warehouse, load: load)));
 
   @override
   Widget build(BuildContext context) {
@@ -374,11 +403,12 @@ class _WalkScreenState extends State<WalkScreen> {
     final text = Theme.of(context).textTheme;
     final locationState = _location == null ? TrackState.current : TrackState.done;
     final productState =
-        _location == null ? TrackState.ahead : (product == null ? TrackState.current : TrackState.done);
+        product != null ? TrackState.done : (_location == null ? TrackState.ahead : TrackState.current);
+    final ready = product != null && _location != null;
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(tooltip: 'Almacenes', icon: const Icon(Icons.arrow_back), onPressed: widget.onBack),
-        title: Text('Recorrido de ${widget.warehouse.code}'),
+        title: Text('Recorrido de ${_warehouse.code}'),
         actions: [
           IconButton(tooltip: 'Cómo se hace el recorrido', icon: const Icon(Icons.help_outline), onPressed: widget.onHelp),
           IconButton(
@@ -390,6 +420,14 @@ class _WalkScreenState extends State<WalkScreen> {
       body: SafeArea(
         child: ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 32), children: [
           if (load != null) _progress(load) else const LinearProgressIndicator(),
+          if (load != null && ((load['to_place'] as num?) ?? 0) > 0) ...[
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: _busy ? null : () => _chooseFromList(load),
+              icon: const Icon(Icons.checklist),
+              label: const Text('Elegir de la lista por ubicar'),
+            ),
+          ],
           const SizedBox(height: 20),
           if (_notice != null) ...[_notice!, const SizedBox(height: 20)],
           TrackStep(
@@ -397,14 +435,15 @@ class _WalkScreenState extends State<WalkScreen> {
             state: locationState,
             child: _location == null
                 ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    Text('Lee la etiqueta de la ubicación', style: text.titleLarge),
+                    Text(product != null ? 'Lee la etiqueta donde está ${product['sku']}' : 'Lee la etiqueta de la ubicación',
+                        style: text.titleLarge),
                     const SizedBox(height: 12),
                     CodeInput(label: 'Ubicación', onRead: _readLocation, enabled: !_busy),
                   ])
                 : _doneStep('Ubicación', _location!.locationCode ?? '',
                     onChange: () => setState(() {
                           _location = null;
-                          _product = null;
+                          if (!_fromList) _product = null;
                           _notice = null;
                         })),
           ),
@@ -419,17 +458,22 @@ class _WalkScreenState extends State<WalkScreen> {
                   CodeInput(label: 'Producto', onRead: _readProduct, enabled: !_busy, focusNode: _productFocus),
                 ]),
               TrackState.done => _doneStep(product!['sku'] as String, product['name'] as String? ?? '',
-                  detail: product['presentation'] == 'PACKAGE'
-                      ? 'Leído por paquete de ${_number(product['factor'] as num)} u.'
-                      : 'Leído por unidad',
-                  onChange: () => setState(() => _product = null)),
+                  detail: _fromList
+                      ? 'Elegido de la lista, en unidades'
+                      : product['presentation'] == 'PACKAGE'
+                          ? 'Leído por paquete de ${quantityText(product['factor'] as num)} u.'
+                          : 'Leído por unidad',
+                  onChange: () => setState(() {
+                        _product = null;
+                        _fromList = false;
+                      })),
             },
           ),
           TrackStep(
             number: 3,
-            state: product == null ? TrackState.ahead : TrackState.current,
+            state: ready ? TrackState.current : TrackState.ahead,
             last: true,
-            child: product == null ? _aheadStep('Escribe cuántos hay') : _quantityStep(),
+            child: ready ? _quantityStep() : _aheadStep('Escribe cuántos hay'),
           ),
           if (_done.isNotEmpty) ...[
             const SizedBox(height: 28),
@@ -439,7 +483,7 @@ class _WalkScreenState extends State<WalkScreen> {
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: Icon(Icons.check_circle_outline, color: Theme.of(context).colorScheme.secondary),
-                title: Text('${_number(one.quantity)} u. de ${one.sku} en ${one.location}'),
+                title: Text('${quantityText(one.quantity)} u. de ${one.sku} en ${one.location}'),
                 subtitle: Text(_left(one, withSku: false)),
               ),
           ],

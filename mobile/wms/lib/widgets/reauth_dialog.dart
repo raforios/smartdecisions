@@ -61,7 +61,7 @@ class _ReauthDialogState extends State<_ReauthDialog> {
     return AlertDialog(
       title: const Text('Tu sesión terminó'),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('Escribe tu contraseña para seguir. Lo que estabas registrando se guarda al entrar.'
+        Text('Escribe tu contraseña para seguir donde estabas: lo que estabas registrando se guarda al entrar.'
             '${_email != null ? '\n\nCuenta: $_email' : ''}'),
         const SizedBox(height: 16),
         TextField(
@@ -83,5 +83,17 @@ class _ReauthDialogState extends State<_ReauthDialog> {
         ),
       ],
     );
+  }
+}
+
+/// A request to the WMS; if the session ran out, the user signs in again
+/// right there and the same request goes once more, so nothing typed is
+/// lost. Leaving instead lets the refusal through, and the app signs out.
+Future<T> withSession<T>(BuildContext context, Future<T> Function() request) async {
+  try {
+    return await request();
+  } on ApiError catch (error) {
+    if (!error.signedOut || !context.mounted || !await askToSignInAgain(context)) rethrow;
+    return request();
   }
 }
