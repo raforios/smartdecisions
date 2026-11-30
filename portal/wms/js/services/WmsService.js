@@ -78,6 +78,8 @@ export const ERRORS = {
     STOCK_RANGE_INVALID: 'El stock máximo es menor que el mínimo.',
     SAME_LOCATION: 'Es la misma ubicación.',
     STOCK_NOT_HERE: 'Esa ubicación no tiene tanto de ese producto.',
+    MORE_THAN_FOUND: 'Es más de lo que el recorrido registró en esa ubicación.',
+    SURPLUS_NOT_CONFIRMED: 'La cantidad pasa lo que falta ubicar y no se confirmó como diferencia.',
     VEHICLE_NOT_FOUND: 'Ese vehículo no existe o no es de esta instalación.',
     PRODUCT_NOT_FOUND: 'Ese producto no existe.',
     CODE_NOT_FOUND: 'Ese código ya no existe.',
@@ -248,6 +250,7 @@ export const WmsService = {
     addProductCode: (productId, body) => call(`/products/${productId}/codes`, send('POST', body)),
     removeProductCode: (codeId) => call(`/product-codes/${codeId}`, { method: 'DELETE' }),
     initialLoad: (warehouseId) => call(`/warehouses/${warehouseId}/initial-load`),
+    takeBackFound: (body) => call('/initial-load/found/take-back', send('POST', body)),
 
     listOutbound: (warehouseId) => call(`/outbound?warehouse_id=${encodeURIComponent(warehouseId)}`),
     runWaiting: (warehouseId) => call(`/warehouses/${warehouseId}/run-waiting`, send('POST', {})),

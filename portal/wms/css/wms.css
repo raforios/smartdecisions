@@ -356,6 +356,9 @@
     border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); color: var(--text);
 }
 .home-dialog::backdrop { background: rgb(0 0 0 / 0.45); }
+/* Taking back what the walk registered: the units and the button side by side in one cell. */
+.take-back { display: flex; gap: 0.5rem; align-items: center; }
+.take-back input { width: 6.5rem; }
 .home-level { display: grid; gap: 0.35rem; padding: 0.6rem 0; border-top: 1px solid var(--border); }
 
 /* A warehouse VENDER keeps not for sale: the same amber as its outline on the map. */

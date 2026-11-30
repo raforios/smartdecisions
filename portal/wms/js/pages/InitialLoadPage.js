@@ -4,13 +4,15 @@
  * what VENDER sent, what the walk found, what orders took out before it was
  * found, what is still to place (VENDER says it is there and it was not
  * found) and what was found beyond it. The report of differences is printed
- * or downloaded for the client to show VENDER.
+ * or downloaded for the client to show VENDER. What the walk registered by
+ * mistake is corrected from its row.
  */
 import { WmsService, errorText } from '../services/WmsService.js';
 import { listFacilities, listWarehouses } from '../store.js';
-import { escapeHtml, selection } from '../ui.js';
+import { escapeHtml, icon, selection } from '../ui.js';
 import { downloadSheet } from '../xlsx.js';
 import { COLORS, bars, chartBox } from '../charts.js';
+import { openTakeBack } from './takeBackDialog.js';
 
 const number = (value) => Number(value).toLocaleString('es-BO', { maximumFractionDigits: 3 });
 const HEADERS = ['Código', 'Producto', 'Lote', 'Envió VENDER (u.)', 'Encontrado (u.)', 'Salió antes (u.)',
@@ -18,12 +20,13 @@ const HEADERS = ['Código', 'Producto', 'Lote', 'Envió VENDER (u.)', 'Encontrad
 const WIDTHS = [16, 34, 14, 17, 15, 15, 15, 12];
 const SHOWS = { all: 'Todo', to_place: 'Por ubicar', surplus: 'De más' };
 
-const rowsOf = (load, show) => load.lines
-    .filter((one) => show === 'all' || one[show] > 0)
+const linesOf = (load, show) => load.lines.filter((one) => show === 'all' || one[show] > 0);
+const rowsOf = (load, show) => linesOf(load, show)
     .map((one) => [one.sku, one.name || '', one.lot || '', one.expected, one.found, one.taken_out, one.to_place, one.surplus]);
 
 function figuresMarkup(load) {
-    const done = load.expected ? Math.min(100, Math.round(100 * (load.found + load.taken_out) / load.expected)) : 0;
+    // What is still to place is the rest: a surplus never fills what is missing elsewhere.
+    const done = load.expected ? Math.max(0, Math.round(100 * (load.expected - load.to_place) / load.expected)) : 0;
     const stat = (label, value, other) => `<div class="sd-stat"><p class="sd-stat-label">${label}</p>
         <p class="sd-stat-value">${value}</p><p class="sd-stat-other">${other}</p></div>`;
     return `<div class="sd-grid sd-grid-quarters">
@@ -46,15 +49,17 @@ function progressChart(canvas, load) {
     });
 }
 
-function tableMarkup(rows) {
+function tableMarkup(rows, lines) {
     if (!rows.length) return '<p class="muted">Nada que mostrar con ese filtro.</p>';
     // On screen the unit is said once, so the table fits; the sheet keeps it in every header.
     return `<p class="muted small">Cantidades en unidades.</p>
         <div class="table-wrapper"><table class="data-table" data-no-pager>
-        <thead><tr>${HEADERS.map((header) => `<th>${header.replace(' (u.)', '')}</th>`).join('')}</tr></thead>
-        <tbody>${rows.map((row) => `<tr>${row.map((value, index) => (index > 2
+        <thead><tr>${HEADERS.map((header) => `<th>${header.replace(' (u.)', '')}</th>`).join('')}<th class="no-print"></th></tr></thead>
+        <tbody>${rows.map((row, at) => `<tr>${row.map((value, index) => (index > 2
             ? `<td class="num${(index === 6 || index === 7) && value > 0 ? ' is-off' : ''}">${number(value)}</td>`
-            : `<td${index !== 1 ? ' class="nowrap"' : ''}>${escapeHtml(value === '' ? '—' : value)}</td>`)).join('')}</tr>`).join('')}
+            : `<td${index !== 1 ? ' class="nowrap"' : ''}>${escapeHtml(value === '' ? '—' : value)}</td>`)).join('')}
+            <td class="no-print">${lines[at].found > 0 ? `<button type="button" class="btn-icon" data-fix="${at}"
+                data-tip="Corregir lo registrado" aria-label="Corregir lo registrado de ${escapeHtml(row[0])}">${icon('undo')}</button>` : ''}</td></tr>`).join('')}
         </tbody></table></div>`;
 }
 
@@ -94,15 +99,19 @@ export async function mountInitialLoad(host) {
                 <button type="button" class="btn btn-secondary" data-btn-icon="print" id="loadPrint" disabled>Imprimir</button>
             </div>
             <div id="loadRows" class="results"><p class="muted">Cargando…</p></div>
-        </section>`;
+        </section>
+        <dialog class="home-dialog" id="takeBackDialog"></dialog>`;
 
     const target = host.querySelector('#loadRows');
     const buttons = [host.querySelector('#loadExcel'), host.querySelector('#loadPrint')];
     const pick = host.querySelector('#loadWarehouse');
     const chosen = () => warehouses.find((one) => String(one.id) === pick.value);
     const paint = () => {
-        target.innerHTML = load.lines.length ? tableMarkup(rowsOf(load, show))
+        const lines = linesOf(load, show);
+        target.innerHTML = load.lines.length ? tableMarkup(rowsOf(load, show), lines)
             : '<p class="muted">Este almacén no tiene carga inicial: VENDER no envió ningún ingreso marcado como carga inicial.</p>';
+        target.querySelectorAll('[data-fix]').forEach((button) => button.addEventListener('click', () => openTakeBack(
+            host.querySelector('#takeBackDialog'), pick.value, lines[Number(button.dataset.fix)], read)));
     };
     const read = async () => {
         load = null;
