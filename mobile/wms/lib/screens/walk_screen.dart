@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../api.dart';
 import '../texts.dart';
 import '../widgets/code_input.dart';
+import '../widgets/notice.dart';
+import '../widgets/reauth_dialog.dart';
+import '../widgets/step_track.dart';
 import 'associate_dialog.dart';
 import 'progress_screen.dart';
 
@@ -13,8 +17,9 @@ class _Registered {
   final String? lot;
   final double quantity;
   final double toPlace;
+  final double surplus;
 
-  const _Registered(this.location, this.sku, this.lot, this.quantity, this.toPlace);
+  const _Registered(this.location, this.sku, this.lot, this.quantity, this.toPlace, this.surplus);
 }
 
 /// The walk of a warehouse that already works: read the location, read the
@@ -23,9 +28,11 @@ class _Registered {
 class WalkScreen extends StatefulWidget {
   final Warehouse warehouse;
   final VoidCallback onBack;
+  final VoidCallback onHelp;
   final VoidCallback onSignOut;
 
-  const WalkScreen({super.key, required this.warehouse, required this.onBack, required this.onSignOut});
+  const WalkScreen(
+      {super.key, required this.warehouse, required this.onBack, required this.onHelp, required this.onSignOut});
 
   @override
   State<WalkScreen> createState() => _WalkScreenState();
@@ -38,6 +45,8 @@ class _WalkScreenState extends State<WalkScreen> {
   String? _lot;
   bool _noLot = false;
   bool _busy = false;
+  // What the last action left on screen: what was registered, or why not.
+  Widget? _notice;
   final _quantity = TextEditingController();
   final _otherLot = TextEditingController();
   final _quantityFocus = FocusNode();
@@ -59,19 +68,29 @@ class _WalkScreenState extends State<WalkScreen> {
 
   Future<void> _refreshLoad() async {
     try {
-      final load = await WmsApi.initialLoad(widget.warehouse.id);
+      final load = await _call(() => WmsApi.initialLoad(widget.warehouse.id));
       if (mounted) setState(() => _load = load);
     } on ApiError catch (error) {
       _fail(error, 'No se pudo leer la carga inicial.');
     }
   }
 
-  void _say(String text, {bool error = false}) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
-          content: Text(text),
-          backgroundColor: error ? Theme.of(context).colorScheme.error : null));
+  void _say(String text, {bool error = false, String? detail}) {
+    if (error) HapticFeedback.vibrate();
+    setState(() => _notice = Notice(
+        kind: error ? NoticeKind.error : NoticeKind.hint, text: text, detail: detail));
+  }
+
+  /// A request to the WMS; if the session ran out, the user signs in again
+  /// right here and the same request goes once more, so nothing typed is
+  /// lost. Leaving instead lets the refusal through, and the app signs out.
+  Future<T> _call<T>(Future<T> Function() request) async {
+    try {
+      return await request();
+    } on ApiError catch (error) {
+      if (!error.signedOut || !mounted || !await askToSignInAgain(context)) rethrow;
+      return request();
+    }
   }
 
   void _fail(ApiError error, String fallback) {
@@ -91,7 +110,7 @@ class _WalkScreenState extends State<WalkScreen> {
   Future<void> _readLocation(ReadValue read) async {
     setState(() => _busy = true);
     try {
-      final found = await WmsApi.read(read.value);
+      final found = await _call(() => WmsApi.read(read.value));
       if (!found.isLocation) {
         _say('Eso no es una ubicación: lee la etiqueta de la ubicación.', error: true);
       } else if (found.warehouseId != widget.warehouse.id) {
@@ -100,6 +119,7 @@ class _WalkScreenState extends State<WalkScreen> {
         setState(() {
           _location = found;
           _product = null;
+          _notice = null;
         });
       }
     } on ApiError catch (error) {
@@ -112,7 +132,7 @@ class _WalkScreenState extends State<WalkScreen> {
   Future<void> _readProduct(ReadValue read) async {
     setState(() => _busy = true);
     try {
-      final found = await WmsApi.read(read.value);
+      final found = await _call(() => WmsApi.read(read.value));
       if (found.isLocation) {
         // Another location read: the walk moves on to it.
         if (found.warehouseId == widget.warehouse.id) {
@@ -141,6 +161,7 @@ class _WalkScreenState extends State<WalkScreen> {
   void _choose(Map<String, dynamic> product) {
     final lots = _lotsOf(product['sku'] as String);
     setState(() {
+      _notice = null;
       _product = product;
       _lot = lots.length == 1 ? lots.first['lot'] as String? : null;
       _noLot = lots.length == 1 && lots.first['lot'] == null;
@@ -167,19 +188,26 @@ class _WalkScreenState extends State<WalkScreen> {
     final packages = product['presentation'] == 'PACKAGE';
     setState(() => _busy = true);
     try {
-      final result = await WmsApi.found(
+      final result = await _call(() => WmsApi.found(
           labelId: _location!.labelId!,
           sku: product['sku'] as String,
           lot: lot,
           units: packages ? 0 : quantity,
-          packages: packages ? quantity : 0);
+          packages: packages ? quantity : 0));
+      // The quantity's field goes away: the product's, back for the next read, takes the focus.
+      FocusManager.instance.primaryFocus?.unfocus();
       setState(() {
         _done.insert(0, _Registered(result['code'] as String, result['sku'] as String,
             result['lot'] as String?, (result['quantity'] as num).toDouble(),
-            (result['to_place'] as num).toDouble()));
+            (result['to_place'] as num).toDouble(), (result['surplus'] as num).toDouble()));
         _product = null;
+        _notice = Notice(
+            kind: NoticeKind.done,
+            text: 'Registrado: ${_number(result['quantity'] as num)} u. en ${result['code']}',
+            detail: _left(_done.first));
       });
-      _say('Registrado: ${_number(result['quantity'] as num)} u. en ${result['code']}.');
+      HapticFeedback.mediumImpact();
+      SystemSound.play(SystemSoundType.click);
       await _refreshLoad();
     } on ApiError catch (error) {
       _fail(error, 'No se pudo registrar.');
@@ -188,137 +216,225 @@ class _WalkScreenState extends State<WalkScreen> {
     }
   }
 
+  /// What stays of that product and lot after a registration.
+  static String _left(_Registered one, {bool withSku = true}) {
+    final lot = one.lot != null ? 'lote ${one.lot}' : 'sin lote';
+    final what = withSku ? '${one.sku}, $lot' : '${lot[0].toUpperCase()}${lot.substring(1)}';
+    if (one.surplus > 0 && one.toPlace == 0) return '$what: ${_number(one.surplus)} u. de más, quedan como diferencia';
+    return '$what: quedan ${_number(one.toPlace)} u. por ubicar';
+  }
+
   static String _number(num value) =>
       value == value.roundToDouble() ? value.toInt().toString() : value.toStringAsFixed(3);
 
-  Widget _productForm() {
+  /// Step 3: the lot and how many, for the product read.
+  Widget _quantityStep() {
     final product = _product!;
     final lots = _lotsOf(product['sku'] as String);
     final packages = product['presentation'] == 'PACKAGE';
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('${product['sku']} · ${product['name'] ?? ''}',
-              style: Theme.of(context).textTheme.titleMedium),
-          Text(packages ? 'Leído por paquete (${product['factor']} u. cada uno)' : 'Leído por unidad'),
-          const SizedBox(height: 12),
-          if (lots.isNotEmpty) ...[
-            const Text('Lote (de la carga inicial)'),
-            Wrap(spacing: 8, children: [
-              for (final line in lots)
-                ChoiceChip(
-                  label: Text('${line['lot'] ?? 'Sin lote'} · faltan ${_number(line['to_place'] as num)} u.'),
-                  selected: !_noLot && _lot == line['lot'] || (_noLot && line['lot'] == null),
-                  onSelected: (_) => setState(() {
-                    _lot = line['lot'] as String?;
-                    _noLot = line['lot'] == null;
-                    _otherLot.clear();
-                  }),
-                ),
-            ]),
-          ] else
-            const Text('Ese producto no tiene nada por ubicar: lo que registres queda como sobrante.'),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _otherLot,
-            enabled: !_noLot,
-            decoration: const InputDecoration(labelText: 'Otro lote', border: OutlineInputBorder()),
-            onChanged: (_) => setState(() => _lot = null),
-          ),
-          CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            value: _noLot,
-            title: const Text('Sin lote'),
-            onChanged: (value) => setState(() {
-              _noLot = value ?? false;
-              if (_noLot) _lot = null;
-            }),
-          ),
-          TextField(
-            controller: _quantity,
-            focusNode: _quantityFocus,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(
-                labelText: packages ? 'Paquetes encontrados' : 'Unidades encontradas',
-                border: const OutlineInputBorder()),
-            onSubmitted: (_) => _confirm(),
-          ),
-          const SizedBox(height: 12),
-          Row(children: [
-            OutlinedButton(onPressed: _busy ? null : () => setState(() => _product = null), child: const Text('Cancelar')),
-            const SizedBox(width: 8),
-            Expanded(
-              child: FilledButton.icon(
-                onPressed: _busy ? null : _confirm,
-                icon: const Icon(Icons.check),
-                label: const Text('Registrar'),
-              ),
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text('¿Cuántos hay?', style: text.titleLarge),
+      const SizedBox(height: 12),
+      if (lots.isNotEmpty) ...[
+        Text(lots.length == 1 ? 'Lote que envió VENDER' : 'Elige el lote', style: text.bodyMedium),
+        const SizedBox(height: 6),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final line in lots)
+            ChoiceChip(
+              labelPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              label: Text('${line['lot'] ?? 'Sin lote'}, faltan ${_number(line['to_place'] as num)} u.',
+                  style: text.bodyLarge),
+              selected: !_noLot && _lot == line['lot'] || (_noLot && line['lot'] == null),
+              onSelected: (_) => setState(() {
+                _lot = line['lot'] as String?;
+                _noLot = line['lot'] == null;
+                _otherLot.clear();
+              }),
             ),
+        ]),
+      ] else
+        Notice(
+            kind: NoticeKind.hint,
+            text: 'VENDER no envió nada por ubicar de este producto.',
+            detail: 'Lo que registres queda como diferencia.'),
+      const SizedBox(height: 12),
+      TextField(
+        controller: _otherLot,
+        enabled: !_noLot,
+        decoration: const InputDecoration(labelText: 'Otro lote', helperText: 'Si el lote de la caja es otro'),
+        onChanged: (_) => setState(() => _lot = null),
+      ),
+      CheckboxListTile(
+        contentPadding: EdgeInsets.zero,
+        controlAffinity: ListTileControlAffinity.leading,
+        value: _noLot,
+        title: const Text('El producto no tiene lote'),
+        onChanged: (value) => setState(() {
+          _noLot = value ?? false;
+          if (_noLot) _lot = null;
+        }),
+      ),
+      TextField(
+        controller: _quantity,
+        focusNode: _quantityFocus,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        style: text.headlineSmall,
+        decoration: InputDecoration(
+            labelText: packages ? 'Paquetes encontrados' : 'Unidades encontradas',
+            helperText: packages ? 'Cada paquete trae ${_number(product['factor'] as num)} u.' : null,
+            suffixText: packages ? 'paq.' : 'u.'),
+        onSubmitted: (_) => _confirm(),
+      ),
+      const SizedBox(height: 16),
+      FilledButton.icon(
+        onPressed: _busy ? null : _confirm,
+        style: FilledButton.styleFrom(backgroundColor: scheme.secondary),
+        icon: const Icon(Icons.check),
+        label: Text(_busy ? 'Registrando…' : 'Registrar'),
+      ),
+      const SizedBox(height: 8),
+      TextButton(
+          onPressed: _busy ? null : () => setState(() => _product = null),
+          child: const Text('Leer otro producto')),
+    ]);
+  }
+
+  /// A step already done: what it read, and the way to change it.
+  Widget _doneStep(String label, String value, {String? detail, VoidCallback? onChange}) {
+    final text = Theme.of(context).textTheme;
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    return Row(children: [
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label, style: text.bodyMedium?.copyWith(color: muted)),
+          Text(value, style: text.titleLarge),
+          if (detail != null) Text(detail, style: text.bodyMedium?.copyWith(color: muted)),
+        ]),
+      ),
+      if (onChange != null) TextButton(onPressed: _busy ? null : onChange, child: const Text('Cambiar')),
+    ]);
+  }
+
+  /// A step still ahead: only its name, quiet.
+  Widget _aheadStep(String label) => Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Text(label,
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant, fontWeight: FontWeight.w500)),
+      );
+
+  /// How far the initial load is, and the way to its detail.
+  Widget _progress(Map<String, dynamic> load) {
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    final expected = (load['expected'] as num?) ?? 0;
+    if (expected == 0) {
+      return const Notice(
+          kind: NoticeKind.hint,
+          text: 'VENDER todavía no envió la carga inicial de este almacén.',
+          detail: 'El recorrido empieza cuando llegue.');
+    }
+    final share = (((load['found'] as num) + (load['taken_out'] as num)) / expected).clamp(0.0, 1.0);
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => _openProgress(load),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Expanded(child: Text('${_number(load['to_place'] as num)} u. por ubicar', style: text.titleMedium)),
+            Text('${(share * 100).round()} %', style: text.titleMedium?.copyWith(color: scheme.secondary)),
           ]),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(
+                value: share.toDouble(), minHeight: 10, color: scheme.secondary, backgroundColor: scheme.primaryContainer),
+          ),
         ]),
       ),
     );
   }
 
+  void _openProgress(Map<String, dynamic> load) => Navigator.of(context)
+      .push(MaterialPageRoute(builder: (_) => ProgressScreen(warehouse: widget.warehouse, load: load)));
+
   @override
   Widget build(BuildContext context) {
     final load = _load;
-    final expected = (load?['expected'] as num?) ?? 0;
-    final advanced = load == null || expected == 0
-        ? 0
-        : (((load['found'] as num) + (load['taken_out'] as num)) / expected * 100).clamp(0, 100).round();
+    final product = _product;
+    final text = Theme.of(context).textTheme;
+    final locationState = _location == null ? TrackState.current : TrackState.done;
+    final productState =
+        _location == null ? TrackState.ahead : (product == null ? TrackState.current : TrackState.done);
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(tooltip: 'Almacenes', icon: const Icon(Icons.arrow_back), onPressed: widget.onBack),
-        title: Text('${widget.warehouse.code} · carga inicial'),
+        title: Text('Recorrido de ${widget.warehouse.code}'),
         actions: [
+          IconButton(tooltip: 'Cómo se hace el recorrido', icon: const Icon(Icons.help_outline), onPressed: widget.onHelp),
           IconButton(
-            tooltip: 'Avance',
-            icon: const Icon(Icons.insights),
-            onPressed: load == null
-                ? null
-                : () => Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) => ProgressScreen(warehouse: widget.warehouse, load: load))),
-          ),
+              tooltip: 'Avance',
+              icon: const Icon(Icons.insights),
+              onPressed: load == null ? null : () => _openProgress(load)),
         ],
       ),
       body: SafeArea(
-        child: ListView(padding: const EdgeInsets.all(16), children: [
-          if (load != null)
-            Text(expected == 0
-                ? 'Este almacén no tiene carga inicial de VENDER.'
-                : 'Avance $advanced % · por ubicar ${_number(load['to_place'] as num)} u.'),
-          const SizedBox(height: 12),
-          if (_location == null)
-            CodeInput(label: 'Lee la ubicación', onRead: _readLocation, enabled: !_busy)
-          else ...[
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.place),
-              title: Text(_location!.locationCode ?? ''),
-              subtitle: const Text('Ubicación'),
-              trailing: TextButton(
-                  onPressed: _busy ? null : () => setState(() {
-                        _location = null;
-                        _product = null;
-                      }),
-                  child: const Text('Cambiar')),
-            ),
-            if (_product == null)
-              CodeInput(label: 'Lee el producto', onRead: _readProduct, enabled: !_busy)
-            else
-              _productForm(),
-          ],
+        child: ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 32), children: [
+          if (load != null) _progress(load) else const LinearProgressIndicator(),
+          const SizedBox(height: 20),
+          if (_notice != null) ...[_notice!, const SizedBox(height: 20)],
+          TrackStep(
+            number: 1,
+            state: locationState,
+            child: _location == null
+                ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    Text('Lee la etiqueta de la ubicación', style: text.titleLarge),
+                    const SizedBox(height: 12),
+                    CodeInput(label: 'Ubicación', onRead: _readLocation, enabled: !_busy),
+                  ])
+                : _doneStep('Ubicación', _location!.locationCode ?? '',
+                    onChange: () => setState(() {
+                          _location = null;
+                          _product = null;
+                          _notice = null;
+                        })),
+          ),
+          TrackStep(
+            number: 2,
+            state: productState,
+            child: switch (productState) {
+              TrackState.ahead => _aheadStep('Lee el producto'),
+              TrackState.current => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Text('Lee el producto', style: text.titleLarge),
+                  const SizedBox(height: 12),
+                  CodeInput(label: 'Producto', onRead: _readProduct, enabled: !_busy),
+                ]),
+              TrackState.done => _doneStep(product!['sku'] as String, product['name'] as String? ?? '',
+                  detail: product['presentation'] == 'PACKAGE'
+                      ? 'Leído por paquete de ${_number(product['factor'] as num)} u.'
+                      : 'Leído por unidad',
+                  onChange: () => setState(() => _product = null)),
+            },
+          ),
+          TrackStep(
+            number: 3,
+            state: product == null ? TrackState.ahead : TrackState.current,
+            last: true,
+            child: product == null ? _aheadStep('Escribe cuántos hay') : _quantityStep(),
+          ),
           if (_done.isNotEmpty) ...[
-            const SizedBox(height: 24),
-            Text('Lo último registrado', style: Theme.of(context).textTheme.titleSmall),
+            const SizedBox(height: 28),
+            Text('Registrado en este recorrido', style: text.titleMedium),
+            const SizedBox(height: 4),
             for (final one in _done.take(10))
               ListTile(
-                dense: true,
                 contentPadding: EdgeInsets.zero,
-                title: Text('${one.sku}${one.lot != null ? ' · ${one.lot}' : ''} · ${_number(one.quantity)} u.'),
-                subtitle: Text('${one.location} · quedan por ubicar ${_number(one.toPlace)} u.'),
+                leading: Icon(Icons.check_circle_outline, color: Theme.of(context).colorScheme.secondary),
+                title: Text('${_number(one.quantity)} u. de ${one.sku} en ${one.location}'),
+                subtitle: Text(_left(one, withSku: false)),
               ),
           ],
         ]),

@@ -52,7 +52,7 @@ class _CodeInputState extends State<CodeInput> {
 
   @override
   Widget build(BuildContext context) {
-    return Row(children: [
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Expanded(
         child: TextField(
           controller: _controller,
@@ -60,21 +60,30 @@ class _CodeInputState extends State<CodeInput> {
           enabled: widget.enabled,
           autofocus: true,
           textInputAction: TextInputAction.done,
-          decoration: InputDecoration(labelText: widget.label, border: const OutlineInputBorder()),
+          style: Theme.of(context).textTheme.titleMedium,
+          decoration: InputDecoration(
+            labelText: widget.label,
+            helperText: 'Con el lector, o escribe el código y presiona Enter',
+            prefixIcon: const Icon(Icons.barcode_reader),
+          ),
           onSubmitted: (value) => _send(value, 'CLIENT'),
         ),
       ),
-      const SizedBox(width: 8),
-      IconButton.filled(
-        tooltip: 'Leer con la cámara',
-        onPressed: widget.enabled ? _camera : null,
-        icon: const Icon(Icons.qr_code_scanner),
+      const SizedBox(width: 10),
+      SizedBox(
+        width: 58,
+        height: 58,
+        child: IconButton.filled(
+          tooltip: 'Leer con la cámara',
+          style: IconButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+          onPressed: widget.enabled ? _camera : null,
+          icon: const Icon(Icons.photo_camera_outlined, size: 28),
+        ),
       ),
     ]);
   }
 }
 
-/// The camera, until it reads one code.
 class _CameraPage extends StatefulWidget {
   const _CameraPage();
 

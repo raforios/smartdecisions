@@ -40,19 +40,25 @@ then `flutter run`. Building the APK needs the Docker VM to have about
 
 | Path | What |
 |---|---|
-| `lib/main.dart` | The app: signed in or not, the warehouse chosen, the walk |
-| `lib/config.dart` | The gateway's address and the request timeout |
+| `lib/main.dart` | The app: signed in or not, the guide the first time, the warehouse chosen, the walk |
+| `lib/config.dart` | The gateway's address, the request timeout and the look before anyone signs in |
+| `lib/brand.dart` | VENDER's and BearSoft's palettes, logos and theme; the WMS says which (`/v1/wms/me`) |
 | `lib/api.dart` | AUTH and the WMS through the gateway |
-| `lib/session.dart` | The token, kept between openings |
+| `lib/session.dart` | The token, the brand and whether the guide was seen, kept between openings |
 | `lib/texts.dart` | What the user reads for each code the services answer |
 | `lib/widgets/code_input.dart` | Reading a code: industrial scanner, typed or camera |
-| `lib/screens/` | Sign in, warehouses, walk, unknown code, progress |
+| `lib/widgets/step_track.dart` | The three steps of the walk on their track, in the guide and the walk |
+| `lib/widgets/notice.dart` | What was registered or refused, kept on screen until the next action |
+| `lib/widgets/reauth_dialog.dart` | The session ran out mid-walk: the password again, and the walk goes on |
+| `lib/screens/` | Sign in, guide, warehouses, walk, unknown code, progress |
+| `assets/` | VENDER's and BearSoft's logos |
 
 ## Endpoints used
 
 | Method | Path | For |
 |---|---|---|
 | `POST` | `/v1/auth/login` | Sign in |
+| `GET` | `/v1/wms/me` | The look of the user's company |
 | `GET` | `/v1/wms/facilities`, `/v1/wms/facilities/{id}/warehouses` | The warehouses the user sees |
 | `GET` | `/v1/wms/warehouses/{id}/initial-load` | Progress and the lots still to place |
 | `GET` | `/v1/wms/codes?value=` | What a code read is: a location, a product or unknown |

@@ -34,7 +34,7 @@ void main() {
     });
     await tester.pumpWidget(MaterialApp(
         home: WalkScreen(warehouse: const Warehouse(7, 'A2', 'Los Pinos', 'Alimentos', true),
-            onBack: () {}, onSignOut: () {})));
+            onBack: () {}, onHelp: () {}, onSignOut: () {})));
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField), 'A2E1N1');
@@ -46,5 +46,53 @@ void main() {
 
     final quantity = find.widgetWithText(TextField, 'Unidades encontradas');
     expect(tester.widget<TextField>(quantity).focusNode!.hasFocus, isTrue);
+  });
+
+  testWidgets('a session that runs out mid-walk asks for the password and registers the same', (tester) async {
+    SharedPreferences.setMockInitialValues({'flutter.wms_email': 'almacen@example.com', 'flutter.wms_token': 'old'});
+    var foundCalls = 0;
+    WmsApi.client = MockClient((request) async {
+      final path = request.url.path;
+      if (path.endsWith('/initial-load')) return json(load);
+      if (path == '/v1/auth/login') return json({'access_token': 'new'});
+      if (path.endsWith('/initial-load/found')) {
+        foundCalls++;
+        if (request.headers['Authorization'] == 'Bearer old') {
+          return http.Response(jsonEncode({'detail': 'Not authenticated'}), 401);
+        }
+        return json({'code': 'A2E1N1', 'sku': 'NUT-GALL-40', 'lot': 'L-CI-01', 'quantity': 2,
+                     'to_place': 398, 'surplus': 0});
+      }
+      final value = request.url.queryParameters['value'];
+      return value == 'A2E1N1'
+          ? json({'code': value, 'kind': 'LOCATION',
+                  'location': {'label_id': 'L1', 'code': 'A2E1N1', 'warehouse_id': 7}, 'product': null})
+          : json({'code': value, 'kind': 'PRODUCT', 'location': null,
+                  'product': {'product_id': 1, 'sku': 'NUT-GALL-40', 'name': 'Balanceado',
+                              'presentation': 'UNIT', 'factor': 1}});
+    });
+    var signedOut = false;
+    await tester.pumpWidget(MaterialApp(
+        home: WalkScreen(warehouse: const Warehouse(7, 'A2', 'Los Pinos', 'Alimentos', true),
+            onBack: () {}, onHelp: () {}, onSignOut: () => signedOut = true)));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'A2E1N1');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '7771234500012');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Unidades encontradas'), '2');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Tu sesión terminó'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Contraseña'), 'secret');
+    await tester.tap(find.text('Entrar y seguir'));
+    await tester.pumpAndSettle();
+
+    expect(foundCalls, 2);
+    expect(signedOut, isFalse);
+    expect(find.textContaining('Registrado: 2 u. en A2E1N1'), findsOneWidget);
   });
 }

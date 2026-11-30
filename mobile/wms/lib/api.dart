@@ -93,6 +93,9 @@ class WmsApi {
     await Session.keep(answer['access_token'] as String, email);
   }
 
+  /// The look the WMS gives for the user's company: VENDER or BEARSOFT.
+  static Future<String> brand() async => (await _send('GET', '/v1/wms/me'))['brand'] as String;
+
   /// The warehouses the user sees, of every facility they may work in.
   static Future<List<Warehouse>> warehouses() async {
     final facilities = (await _send('GET', '/v1/wms/facilities'))['items'] as List;

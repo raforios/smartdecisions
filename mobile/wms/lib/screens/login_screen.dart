@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
 
 import '../api.dart';
+import '../brand.dart';
 import '../session.dart';
 import '../texts.dart';
+import '../widgets/notice.dart';
 
 /// Signs in with AUTH, the same account as the portal.
 class LoginScreen extends StatefulWidget {
+  final Brand brand;
   final VoidCallback onSignedIn;
 
-  const LoginScreen({super.key, required this.onSignedIn});
+  const LoginScreen({super.key, required this.brand, required this.onSignedIn});
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -55,50 +58,63 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
+      backgroundColor: Colors.white,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Text('WMS', style: Theme.of(context).textTheme.headlineMedium),
-                const SizedBox(height: 4),
-                const Text('Entra con el correo y la contraseña de tu cuenta.'),
-                const SizedBox(height: 24),
-                TextField(
-                  controller: _email,
-                  keyboardType: TextInputType.emailAddress,
-                  autocorrect: false,
-                  decoration: const InputDecoration(labelText: 'Correo', border: OutlineInputBorder()),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _password,
-                  obscureText: _hidden,
-                  onSubmitted: (_) => _submit(),
-                  decoration: InputDecoration(
-                    labelText: 'Contraseña',
-                    border: const OutlineInputBorder(),
-                    suffixIcon: IconButton(
-                      tooltip: _hidden ? 'Mostrar' : 'Ocultar',
-                      icon: Icon(_hidden ? Icons.visibility : Icons.visibility_off),
-                      onPressed: () => setState(() => _hidden = !_hidden),
+              child: AutofillGroup(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Image.asset(widget.brand.logo, height: 72, semanticLabel: widget.brand.code),
+                  ),
+                  const SizedBox(height: 32),
+                  Text('Recorrido del almacén', style: text.headlineSmall),
+                  const SizedBox(height: 8),
+                  Text('Entra con la misma cuenta que usas en el portal del WMS.',
+                      style: text.bodyLarge?.copyWith(color: scheme.onSurfaceVariant)),
+                  const SizedBox(height: 28),
+                  TextField(
+                    controller: _email,
+                    keyboardType: TextInputType.emailAddress,
+                    autofillHints: const [AutofillHints.email],
+                    autocorrect: false,
+                    textInputAction: TextInputAction.next,
+                    decoration: const InputDecoration(labelText: 'Correo', prefixIcon: Icon(Icons.mail_outline)),
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: _password,
+                    obscureText: _hidden,
+                    autofillHints: const [AutofillHints.password],
+                    onSubmitted: (_) => _submit(),
+                    decoration: InputDecoration(
+                      labelText: 'Contraseña',
+                      prefixIcon: const Icon(Icons.lock_outline),
+                      suffixIcon: IconButton(
+                        tooltip: _hidden ? 'Mostrar la contraseña' : 'Ocultar la contraseña',
+                        icon: Icon(_hidden ? Icons.visibility : Icons.visibility_off),
+                        onPressed: () => setState(() => _hidden = !_hidden),
+                      ),
                     ),
                   ),
-                ),
-                if (_error != null) ...[
-                  const SizedBox(height: 12),
-                  Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-                ],
-                const SizedBox(height: 20),
-                FilledButton.icon(
-                  onPressed: _busy ? null : _submit,
-                  icon: const Icon(Icons.login),
-                  label: Text(_busy ? 'Entrando…' : 'Entrar'),
-                ),
-              ]),
+                  if (_error != null) ...[
+                    const SizedBox(height: 16),
+                    Notice(kind: NoticeKind.error, text: _error!),
+                  ],
+                  const SizedBox(height: 24),
+                  FilledButton(
+                    onPressed: _busy ? null : _submit,
+                    child: Text(_busy ? 'Entrando…' : 'Entrar'),
+                  ),
+                ]),
+              ),
             ),
           ),
         ),
