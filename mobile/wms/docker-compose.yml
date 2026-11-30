@@ -1,0 +1,25 @@
+# The WMS app's toolchain in a container: Flutter, the Android SDK and Java,
+# pinned to one version, so nothing is installed on the computer. The code
+# lives in this folder, mounted at /app: what is written inside the
+# container stays here. The downloaded packages and Gradle's cache live in
+# named volumes, so a `down` keeps them and the next `up` starts fast.
+#
+#   docker compose up -d                      # start
+#   docker compose exec flutter flutter ...   # any flutter command
+#   docker compose down                       # stop (the code and caches stay)
+services:
+  flutter:
+    image: ghcr.io/cirruslabs/flutter:3.44.0
+    working_dir: /app
+    volumes:
+      - ./:/app
+      - pub-cache:/root/.pub-cache
+      - gradle-cache:/root/.gradle
+    # The web build served to the browser while the screens are worked on.
+    ports:
+      - "8090:8090"
+    command: sleep infinity
+
+volumes:
+  pub-cache:
+  gradle-cache:
