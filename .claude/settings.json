@@ -1,4 +1,9 @@
 {
+  "attribution": {
+    "commit": "",
+    "pr": ""
+  },
+  "includeCoAuthoredBy": false,
   "hooks": {
     "PostToolUse": [
       {
@@ -45,9 +50,9 @@
     "hookify@claude-plugins-official": true,
     "claude-md-management@claude-plugins-official": true
   },
-  "includeCoAuthoredBy": false,
-  "attribution": {
-    "commit": "",
-    "pr": ""
+  "permissions": {
+    "allow": [
+      "Bash(git commit:*)"
+    ]
   }
 }
