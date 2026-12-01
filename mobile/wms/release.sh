@@ -30,7 +30,10 @@ for FLAVOR in "${FLAVORS[@]}"; do
     case "$FLAVOR" in vender|bearsoft) ;; *) echo "Aspecto desconocido: $FLAVOR (vender o bearsoft)."; exit 1 ;; esac
     RELEASES="$(site_of "$FLAVOR")/app/${FLAVOR}"
     echo "== ${FLAVOR}: ${VERSION} (${BUILD}) -> ${RELEASES}"
+    # 64-bit ARM only: the phones and tablets of the last five years; no
+    # 32-bit armv7, and no x86_64 (emulators on a PC).
     docker compose exec -T flutter flutter build apk --release --flavor "$FLAVOR" \
+        --target-platform android-arm64 \
         --dart-define=WMS_BRAND="$(brand_of "$FLAVOR")" --dart-define=WMS_BUILD="$BUILD" \
         --dart-define=WMS_RELEASES="$RELEASES"
     # A fresh Gradle daemon for each look: the one left from the first build
@@ -39,7 +42,7 @@ for FLAVOR in "${FLAVORS[@]}"; do
     APK="build/app/outputs/flutter-apk/app-${FLAVOR}-release.apk"
     printf '{"build": %s, "version": "%s", "apk": "%s/wms.apk"}\n' "$BUILD" "$VERSION" "$RELEASES" \
         > "build/version-${FLAVOR}.json"
-    # One PUT, not `aws s3 cp`: its multipart upload of the APK (about 70 MB)
+    # One PUT, not `aws s3 cp`: its multipart upload of the APK (tens of MB)
     # ended without an error and without the file in the bucket.
     aws s3api put-object --bucket "$BUCKET" --key "app/${FLAVOR}/wms.apk" --body "$APK" \
         --content-type application/vnd.android.package-archive --cache-control no-cache \

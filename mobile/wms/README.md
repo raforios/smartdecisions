@@ -122,7 +122,8 @@ keyPassword=...
 
 `./release.sh` publishes a release: raise `version:` in `pubspec.yaml`
 (name+build), then it builds both signed APKs and uploads each with its
-`version.json` to the WMS portal's bucket:
+`version.json` to the WMS portal's bucket, built for 64-bit ARM only
+(arm64-v8a: the Android phones and tablets of the last five years):
 `https://wms-vender.com/app/vender/wms.apk` and
 `https://wms.bearsoft.com.bo/app/bearsoft/wms.apk`. On opening, an
 installed app reads its `version.json` and, when the build is newer,

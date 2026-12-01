@@ -1,8 +1,10 @@
 # The WMS app's toolchain in a container: Flutter, the Android SDK and Java,
 # pinned to one version, so nothing is installed on the computer. The code
 # lives in this folder, mounted at /app: what is written inside the
-# container stays here. The downloaded packages and Gradle's cache live in
-# named volumes, so a `down` keeps them and the next `up` starts fast.
+# container stays here. The downloaded packages, Gradle's cache and the
+# Android SDK live in named volumes, so a `down` keeps them and the next `up`
+# starts fast: the SDK holds the NDK the release build downloads (about
+# 700 MB), which a new container would otherwise have to fetch again.
 #
 #   docker compose up -d                      # start
 #   docker compose exec flutter flutter ...   # any flutter command
@@ -19,6 +21,7 @@ services:
       - ./:/app
       - pub-cache:/root/.pub-cache
       - gradle-cache:/root/.gradle
+      - android-sdk:/opt/android-sdk-linux
     # The web build served to the browser while the screens are worked on.
     ports:
       - "8090:8090"
@@ -27,3 +30,4 @@ services:
 volumes:
   pub-cache:
   gradle-cache:
+  android-sdk:

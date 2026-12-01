@@ -71,3 +71,14 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+// A release carries 64-bit ARM only, the phones and tablets of the last five
+// years. Flutter's own ABI filters win over the build type's, so the other
+// processors' libraries are left out when packaging: otherwise the plugins'
+// ride along, and a 32-bit device installs an app that cannot open.
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.packaging.jniLibs.excludes.addAll(
+            listOf("lib/armeabi-v7a/**", "lib/x86/**", "lib/x86_64/**"))
+    }
+}
