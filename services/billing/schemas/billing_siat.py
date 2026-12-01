@@ -264,6 +264,8 @@ class RecoveryOut(BaseModel):
         What one attempt to leave contingency did.
     '''
     recovered: bool = Field(..., description = 'False while the SIN still does not answer.')
+    queued: bool = Field(False, description = 'Asked by hand: left to run in the background; '
+                                              'the contingency status tells when it ends.')
     event_reception_code: int | None = None
     packages: list[PackageReceipt] = Field(default_factory = list)
     invoices_sent: int = 0

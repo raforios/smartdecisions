@@ -59,7 +59,7 @@ from services.billing_invoicing import (
 )
 from services.billing import (
     MONEY_DECIMALS,
-    accepted_notes,
+    standing_notes,
     buyer_email,
     date_window,
     document_id,
@@ -261,7 +261,7 @@ def cancellable_sale(
         raise InvalidInputError(detail = BillingError.SALE_ALREADY_CANCELLED.value)
     # Its lines would give back units a note already gave back: the returns
     # are cancelled first.
-    if accepted_notes(stored):
+    if standing_notes(stored):
         raise InvalidInputError(detail = ReturnError.SALE_HAS_RETURNS.value)
     require_no_collections(db, sale_id)
     if (stored.get('invoice') or {}).get('reverted_at'):

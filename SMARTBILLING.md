@@ -130,7 +130,8 @@ venta o de la devolución abierta; aviso al comprador por correo.
   cobro responde enseguida, el envío al SIN corre en otra invocación y el
   portal consulta el estado; el ticket se imprime con el resultado, porque
   la tercera leyenda cambia entre en línea y fuera de línea); lo mismo para
-  la nota de crédito y «Reintentar envío ahora». `SIAT_TIMEOUT_SECONDS` queda en 30: bajarlo mandaría toda factura a
+  la nota de crédito y «Reintentar envío ahora» (los tres hechos en código
+  el 30-nov, ver «Pendiente»). `SIAT_TIMEOUT_SECONDS` queda en 30: bajarlo mandaría toda factura a
   fuera de línea mientras el SIN tarde 32 s. Los códigos del SIN de cada
   producto ya se eligen en el Catálogo.
 
@@ -151,9 +152,20 @@ venta o de la devolución abierta; aviso al comprador por correo.
   el correo sale al quedar válida; una PENDING no se anula ni se reenvía.
   Lo mismo en el cambio y en «Emitir de nuevo». El portal espera la
   respuesta del SIN (hasta un minuto) antes de imprimir, y en Ventas una
-  factura que quedó PENDING tiene «Enviar al SIN». Falta: publicar el
-  portal tras el despliegue y probar en vivo; **notas de crédito y
-  «Reintentar envío ahora»**, con preguntas abiertas a Rafael.
+  factura que quedó PENDING tiene «Enviar al SIN». **Notas de crédito en
+  dos tiempos, hecho en código** (Rafael, 30-nov: opción A): la devolución
+  se registra al instante (unidades a sus lotes, dinero al comprador) y la
+  nota queda numerada y PENDING; el envío corre desde la misma cola, en la
+  misma fila de la farmacia, en `POST /sales/{id}/returns/{nota}/submit`.
+  Aceptada, se manda por correo; rechazada, REJECTED con la devolución en
+  pie y «Emitir de nuevo» (`/reissue`: mismo número, CUF nuevo); sin SIN,
+  queda PENDING para «Enviar al SIN» a mano, sin trabar la fila de
+  facturas. Una nota PENDING o REJECTED no se anula. Toda nota que no está
+  anulada cuenta en caja, stock, finanzas y cuentas por cobrar.
+  **«Reintentar envío ahora» en segundo plano, hecho en código** (Rafael,
+  30-nov): pedido a mano, va a la misma cola y corre desde ahí; el portal
+  mira el estado cada 5 s hasta tres minutos. Falta: que Rafael despliegue
+  BILLING, publicar el portal y probar en vivo.
 - **COMMERCIAL y FINANCE a PostgreSQL.** Lo decidido el 10-nov para los
   cuatro servicios transaccionales (`CLAUDE.md` §4): hoy sólo WMS y BILLING
   están en la instancia RDS compartida; COMMERCIAL y FINANCE siguen en

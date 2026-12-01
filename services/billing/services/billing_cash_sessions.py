@@ -217,7 +217,7 @@ def session_refunds(
     total = db.execute(select(func.coalesce(func.sum(CreditNoteRefund.amount), 0))
                        .join(CreditNote).where(
                            CreditNote.cash_session_id == int(session_id),
-                           CreditNote.state == InvoiceState.ACCEPTED,
+                           CreditNote.state != InvoiceState.CANCELLED,
                            CreditNoteRefund.method == PaymentMethod.CASH)).scalar_one()
     return float(total)
 

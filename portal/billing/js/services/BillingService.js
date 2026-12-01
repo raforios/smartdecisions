@@ -309,6 +309,14 @@ export const BillingService = {
     returnQr: (id, noteId) => call(
         `/sales/${encodeURIComponent(id)}/returns/${encodeURIComponent(noteId)}/qr`
     ),
+    submitReturn: (id, noteId) => call(
+        `/sales/${encodeURIComponent(id)}/returns/${encodeURIComponent(noteId)}/submit`,
+        { method: 'POST' }
+    ),
+    reissueReturn: (id, noteId) => call(
+        `/sales/${encodeURIComponent(id)}/returns/${encodeURIComponent(noteId)}/reissue`,
+        { method: 'POST' }
+    ),
     cancelReturn: (id, noteId, reasonCode) => call(
         `/sales/${encodeURIComponent(id)}/returns/${encodeURIComponent(noteId)}/cancel`,
         { method: 'POST', body: JSON.stringify({ reason_code: reasonCode }) }

@@ -17,9 +17,11 @@ import tarfile
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from fastapi import Request
 
 from core import utils
 from core.exceptions import InvalidInputError, ServiceUnavailableError
+from core.queued_requests import QUEUE_SOURCE
 from controllers import billing_siat as controllers
 from schemas.billing import BillingError, Buyer, SiatReceipt
 from schemas.billing_siat import (
@@ -42,6 +44,7 @@ from services import (
 )
 from services import billing_siat_client as siat_client
 from services import billing_siat_packages as packages
+from services.billing_invoice_submit import RECOVER_PATH
 from tests.test_billing import CASHIER, OWNER, _database # pylint: disable=unused-import
 from tests.test_billing_sale_invoice import ( # pylint: disable=unused-import
     CODES,
@@ -442,6 +445,13 @@ def test_the_lambda_runs_the_contingency_task_and_not_mangum(monkeypatch):
     assert len(calls) == 1
 
 
+def _queued_request() -> Request:
+    '''A request the queue brought, as Mangum marks it.'''
+    return Request({'type': 'http', 'method': 'GET', 'headers': [], 'path': RECOVER_PATH,
+                    'query_string': b'', 'scheme': 'https', 'server': ('api', 443),
+                    'aws.event': {'requestContext': {'http': {'sourceIp': QUEUE_SOURCE}}}})
+
+
 def test_the_contingency_controllers_return_their_models(
     offline,
     tax_office,
@@ -449,7 +459,9 @@ def test_the_contingency_controllers_return_their_models(
 ):
     '''
         Each endpoint returns its model assembled; entering and recovering
-        are audited, reading is not.
+        are audited, reading is not. Recovering asked by hand goes to the
+        queue (here without a token, so it stays to the scheduled run), and
+        from the queue it runs.
     '''
     monkeypatch.setattr(billing_contingency, 'current_codes', lambda *_, **__: CODES)
     audited = []
@@ -461,10 +473,13 @@ def test_the_contingency_controllers_return_their_models(
         idle = asyncio.run(controllers.contingency_status_controller(**common))
         started = asyncio.run(controllers.start_contingency_controller(
             contingency = ContingencyIn(event = SignificantEvent.SALE_WITHOUT_INTERNET), **common))
-        recovered = asyncio.run(controllers.recover_controller(**common))
+        queued = asyncio.run(controllers.recover_controller(**common))
+        recovered = asyncio.run(controllers.recover_controller(
+            **{**common, 'request': _queued_request()}))
 
     assert isinstance(idle, ContingencyStatus) and idle.offline is False
     assert started.offline and started.contingency.event == SignificantEvent.SALE_WITHOUT_INTERNET
+    assert isinstance(queued, RecoveryOut) and not queued.recovered and not queued.queued
     assert isinstance(recovered, RecoveryOut) and recovered.recovered
-    assert audited == ['START', 'RECOVER']
+    assert audited == ['START', 'RECOVER', 'RECOVER']
     assert tax_office['events'][0].event_code == 4

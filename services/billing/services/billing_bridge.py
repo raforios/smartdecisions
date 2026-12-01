@@ -169,7 +169,7 @@ def _undone_lines(lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def _standing_rows(stored: dict[str, Any]) -> list[dict[str, Any]]:
     '''
         The sale's lines as they now stand: nothing when it is cancelled,
-        what the buyer kept after the returns the SIN holds.
+        what the buyer kept after the returns that stand.
 
         Args:
             stored (dict[str, Any]): The sale as stored.
@@ -246,7 +246,7 @@ def return_record(
 ) -> dict[str, Any]:
     '''
         A credit note's return as SmartDecisions records it; standing while
-        the SIN holds the note, reverted once the note is cancelled.
+        the note stands, reverted once the note is cancelled.
 
         Args:
             stored (dict[str, Any]): The sale as stored after the change.

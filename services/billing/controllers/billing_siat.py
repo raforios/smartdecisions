@@ -9,6 +9,7 @@
 from sqlalchemy.orm import Session
 from fastapi import Request
 
+from core.queued_requests import is_queued
 from core.utils import audit_event, handle_service_errors
 from schemas.billing_siat import (
     CatalogOut,
@@ -19,7 +20,7 @@ from schemas.billing_siat import (
     SiatCatalog,
     SiatCodesOut
 )
-from services import billing_contingency, billing_siat_codes
+from services import billing_contingency, billing_invoice_submit, billing_siat_codes
 
 SERVICE = 'BILLING'
 
@@ -98,10 +99,13 @@ async def start_contingency_controller(
 async def recover_controller(
     db: Session,
     owner: str,
-    request: Request, # pylint: disable=unused-argument
+    request: Request,
     current_user: str # pylint: disable=unused-argument
 ) -> RecoveryOut:
     '''
-        Tries to leave contingency now, without waiting for the scheduled run.
+        Leaves contingency now, without waiting for the scheduled run: asked
+        by hand it goes to the queue, and from the queue it runs.
     '''
-    return billing_contingency.recover(db, owner)
+    if request is not None and is_queued(request):
+        return billing_contingency.recover(db, owner)
+    return billing_invoice_submit.queue_recovery(db, owner, request)

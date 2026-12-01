@@ -18,7 +18,7 @@ from schemas.billing_returns import (
     SaleReturn
 )
 from schemas.billing_siat import InvoiceQrOut
-from services import billing_returns
+from services import billing_credit_note_submit, billing_returns
 from services.billing_movements import share_credit_note
 
 SERVICE = 'BILLING'
@@ -35,10 +35,44 @@ async def return_sale_controller(
 ) -> CreditNoteOut:
     '''
         Takes back all or part of an invoiced sale with a Nota de Crédito-Débito,
-        and tells SmartDecisions when the shop wants it.
+        leaves its sending to the SIN in the queue, and tells SmartDecisions
+        when the shop wants it.
     '''
     note = billing_returns.return_sale(db, owner, sale_return, current_user)
+    billing_credit_note_submit.queue_note_submission(db, owner, note, request)
     share_credit_note(db, owner, note, request)
+    return note
+
+
+@handle_service_errors(SERVICE)
+@audit_event(SERVICE, 'CreditNote', 'SUBMIT', id_field = 'credit_note_id')
+async def submit_credit_note_controller(
+    db: Session,
+    owner: str,
+    ref: CreditNoteRef,
+    request: Request, # pylint: disable=unused-argument
+    current_user: str # pylint: disable=unused-argument
+) -> CreditNoteOut:
+    '''
+        Hands a PENDING Nota de Crédito-Débito to the SIN.
+    '''
+    return billing_credit_note_submit.submit_credit_note(db, owner, ref)
+
+
+@handle_service_errors(SERVICE)
+@audit_event(SERVICE, 'CreditNote', 'REISSUE', id_field = 'credit_note_id')
+async def reissue_credit_note_controller(
+    db: Session,
+    owner: str,
+    ref: CreditNoteRef,
+    request: Request,
+    current_user: str # pylint: disable=unused-argument
+) -> CreditNoteOut:
+    '''
+        Builds again a note the SIN refused and leaves its sending in the queue.
+    '''
+    note = billing_credit_note_submit.reissue_credit_note(db, owner, ref)
+    billing_credit_note_submit.queue_note_submission(db, owner, note, request)
     return note
 
 

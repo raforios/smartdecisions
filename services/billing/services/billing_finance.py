@@ -12,7 +12,7 @@
     past month moves too.
 
     A cancelled sale never happened: it counts in no month. A return counts
-    in the month of its credit note while the SIN holds it. The accounts are
+    in the month of its credit note while it stands. The accounts are
     the shop's business values (`billing_parameters`).
 
     The closing inventory is rebuilt backwards from today's shelf: what the
@@ -35,9 +35,9 @@ from core.service_parameters import load_parameters
 from schemas.billing import ProductUnit, SaleStatus
 from services.billing import (
     MONEY_DECIMALS,
-    accepted_notes,
     date_window,
-    products_by_sku
+    products_by_sku,
+    standing_notes
 )
 from services.billing_sale_records import sales_between
 from services.billing_purchase_records import shop_purchases
@@ -164,7 +164,7 @@ def _notes_in(
     month: str
 ) -> list[dict[str, Any]]:
     '''
-        The credit notes the SIN holds that were issued in a month.
+        The credit notes that stand, issued in a month.
 
         Args:
             sales (list[dict[str, Any]]): The sales that may hold them.
@@ -173,7 +173,7 @@ def _notes_in(
         Returns:
             list[dict[str, Any]]: The notes.
     '''
-    return [note for sale in _standing_sales(sales) for note in accepted_notes(sale)
+    return [note for sale in _standing_sales(sales) for note in standing_notes(sale)
             if str(note['issued_at']).startswith(month)]
 
 
@@ -222,7 +222,7 @@ def _closing_inventory(
     sold = sum(_cost_of(sale['lines'], factor) for sale in sales
                if sale[SALE_MOMENT][:7] >= after)
     returned = sum(_cost_of(note['lines'], factor) for sale in sales
-                   for note in accepted_notes(sale) if str(note['issued_at'])[:7] >= after)
+                   for note in standing_notes(sale) if str(note['issued_at'])[:7] >= after)
     return shelf - bought + sold - returned
 
 

@@ -12,7 +12,7 @@ import pytest
 
 from core.exceptions import InvalidInputError, ServiceUnavailableError
 from schemas.billing import BillingError, SaleLineIn, SaleNoteIn
-from schemas.billing_siat import InvoiceState
+from schemas.billing_siat import ContingencyStatus, InvoiceState
 from services import billing_invoice_submit, billing_invoicing, billing_sales
 from services import billing_siat_client as siat_client
 from services.billing_siat_client import SiatReceipt
@@ -147,3 +147,25 @@ def test_only_a_pending_invoice_with_a_token_is_queued(
     assert queued == [(billing_invoice_submit.INVOICE_QUEUE_URL, OWNER, {
         'method': 'POST', 'path': f'/v1/billing/sales/{sale.sale_id}/invoice/submit', 'body': {},
         'authorization': 'Bearer T'})]
+
+
+def test_a_recovery_asked_by_hand_is_queued_only_while_offline(
+    db,
+    monkeypatch
+):
+    '''Offline: queued with the token; online: recovered, nothing queued.'''
+    queued = []
+    monkeypatch.setattr(billing_invoice_submit, 'after_commit', lambda _, action: action())
+    monkeypatch.setattr(billing_invoice_submit, 'queue_request',
+                        lambda url, owner, request: queued.append(request['path']))
+    monkeypatch.setattr(billing_invoice_submit, 'contingency_status',
+                        lambda *_: ContingencyStatus(offline = True))
+    waiting = billing_invoice_submit.queue_recovery(
+        db, OWNER, _Request({'Authorization': 'Bearer T'}))
+    monkeypatch.setattr(billing_invoice_submit, 'contingency_status',
+                        lambda *_: ContingencyStatus(offline = False))
+    online = billing_invoice_submit.queue_recovery(
+        db, OWNER, _Request({'Authorization': 'Bearer T'}))
+
+    assert (waiting.recovered, waiting.queued, online.recovered) == (False, True, True)
+    assert queued == [billing_invoice_submit.RECOVER_PATH]

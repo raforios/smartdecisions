@@ -1,14 +1,16 @@
 '''
     Returns of an invoiced sale: the Nota de Crédito-Débito.
 
-    The order is the one the invoice follows, for the same reason: nothing
-    moves until the SIN has accepted the document. Everything that can refuse
-    the return —a cancelled sale, an invoice the SIN does not hold, more units
-    than were sold, a deadline passed, a drawer without the cash— refuses it
-    before the tax office is asked. Once the SIN accepts, the return is undone
-    in full: the units go back to the batches they left, last taken first, and
-    the money goes back by the means the buyer paid with; the cash part leaves
-    the till of whoever gives it back.
+    Everything that can refuse a return —a cancelled sale, an invoice the SIN
+    does not hold, more units than were sold, a deadline passed, a drawer
+    without the cash— refuses it first. Then the return is registered at
+    once, as a sale is before its invoice: the units go back to the batches
+    they left, last taken first, the money goes back by the means the buyer
+    paid with (the cash part leaves the till of whoever gives it back), and
+    the note is numbered and built, PENDING. Its sending runs apart
+    (`billing_credit_note_submit.py`): the SIN can take longer than a request
+    may wait. A note the SIN refuses does not undo the return; it is issued
+    again.
 
     A shop takes returns only with its switch on and within the hours it
     chose after the sale; a sale on credit is not returned.
@@ -19,8 +21,6 @@
     The note lives inside its sale (`credit_notes`), next to the invoice it
     adjusts: a sale has few returns and is always read whole.
 '''
-import gzip
-from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
@@ -33,9 +33,6 @@ from core.service_parameters import load_parameters
 from models.billing_inventory import InventoryMovement
 from schemas.billing import (
     BillingError,
-    Buyer,
-    CufInput,
-    InvoiceLine,
     Payment,
     PaymentMethod,
     SaleAllocation,
@@ -43,11 +40,7 @@ from schemas.billing import (
     SaleStatus
 )
 from schemas.billing_returns import (
-    INVOICE_TYPE_ADJUSTMENT,
-    SECTOR_DOCUMENT_CREDIT_DEBIT,
     CreditNoteCancellation,
-    CreditNoteDocument,
-    CreditNoteIssuer,
     CreditNoteLineOut,
     CreditNoteOut,
     CreditNoteRef,
@@ -56,17 +49,16 @@ from schemas.billing_returns import (
     SaleReturn
 )
 from schemas.billing_reversals import ReversalError
-from schemas.billing_siat import InvoiceQrOut, InvoiceState, SaleInvoice, SiatCatalog, SiatCodesOut
+from schemas.billing_siat import InvoiceQrOut, InvoiceState, SaleInvoice, SiatCatalog
 from schemas.billing_inventory import MovementType
 from services import billing_siat_client as siat_client
 from services.billing import (
     MONEY_DECIMALS,
-    accepted_notes,
     buyer_email,
     get_settings,
     new_id,
     now_iso,
-    products_by_sku,
+    standing_notes,
     stored_payments
 )
 from services.billing_sale_records import store_sale
@@ -75,27 +67,28 @@ from services.billing_cash import (
     require_sale_session,
     require_till_open
 )
-from services.billing_credit_note_xml import as_sold_line, build_credit_note_xml
+from services.billing_credit_note_issue import (
+    NoteContent,
+    build_note_xml,
+    stamp_note,
+    tax_credit
+)
 from services.billing_exchanges import check_shop_policy
 from services.billing_payments import split_refund
-from services.billing_invoicing import cancellation_deadline, invoice_lines, qr_svg
+from services.billing_invoicing import cancellation_deadline, qr_svg
 from services.billing_mail import CreditNoteMail, send_credit_note, send_credit_note_cancellation
 from services.billing_sales import read_sale, sale_out
-from services.billing_shop import shop_of, take_credit_note_number
-from services.billing_siat import build_cuf, siat_stamp, sin_qr_url
-from services.billing_siat_client import Emitter, InvoiceCancellation, InvoiceSubmission
+from services.billing_shop import shop_of
+from services.billing_siat import sin_qr_url
+from services.billing_siat_client import InvoiceCancellation
 from services.billing_siat_codes import current_codes, emitter_for, get_catalog
 from services.billing_stock import StockMove, draw_down, give_back
 
 
-# The VAT rate applied to what is returned (montoEfectivoCreditoDebito), and
-# the months after its invoice a note is still admitted: both fixed by the
-# norm, and both parameters because a norm changes.
-PARAMETERS = load_parameters({'BILLING_VAT_RATE': float,
-                              'BILLING_RETURN_DEADLINE_MONTHS': int})
+# The months after its invoice a note is still admitted: fixed by the norm,
+# and a parameter because a norm changes.
+PARAMETERS = load_parameters({'BILLING_RETURN_DEADLINE_MONTHS': int})
 
-# The note's number is its own sequence, apart from the invoices', and one per
-# branch and point of sale like theirs.
 
 
 def return_deadline(issued_at: str) -> date:
@@ -118,7 +111,7 @@ def return_deadline(issued_at: str) -> date:
 
 def returned_so_far(stored: dict[str, Any]) -> dict[str, list[SaleAllocation]]:
     '''
-        The units already returned, per SKU, by the notes the SIN holds.
+        The units already returned, per SKU, by the notes that stand.
 
         Args:
             stored (dict[str, Any]): The sale as stored.
@@ -127,7 +120,7 @@ def returned_so_far(stored: dict[str, Any]) -> dict[str, list[SaleAllocation]]:
             dict[str, list[SaleAllocation]]: Allocations returned per SKU.
     '''
     returned: dict[str, list[SaleAllocation]] = {}
-    for note in accepted_notes(stored):
+    for note in standing_notes(stored):
         for line in note['lines']:
             returned.setdefault(line['sku'], []).extend(
                 SaleAllocation(**allocation) for allocation in line['allocations'])
@@ -221,8 +214,8 @@ def net_of_returns(stored: dict[str, Any]) -> dict[str, Any] | None:
         A sale as if what came back had never been sold: what the buyer kept.
 
         The sale itself is never edited —its invoice is the legal record—, so
-        whoever counts sales (the dashboard) counts this instead. Only the
-        notes the SIN holds count; a cancelled one gave everything back.
+        whoever counts sales (the dashboard) counts this instead. Every note
+        that stands counts; a cancelled one gave everything back.
 
         Args:
             stored (dict[str, Any]): The sale as stored.
@@ -231,7 +224,7 @@ def net_of_returns(stored: dict[str, Any]) -> dict[str, Any] | None:
             dict[str, Any] | None: A copy with lines, totals and payments
                 reduced; None when everything came back.
     '''
-    notes = accepted_notes(stored)
+    notes = standing_notes(stored)
     if not notes:
         return stored
     back: dict[str, dict[str, float]] = {}
@@ -267,19 +260,6 @@ def net_of_returns(stored: dict[str, Any]) -> dict[str, Any] | None:
                for key in ('subtotal', 'discount', 'total', 'cost')}}
 
 
-def _tax_credit(amount: float) -> float:
-    '''
-        The VAT of what is returned: the note's montoEfectivoCreditoDebito.
-
-        Args:
-            amount (float): What is returned.
-
-        Returns:
-            float: Its VAT.
-    '''
-    return round(amount * PARAMETERS['BILLING_VAT_RATE'], MONEY_DECIMALS)
-
-
 def cash_of(refunds: list[Payment]) -> float:
     '''
         What of a refund goes back in cash, the part that leaves a till.
@@ -292,24 +272,6 @@ def cash_of(refunds: list[Payment]) -> float:
     '''
     return round(sum(refund.amount for refund in refunds
                      if refund.method is PaymentMethod.CASH), MONEY_DECIMALS)
-
-
-def _invoice_details(
-    lines: list[SaleLineOut],
-    products: dict[str, dict[str, Any]]
-) -> list[InvoiceLine]:
-    '''
-        Lines as the SIN reads them, one per price, as the invoice carried them.
-
-        Args:
-            lines (list[SaleLineOut]): Sold or returned lines.
-            products (dict[str, dict[str, Any]]): The catalogue, with SIN codes.
-
-        Returns:
-            list[InvoiceLine]: The details.
-    '''
-    return [detail for line in lines
-            for detail in invoice_lines(line, products.get(line.sku, {}))]
 
 
 def _check_returnable(
@@ -352,122 +314,6 @@ def _check_returnable(
     return invoice
 
 
-@dataclass(frozen = True)
-class _Stamp:
-    '''
-        What makes one note unique before the SIN: who issues it, with which
-        codes, its number and its CUF, and the moment both carry.
-    '''
-    emitter: Emitter
-    codes: SiatCodesOut
-    number: int
-    cuf: str
-    issued_at: str
-
-
-@dataclass(frozen = True)
-class _IssuedNote:
-    '''
-        A note the SIN accepted: what identifies it, its XML and the answer.
-    '''
-    stamp: _Stamp
-    xml: str
-    reception_code: str | None
-    siat_state: str | None
-
-
-def _stamp_note(
-    db: Session,
-    owner: str
-) -> _Stamp:
-    '''
-        Takes the next note number and builds its CUF with the codes in force.
-
-        Args:
-            db (Session): The database session.
-            owner (str): The shop.
-
-        Returns:
-            _Stamp: The note's identity.
-
-        Raises:
-            ServiceUnavailableError: The SIAT is unreachable: a note is only
-                issued online.
-    '''
-    codes = current_codes(db, owner)
-    emitter = emitter_for(db, owner)
-    number = take_credit_note_number(db, owner, emitter.branch, emitter.point_of_sale or 0)
-    now = get_current_time_gmt()
-    # The CUF carries milliseconds and the XML the same moment: cut once.
-    moment = now.replace(microsecond = now.microsecond // 1000 * 1000)
-    cuf = build_cuf(CufInput(nit = emitter.nit, issued_at = moment, invoice_number = number,
-                             branch = emitter.branch, point_of_sale = emitter.point_of_sale or 0,
-                             invoice_type = INVOICE_TYPE_ADJUSTMENT,
-                             sector_document = SECTOR_DOCUMENT_CREDIT_DEBIT),
-                    codes.control_code)
-    return _Stamp(emitter = emitter, codes = codes, number = number, cuf = cuf,
-                  issued_at = siat_stamp(moment))
-
-
-def _issue_note(
-    db: Session,
-    owner: str,
-    stored: dict[str, Any],
-    returned: list[CreditNoteLineOut],
-    returned_by: str
-) -> _IssuedNote:
-    '''
-        Builds the note's XML and hands it to the SIN.
-
-        Args:
-            db (Session): The database session.
-            owner (str): The shop.
-            stored (dict[str, Any]): The sale as stored, with its invoice.
-            returned (list[CreditNoteLineOut]): What comes back.
-            returned_by (str): Who issues it.
-
-        Returns:
-            _IssuedNote: The note, accepted.
-
-        Raises:
-            InvalidInputError: A product not homologated, or SIAT_REFUSED.
-            ServiceUnavailableError: The SIAT is unreachable.
-    '''
-    invoice = SaleInvoice(**stored['invoice'])
-    products = products_by_sku(db, owner)
-    settings = get_settings(db, owner)
-    stamp = _stamp_note(db, owner)
-    amount = round(sum(line.total for line in returned), MONEY_DECIMALS)
-    xml = build_credit_note_xml(
-        CreditNoteIssuer(nit = stamp.emitter.nit, trade_name = settings.trade_name,
-                         municipality = settings.municipality, phone = settings.phone,
-                         branch = stamp.emitter.branch,
-                         point_of_sale = stamp.emitter.point_of_sale,
-                         address = stamp.codes.address, cufd = stamp.codes.cufd),
-        CreditNoteDocument(
-            number = stamp.number, cuf = stamp.cuf, issued_at = stamp.issued_at,
-            buyer = Buyer(**(stored.get('buyer') or {})), invoice = invoice,
-            original_total = stored['total'], returned_total = amount,
-            tax_credit = _tax_credit(amount),
-            legend = invoice.legend, user = returned_by,
-            original = _invoice_details([SaleLineOut(**line) for line in stored['lines']],
-                                        products),
-            returned = _invoice_details([as_sold_line(line) for line in returned], products)
-        )
-    )
-    receipt = siat_client.send_credit_note(stamp.emitter, InvoiceSubmission(
-        cuis = stamp.codes.cuis, cufd = stamp.codes.cufd,
-        archive = gzip.compress(xml.encode('utf-8')), sent_at = stamp.issued_at
-    ))
-    if not receipt.accepted:
-        error_msg = (f'SIAT refused credit note {stamp.number} of sale {stored["number"]} '
-                     f'for {owner}: {receipt.messages or "no messages"}')
-        logger.error(error_msg)
-        raise InvalidInputError(detail = BillingError.SIAT_REFUSED.value)
-    return _IssuedNote(stamp = stamp, xml = xml, reception_code = receipt.reception_code,
-                       siat_state = receipt.state)
-
-
 def return_sale(
     db: Session,
     owner: str,
@@ -475,8 +321,10 @@ def return_sale(
     returned_by: str
 ) -> CreditNoteOut:
     '''
-        Takes back all or part of an invoiced sale with a Nota de
-        Crédito-Débito, and undoes it once the SIN accepts.
+        Takes back all or part of an invoiced sale at once: the units go back
+        to their batches, the money to the buyer, and the Nota de
+        Crédito-Débito is numbered and built, PENDING until the SIN receives
+        it (`billing_credit_note_submit.py`).
 
         Args:
             db (Session): The database session.
@@ -485,15 +333,16 @@ def return_sale(
             returned_by (str): Who takes it back; the cash leaves their till.
 
         Returns:
-            CreditNoteOut: The note, accepted.
+            CreditNoteOut: The note, PENDING.
 
         Raises:
             RegisterNotFoundError: No such sale in this shop.
             InvalidInputError: The sale cannot be returned (`_check_returnable`),
                 a SKU it did not sell or more units than are left, no open
-                till of today or not enough cash in it, a product not
-                homologated, or the SIN refused the note.
-            ServiceUnavailableError: The SIAT is unreachable; nothing changed.
+                till of today or not enough cash in it, or a product not
+                homologated.
+            ServiceUnavailableError: The SIAT is unreachable and there are no
+                codes in force; nothing changed.
     '''
     stored = read_sale(db, owner, request.sale_id)
     _check_returnable(db, owner, stored)
@@ -501,39 +350,33 @@ def return_sale(
     amount = round(sum(line.total for line in lines), MONEY_DECIMALS)
     refunds = split_refund(stored, amount)
     cash = cash_of(refunds)
-    # Before the SIN: a return the drawer cannot pay must not reach it.
     session_id = require_sale_session(db, owner, returned_by)
     require_cash(db, owner, session_id, cash)
 
-    issued = _issue_note(db, owner, stored, lines, returned_by)
-
+    stamp = stamp_note(db, owner)
+    xml = build_note_xml(db, owner, NoteContent(stored, lines, returned_by), stamp)
     lines = _with_movements(lines, give_back(
         db, owner, {line.sku: line.allocations for line in lines},
         StockMove(MovementType.RETURN, returned_by)))
-    stamp = issued.stamp
     note = CreditNoteOut(
         credit_note_id = new_id(), sale_id = request.sale_id, number = stamp.number,
         cuf = stamp.cuf, cufd = stamp.codes.cufd, issued_at = stamp.issued_at,
         qr_url = sin_qr_url(stamp.emitter.nit, stamp.cuf, stamp.number),
-        state = InvoiceState.ACCEPTED, reception_code = issued.reception_code,
-        siat_state = issued.siat_state, lines = lines, amount_returned = amount,
-        tax_credit = _tax_credit(amount), refunds = refunds,
+        state = InvoiceState.PENDING, lines = lines, amount_returned = amount,
+        tax_credit = tax_credit(amount), refunds = refunds,
         created_by = returned_by, created_at = now_iso(),
         # The cash refunded counts against this till while the note stands.
         refund_session_id = session_id if cash > 0 else None
     )
-    stored.setdefault('credit_notes', []).append(
-        {**note.model_dump(mode = 'json'), 'xml': issued.xml})
+    stored.setdefault('credit_notes', []).append({**note.model_dump(mode = 'json'), 'xml': xml})
     store_sale(db, stored)
-    # The note is known by the id the database gave it.
-    note = note.model_copy(
-        update = {'credit_note_id': stored['credit_notes'][-1]['credit_note_id']})
-    note = _mail_note(db, owner, stored, note)
 
-    message = (f'Credit note {stamp.number} of sale {stored["number"]} accepted for '
-               f'{owner}: returned {amount}.')
+    message = (f'Credit note {stamp.number} of sale {stored["number"]} registered for '
+               f'{owner}, waiting for the SIN: returned {amount}.')
     logger.info(message)
-    return note
+    # The note is known by the id the database gave it.
+    return note.model_copy(
+        update = {'credit_note_id': stored['credit_notes'][-1]['credit_note_id']})
 
 
 def _with_movements(
@@ -557,16 +400,17 @@ def _with_movements(
         for allocation in line.allocations]}) for line in lines]
 
 
-def _mail_note(
+def mail_note(
     db: Session,
     owner: str,
     stored: dict[str, Any],
     note: CreditNoteOut
 ) -> CreditNoteOut:
     '''
-        Mails the note when the buyer gave an address, as the invoice was,
-        and keeps when it went out. A failure leaves the note as it was: it is
-        valid anyway, and the note shows it was not sent.
+        Mails the note, once the SIN accepted it, when the buyer gave an
+        address, as the invoice was, and keeps when it went out. A failure
+        leaves the note as it was: it is valid anyway, and the note shows it
+        was not sent.
 
         Args:
             db (Session): The database session.
@@ -640,15 +484,19 @@ def cancel_credit_note(
 
         Raises:
             RegisterNotFoundError: No such sale or note in this shop.
-            InvalidInputError: Already cancelled, once reverted, past the
+            InvalidInputError: Already cancelled, not at the SIN yet (PENDING
+                or REJECTED), once reverted, past the
                 ninth of the next month, the refund's till is closed, the units
                 are no longer on the shelf, or the SIN refused.
             ServiceUnavailableError: The SIAT is unreachable; nothing changed.
     '''
     stored = read_sale(db, owner, cancellation.sale_id)
     position, note = find_note(stored, cancellation.credit_note_id)
-    if note.state != InvoiceState.ACCEPTED:
+    if note.state is InvoiceState.CANCELLED:
         raise InvalidInputError(detail = ReturnError.CREDIT_NOTE_CANCELLED.value)
+    # On its way to the SIN or refused: there is nothing to cancel there.
+    if note.state is not InvoiceState.ACCEPTED:
+        raise InvalidInputError(detail = BillingError.INVOICE_NOT_YET_AT_SIN.value)
     if note.reverted_at:
         raise InvalidInputError(detail = ReversalError.CANCELLATION_REVERTED.value)
     if get_current_time_gmt().date() > cancellation_deadline(note.issued_at):

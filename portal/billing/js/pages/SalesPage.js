@@ -21,7 +21,9 @@ import {
 } from '../services/BillingService.js';
 import { hasRole } from '../../common/js/session/auth.js';
 import { invoiceQr, printCreditNote, printTicket, ticketHtml } from './TicketPrinter.js';
-import { invoiceOutcome, sendPending, settledSale } from './invoiceResult.js';
+import {
+    invoiceOutcome, noteOutcome, sendNote, sendPending, settledNote, settledSale
+} from './invoiceResult.js';
 import { escapeHtml, money, notify, setBusy, stamp, todayIso, rowIcon } from '../ui.js';
 
 let settings = null;
@@ -145,10 +147,13 @@ function wireCancelPanel(host) {
     });
 }
 
-/** Units of each SKU already given back by the notes the SIN holds. */
+/**
+ * Units of each SKU already given back by the notes that stand: every one
+ * but a cancelled one, also one still on its way to the SIN or refused.
+ */
 function returnedBySku(notes) {
     const back = {};
-    for (const note of notes.filter((one) => one.state === 'ACCEPTED')) {
+    for (const note of notes.filter((one) => one.state !== 'CANCELLED')) {
         for (const line of note.lines) back[line.sku] = (back[line.sku] || 0) + line.quantity;
     }
     return back;
@@ -183,10 +188,22 @@ async function showReturns(host, sale) {
                         ${note.emailed_at ? '<span class="badge badge-info">enviada</span>' : ''}
                         ${note.state === 'CANCELLED'
                             ? '<span class="badge badge-danger">anulada</span>' : ''}
+                        ${note.state === 'PENDING'
+                            ? '<span class="badge badge-info">enviándose al SIN</span>' : ''}
+                        ${note.state === 'REJECTED'
+                            ? '<span class="badge badge-danger">rechazada por el SIN</span>' : ''}
                         ${note.reverted_at ? '<span class="badge badge-info">anulación revertida</span>' : ''}</td>
                     <td>${stamp(note.created_at)}</td>
                     <td class="numeric">${money(note.amount_returned)}</td>
-                    <td><button type="button" class="btn-icon print-note" data-tip="Imprimir" aria-label="Imprimir">${rowIcon('print')}</button>
+                    <td>${['ACCEPTED', 'CANCELLED'].includes(note.state)
+                            ? `<button type="button" class="btn-icon print-note" data-tip="Imprimir" aria-label="Imprimir">${rowIcon('print')}</button>`
+                            : ''}
+                        ${note.state === 'PENDING'
+                            ? `<button type="button" class="btn-icon submit-note" data-tip="Enviar al SIN" aria-label="Enviar al SIN">${rowIcon('refresh')}</button>`
+                            : ''}
+                        ${note.state === 'REJECTED'
+                            ? `<button type="button" class="btn-icon reissue-note" data-tip="Emitir de nuevo" aria-label="Emitir de nuevo">${rowIcon('refresh')}</button>`
+                            : ''}
                         ${note.state === 'ACCEPTED' && !note.reverted_at
                             ? `<button type="button" class="btn-icon is-delete cancel-note" data-tip="Anular" aria-label="Anular">${rowIcon('close')}</button>`
                             : ''}
@@ -230,12 +247,14 @@ function wireReturnPanel(host) {
             notify('Indica cuántas unidades devuelve el cliente.', 'error');
             return;
         }
-        const done = setBusy(event.currentTarget, 'Emitiendo…');
+        const done = setBusy(event.currentTarget, 'Enviando al SIN…');
         try {
-            const note = await BillingService.returnSale(panel.dataset.saleId, lines);
+            const note = await settledNote(
+                await BillingService.returnSale(panel.dataset.saleId, lines));
             const sale = await BillingService.getSale(panel.dataset.saleId);
-            notify(`Nota de crédito-débito ${note.number} aceptada por el SIN.`, 'success');
-            printCreditNote(sale, note, settings, settings.ticket_width);
+            const outcome = noteOutcome(note);
+            notify(outcome.text, outcome.variant);
+            if (outcome.printable) printCreditNote(sale, note, settings, settings.ticket_width);
             await showReturns(host, sale);
         } catch (error) {
             notify(errorText(error, 'No se pudo registrar la devolución.'), 'error');
@@ -252,6 +271,20 @@ function wireReturnPanel(host) {
             .find((one) => one.credit_note_id === row.dataset.note);
         if (event.target.classList.contains('print-note')) {
             printCreditNote(sale, note, settings, settings.ticket_width);
+            return;
+        }
+        const button = event.target.closest('.submit-note, .reissue-note');
+        if (button) {
+            const resend = button.classList.contains('submit-note')
+                ? BillingService.submitReturn : BillingService.reissueReturn;
+            const done = setBusy(button, '…');
+            try {
+                const outcome = noteOutcome(await sendNote(note, resend));
+                notify(outcome.text, outcome.variant);
+            } finally {
+                done();
+                await refresh();
+            }
             return;
         }
         if (event.target.classList.contains('cancel-note')) {

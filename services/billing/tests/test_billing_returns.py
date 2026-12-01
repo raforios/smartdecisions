@@ -2,9 +2,9 @@
     Tests for returning an invoiced sale with a Nota de Crédito-Débito.
 
     What they protect: the note's XML validates against the SIN's XSD and
-    carries both the original sale and what came back; once the SIN accepts,
-    the units go back to their batches and the cash leaves the till; nothing
-    moves when the SIN refuses or the sale cannot be returned; no more units
+    carries both the original sale and what came back; the units go back to
+    their batches and the cash leaves the till; nothing moves when the sale
+    cannot be returned; no more units
     come back than were sold; and the till's refund is written only by a
     return. The tax office is stubbed at the client's seam.
 '''
@@ -34,6 +34,8 @@ from schemas.billing_returns import (
 )
 from services import (
     billing_cash,
+    billing_credit_note_issue,
+    billing_credit_note_submit,
     billing_exchanges,
     billing_invoicing,
     billing_payments,
@@ -79,6 +81,8 @@ def _adjustments(monkeypatch: pytest.MonkeyPatch) -> list:
         return SiatReceipt(accepted = True, reception_code = 'NCD1', state = '908')
 
     monkeypatch.setattr(billing_returns, 'current_codes', lambda *_: CODES)
+    monkeypatch.setattr(billing_credit_note_issue, 'current_codes', lambda *_: CODES)
+    monkeypatch.setattr(billing_credit_note_submit, 'current_codes', lambda *_: CODES)
     monkeypatch.setattr(siat_client, 'send_credit_note', _send)
     return received
 
@@ -125,11 +129,20 @@ def _return(
     quantity: float = 1,
     sku: str = 'CONS1'
 ):
-    '''Returns `quantity` units of `sku` of the sale, as the cashier.'''
-    return billing_returns.return_sale(db, OWNER, SaleReturn(
+    '''Returns `quantity` units of `sku` of the sale, as the cashier, and sends its note.'''
+    return sent_note(db, billing_returns.return_sale(db, OWNER, SaleReturn(
         sale_id = sale_id, body = SaleReturnIn(lines = [ReturnLineIn(sku = sku,
                                                                      quantity = quantity)])
-    ), CASHIER)
+    ), CASHIER))
+
+
+def sent_note(
+    db,
+    note
+):
+    '''A note just registered, handed to the SIN as the queue would.'''
+    return billing_credit_note_submit.submit_credit_note(db, OWNER, CreditNoteRef(
+        sale_id = note.sale_id, credit_note_id = note.credit_note_id))
 
 
 def _cancel(
@@ -212,25 +225,6 @@ def test_no_more_units_come_back_than_were_sold(
     assert len(adjustments) == 2
 
 
-def test_a_note_the_sin_refuses_moves_nothing(
-    db,
-    sale,
-    monkeypatch: pytest.MonkeyPatch
-):
-    '''Refused, the units stay sold, the cash stays in the till, no note is kept.'''
-    monkeypatch.setattr(billing_returns, 'current_codes', lambda *_: CODES)
-    monkeypatch.setattr(siat_client, 'send_credit_note', lambda *_: SiatReceipt(
-        accepted = False, messages = ['1037: NOTA RECHAZADA']))
-
-    with pytest.raises(InvalidInputError) as refused:
-        _return(db, sale.sale_id)
-
-    assert refused.value.detail == BillingError.SIAT_REFUSED.value
-    assert _stock(db) == 8
-    assert not _refunds_in_till(db)
-    assert billing_returns.list_credit_notes(db, OWNER, sale.sale_id).total == 0
-
-
 def test_a_sale_without_an_accepted_invoice_is_not_returned(
     db,
     sent, # pylint: disable=unused-argument
@@ -310,7 +304,7 @@ def test_the_return_controllers_return_their_models(
     adjustments, # pylint: disable=unused-argument
     cancellations # pylint: disable=unused-argument
 ):
-    '''Issuing, listing and cancelling a note each answer their model.'''
+    '''Issuing, sending, issuing again, listing and cancelling a note answer their model.'''
     with patch.object(utils, '_audit_payload', lambda *_: {}), \
             patch.object(utils, 'send_audit_event', AsyncMock()):
         note = asyncio.run(controllers.return_sale_controller(
@@ -319,6 +313,11 @@ def test_the_return_controllers_return_their_models(
                 lines = [ReturnLineIn(sku = 'CONS1', quantity = 2)])),
             request = None, current_user = CASHIER
         ))
+        ref = CreditNoteRef(sale_id = sale.sale_id, credit_note_id = note.credit_note_id)
+        accepted = asyncio.run(controllers.submit_credit_note_controller(
+            db = db, owner = OWNER, ref = ref, request = None, current_user = CASHIER))
+        reissued = asyncio.run(controllers.reissue_credit_note_controller(
+            db = db, owner = OWNER, ref = ref, request = None, current_user = CASHIER))
         listed = asyncio.run(controllers.list_credit_notes_controller(
             db = db, owner = OWNER, sale_id = sale.sale_id,
             request = None, current_user = CASHIER
@@ -338,6 +337,7 @@ def test_the_return_controllers_return_their_models(
         ))
 
     assert isinstance(note, CreditNoteOut) and note.amount_returned == 200.0
+    assert accepted.state is InvoiceState.ACCEPTED and reissued == accepted
     assert isinstance(listed, CreditNotesResponse) and listed.total == 1
     assert qr.svg.startswith('<svg')
     assert cancelled.state is InvoiceState.CANCELLED

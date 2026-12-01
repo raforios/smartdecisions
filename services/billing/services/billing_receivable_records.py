@@ -93,7 +93,7 @@ def adjusted_of(installment: Installment) -> float:
             float: Bolivianos taken off.
     '''
     return sum(float(adjustment.amount) for adjustment in installment.adjustments
-               if adjustment.credit_note.state is InvoiceState.ACCEPTED)
+               if adjustment.credit_note.state is not InvoiceState.CANCELLED)
 
 
 def owed_of(installment: Installment) -> float:

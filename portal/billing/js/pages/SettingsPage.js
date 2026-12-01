@@ -33,6 +33,34 @@ async function paintContingency(host) {
     }
 }
 
+// How long the page watches a recovery running in the background: sending
+// the packages can take minutes; the status card stays true either way.
+const RECOVERY_WAIT_MS = 5000;
+const RECOVERY_TRIES = 36;
+
+/**
+ * Watches a recovery asked by hand while it runs in the background, and
+ * says when the point of sale is online again.
+ *
+ * @param {HTMLElement} host Where the card paints.
+ */
+async function watchRecovery(host) {
+    for (let tries = 0; tries < RECOVERY_TRIES; tries += 1) {
+        await new Promise((resolve) => { setTimeout(resolve, RECOVERY_WAIT_MS); });
+        try {
+            if (!(await BillingService.contingency()).offline) {
+                notify('Conexión recuperada: las facturas fuera de línea se enviaron al SIN.',
+                       'success');
+                return;
+            }
+        } catch (error) {
+            // A failed reading is not the answer: the next one may come.
+            console.warn('Contingency not read while recovering:', error);
+        }
+    }
+    notify('El SIN todavía no responde; el sistema seguirá reintentando.', 'info');
+}
+
 async function wireContingency(host) {
     try {
         const { entries } = await BillingService.siatCatalog('SIGNIFICANT_EVENTS');
@@ -63,10 +91,15 @@ async function wireContingency(host) {
         const done = setBusy(event.currentTarget, 'Reintentando…');
         try {
             const result = await BillingService.recoverContingency();
-            notify(result.recovered
-                ? `Conexión recuperada: ${result.invoices_sent} factura(s) enviadas al SIN.`
-                : 'El SIN todavía no responde; el sistema seguirá reintentando.',
+            if (result.queued) {
+                notify('Reintentando en segundo plano: las facturas fuera de línea se envían al SIN '
+                       + 'en paquetes. Puedes seguir trabajando.', 'info');
+                await watchRecovery(host);
+            } else {
+                notify(result.recovered ? 'El punto de venta ya estaba en línea.'
+                    : 'El SIN todavía no responde; el sistema seguirá reintentando.',
                 result.recovered ? 'success' : 'info');
+            }
         } catch (error) {
             notify(errorText(error, 'No se pudo reintentar.'), 'error');
         } finally {

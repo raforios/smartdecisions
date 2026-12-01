@@ -16,7 +16,9 @@ from controllers.billing_returns import (
     cancel_credit_note_controller,
     credit_note_qr_controller,
     list_credit_notes_controller,
-    return_sale_controller
+    reissue_credit_note_controller,
+    return_sale_controller,
+    submit_credit_note_controller
 )
 from schemas.billing_returns import (
     CreditNoteCancelIn,
@@ -128,6 +130,42 @@ async def credit_note_qr_endpoint(
 ) -> InvoiceQrOut:
     ''' Endpoint for the QR a note prints. '''
     return await credit_note_qr_controller(
+        db = db, owner = owner, ref = ref,
+        request = request, current_user = current_user
+    )
+
+
+@router.post('/{sale_id}/returns/{credit_note_id}/submit', response_model = CreditNoteOut)
+async def submit_credit_note_endpoint(
+    request: Request,
+    ref: CreditNoteRef = Depends(credit_note_ref),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(require_roles(*MANAGERS)),
+    current_user: str = Depends(get_current_user)
+) -> CreditNoteOut:
+    ''' Endpoint to hand a PENDING Nota de Crédito-Débito to the SIN. '''
+    message = (f'Shop {owner}: {current_user} sends credit note {ref.credit_note_id} '
+               f'of sale {ref.sale_id} to the SIN.')
+    logger.info(message)
+    return await submit_credit_note_controller(
+        db = db, owner = owner, ref = ref,
+        request = request, current_user = current_user
+    )
+
+
+@router.post('/{sale_id}/returns/{credit_note_id}/reissue', response_model = CreditNoteOut)
+async def reissue_credit_note_endpoint(
+    request: Request,
+    ref: CreditNoteRef = Depends(credit_note_ref),
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(require_roles(*MANAGERS)),
+    current_user: str = Depends(get_current_user)
+) -> CreditNoteOut:
+    ''' Endpoint to build again a Nota de Crédito-Débito the SIN refused. '''
+    message = (f'Shop {owner}: {current_user} issues again credit note '
+               f'{ref.credit_note_id} of sale {ref.sale_id}.')
+    logger.info(message)
+    return await reissue_credit_note_controller(
         db = db, owner = owner, ref = ref,
         request = request, current_user = current_user
     )

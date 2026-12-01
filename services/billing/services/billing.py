@@ -423,19 +423,21 @@ def stored_payments(stored: dict[str, Any]) -> list[dict[str, Any]]:
                                        'amount': stored['total']}]
 
 
-def accepted_notes(stored: dict[str, Any]) -> list[dict[str, Any]]:
+def standing_notes(stored: dict[str, Any]) -> list[dict[str, Any]]:
     '''
-        The Notas de Crédito-Débito of a stored sale that the SIN holds: a
-        cancelled one gave everything back.
+        The Notas de Crédito-Débito of a stored sale whose return stands:
+        every one but a cancelled one, which gave everything back. A note
+        still on its way to the SIN, or refused and to be issued again, has
+        already taken its units and paid its money back.
 
         Args:
             stored (dict[str, Any]): The sale as stored.
 
         Returns:
-            list[dict[str, Any]]: The accepted notes, as stored.
+            list[dict[str, Any]]: The notes that stand, as stored.
     '''
     return [note for note in stored.get('credit_notes') or []
-            if note['state'] == InvoiceState.ACCEPTED.value]
+            if note['state'] != InvoiceState.CANCELLED.value]
 
 
 def buyer_email(stored: dict[str, Any]) -> str | None:
