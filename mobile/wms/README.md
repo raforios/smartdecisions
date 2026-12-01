@@ -55,7 +55,7 @@ answers at `http://localhost:8090`.
 
 A phone is reached over Wi-Fi with Android's wireless debugging
 (Android 11 or later): `docker compose exec flutter adb connect <ip>:<port>`,
-then `flutter run`. Building the APK needs the Docker VM to have about
+then `flutter run --flavor vender` (or `bearsoft`). Building the APK needs the Docker VM to have about
 6 GB of memory.
 
 ## Layout
@@ -63,7 +63,8 @@ then `flutter run`. Building the APK needs the Docker VM to have about
 | Path | What |
 |---|---|
 | `lib/main.dart` | The app: signed in or not, the guide the first time, the warehouse chosen |
-| `lib/config.dart` | The gateway's address, the request timeout and the look before anyone signs in |
+| `lib/config.dart` | The gateway's address, the request timeout, the look before anyone signs in, the build and where releases are published |
+| `lib/updates.dart` | Whether a newer release of this APK is published |
 | `lib/brand.dart` | VENDER's and BearSoft's palettes, logos and theme; the WMS says which (`/v1/wms/me`) |
 | `lib/api.dart` | AUTH and the WMS through the gateway |
 | `lib/session.dart` | The token, the brand and whether the guide was seen, kept between openings |
@@ -98,8 +99,32 @@ then `flutter run`. Building the APK needs the Docker VM to have about
 | `POST` | `/v1/wms/initial-load/found` | Register what was found in a location; beyond what is to place, only confirmed as a difference |
 | `POST` | `/v1/wms/initial-load/found/take-back` | Take back what was registered by mistake |
 
-## Signing
+## Two looks, one app
+
+The APK comes in two flavors, the same code: `vender`, with VENDER's icon,
+for the companies that come through VENDER, and `bearsoft`, with
+BearSoft's, for the rest (`android/app/src/<flavor>/res`). The look inside
+the app is the one the WMS gives for the user's company; the flavor only
+sets the icon and the look before signing in.
+
+## Signing and releases
 
 The release key never enters the repository (`*.jks`, `*.keystore` and
 `android/key.properties` are ignored); it is kept with the databases'
-passwords.
+passwords. `android/key.properties`, beside the key:
+
+```properties
+storeFile=wms-release.jks
+storePassword=...
+keyAlias=wms
+keyPassword=...
+```
+
+`./release.sh` publishes a release: raise `version:` in `pubspec.yaml`
+(name+build), then it builds both signed APKs and uploads each with its
+`version.json` to the WMS portal's bucket:
+`https://wms-vender.com/app/vender/wms.apk` and
+`https://wms.bearsoft.com.bo/app/bearsoft/wms.apk`. On opening, an
+installed app reads its `version.json` and, when the build is newer,
+offers the download above every screen. A build made to develop (no
+`WMS_BUILD`) never asks.

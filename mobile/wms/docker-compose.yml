@@ -10,6 +10,10 @@
 services:
   flutter:
     image: ghcr.io/cirruslabs/flutter:3.44.0
+    # x86_64 even on an Apple Silicon Mac (Docker runs it with Rosetta):
+    # Google ships the Android NDK and CMake for Linux only in x86_64, and
+    # building the APK runs them.
+    platform: linux/amd64
     working_dir: /app
     volumes:
       - ./:/app
