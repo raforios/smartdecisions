@@ -21,6 +21,7 @@ from models.wms_stock import Movement
 from schemas.wms_stock import LocationStock, StockItem, WarehouseStockOut
 from services.wms import find_warehouse
 from services.wms_coding import coding_of
+from services.wms_expiry import expiry_light, expiry_ranges, today
 from services.wms_layout_records import client_types, codes_of
 
 CM_PER_M = 100
@@ -252,7 +253,8 @@ def warehouse_stock(
     warehouse_id: int
 ) -> WarehouseStockOut:
     '''
-        The locations of a warehouse that hold something, with what they hold.
+        The locations of a warehouse that hold something, with what they hold
+        and how near it is to expiring.
 
         Args:
             db (Session): The database session.
@@ -260,17 +262,19 @@ def warehouse_stock(
             warehouse_id (int): The warehouse.
 
         Returns:
-            WarehouseStockOut: Per location, its products and lots.
+            WarehouseStockOut: Per location, its products and lots and its
+                expiry light.
     '''
     warehouse = find_warehouse(db, client, warehouse_id)
     spots = spots_of(db, client, [warehouse])
     held = holdings(db, [spot.level.id for spot in spots])
     products = products_by_id(db, {one.product_id for items in held.values() for one in items})
     lots = {lot.id: lot for product in products.values() for lot in _lots_of(db, product)}
-    return WarehouseStockOut(warehouse_id = warehouse.id, locations = [LocationStock(
-        label_id = spot.level.label_id, code = spot.code, element_id = spot.element.id,
-        level = spot.level.level,
-        used_volume_pct = used_volume_pct(spot, held[spot.level.id], products),
+    ranges, day = expiry_ranges(db, client), today()
+    locations = []
+    for spot in spots:
+        if not held.get(spot.level.id):
+            continue
         items = [StockItem(sku = products[one.product_id].sku,
                            name = products[one.product_id].name,
                            supplier = products[one.product_id].supplier.name,
@@ -278,7 +282,14 @@ def warehouse_stock(
                            expiry_date = lots[one.lot_id].expiry_date if one.lot_id else None,
                            quantity = one.quantity)
                  for one in held[spot.level.id]]
-    ) for spot in spots if held.get(spot.level.id)])
+        locations.append(LocationStock(
+            label_id = spot.level.label_id, code = spot.code, element_id = spot.element.id,
+            level = spot.level.level,
+            used_volume_pct = used_volume_pct(spot, held[spot.level.id], products),
+            expiry_light = expiry_light([one.expiry_date for one in items], ranges, day),
+            items = items))
+    return WarehouseStockOut(warehouse_id = warehouse.id, expiry_ranges = ranges,
+                             locations = locations)
 
 
 def _lots_of(

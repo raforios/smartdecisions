@@ -21,7 +21,7 @@ from core.db_connection import TIMEZONE
 from core.exceptions import InvalidInputError
 from core.logger_config import custom_logger as logger
 from core.service_parameters import load_parameters
-from models.wms import ClientParameter, Facility, Warehouse
+from models.wms import Facility, Warehouse
 from models.wms_inbound import InboundRequest, Lot
 from models.wms_layout import Element, ElementLevel
 from models.wms_outbound import OutboundOrder
@@ -42,7 +42,7 @@ from schemas.wms_outbound import OutboundStatus
 from schemas.wms_report import ReportError, ReportQuery
 from services.wms_inbound import placed_of, units_of
 from services.wms_inbound_records import in_scope
-from services.wms_members import scoped_warehouses
+from services.wms_members import client_value, scoped_warehouses
 from services.wms_outbound import line_figures
 from services.wms_report import inconsistencies_of
 from services.wms_stock import Holding, holdings, products_by_id, spots_of, used_volume_pct
@@ -63,8 +63,7 @@ def expiry_warning_days(
             db (Session): The database session.
             client (str): The company the token names.
     '''
-    own = db.scalar(select(ClientParameter.value).where(ClientParameter.client == client,
-                                                        ClientParameter.code == EXPIRY_DAYS))
+    own = client_value(db, client, EXPIRY_DAYS)
     return int(own) if own else PARAMETERS[EXPIRY_DAYS]
 
 

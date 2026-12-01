@@ -98,7 +98,9 @@ All of them require `Authorization: Bearer <jwt>` unless stated otherwise.
 | `POST` | `/v1/wms/initial-load/found/take-back` | Takes back what the walk registered by mistake in a location (same body, no confirmation): the latest FOUND of that product and lot there first, each with an ADJUST out of the location that names it (`reverses_id`); what came off what is to place goes back to it and its receipt waits again. `MORE_THAN_FOUND` beyond what was registered there, `STOCK_NOT_HERE` when the location no longer holds it |
 | `GET` | `/v1/wms/warehouses/{warehouse_id}/initial-load` | The progress of the initial load and its differences with VENDER: per product and lot, and in total, what VENDER sent, what was found, what orders took before it was found, what is still to place and the surplus |
 | `GET` | `/v1/wms/warehouses/{warehouse_id}/movements` | The kárdex of a warehouse: every placement, move and pick, the latest first |
-| `GET` | `/v1/wms/warehouses/{warehouse_id}/stock` | The locations that hold something: products, lots, quantities, how full by volume |
+| `GET` | `/v1/wms/warehouses/{warehouse_id}/stock` | The locations that hold something: products, lots, quantities, how full by volume, and each one's expiry light (`GREEN`, `YELLOW`, `RED`, from its lot that expires first) with the company's ranges |
+| `GET` | `/v1/wms/expiry-ranges` | The company's expiry ranges: more than `green_days` to expire is green, `red_days` or fewer red (`WMS_EXPIRY_GREEN_DAYS`, `WMS_EXPIRY_RED_DAYS`, or its own) |
+| `PUT` | `/v1/wms/expiry-ranges` | Managers: keep the company's own expiry ranges (`RANGES_OUT_OF_ORDER` when red is not below green) |
 
 How many units of a product fit in a location is the smallest of: how many its level's floor (turned either way) and height take when empty, how many its free volume takes, and how many its free weight takes when the level has a limit. Stock is never stored: it is what the movements brought into a location minus what they took out.
 

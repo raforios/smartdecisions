@@ -49,23 +49,56 @@ class StockItem(BaseModel):
     quantity: float
 
 
+class ExpiryLight(str, Enum):
+    '''
+        How near a location's first lot is to expiring, against the company's
+        two ranges: beyond the first, within it, or at or below the second
+        (what already expired too).
+    '''
+    GREEN = 'GREEN'
+    YELLOW = 'YELLOW'
+    RED = 'RED'
+
+
+class ExpiryRanges(BaseModel):
+    '''
+        The days that split the expiry lights of a company: more than
+        `green_days` is green, from there down to above `red_days` yellow,
+        `red_days` or less red.
+    '''
+    green_days: int = Field(..., ge = 1, description = 'More days than this to expire: green.')
+    red_days: int = Field(..., ge = 0, description = 'This many days or fewer to expire: red.')
+
+
+class ExpiryError(str, Enum):
+    '''
+        Why the expiry ranges were refused.
+    '''
+    RANGES_OUT_OF_ORDER = 'RANGES_OUT_OF_ORDER'
+
+
 class LocationStock(BaseModel):
     '''
-        What a location holds and how full it is by volume.
+        What a location holds and how full it is by volume, and how near its
+        first lot is to expiring.
     '''
     label_id: str
     code: str
     element_id: int
     level: int
     used_volume_pct: float
+    expiry_light: ExpiryLight | None = Field(
+        None, description = 'From the lot that expires first; none when no lot has a date.')
     items: list[StockItem]
 
 
 class WarehouseStockOut(BaseModel):
     '''
-        The locations of a warehouse that hold something.
+        The locations of a warehouse that hold something, and the company's
+        expiry ranges their lights come from.
     '''
     warehouse_id: int
+    expiry_ranges: ExpiryRanges
     locations: list[LocationStock]
 
 

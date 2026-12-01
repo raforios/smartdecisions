@@ -143,9 +143,28 @@ def brand_of(
             db (Session): The database session.
             client (str): The company the token names.
     '''
-    own = db.scalar(select(ClientParameter.value).where(ClientParameter.client == client,
-                                                        ClientParameter.code == BRAND))
-    return Brand(own or PARAMETERS[BRAND])
+    return Brand(client_value(db, client, BRAND) or PARAMETERS[BRAND])
+
+
+def client_value(
+    db: Session,
+    client: str,
+    code: str
+) -> str | None:
+    '''
+        The value a client gives a parameter of wms_parameters in place of the
+        shared one, if it gave one.
+
+        Args:
+            db (Session): The database session.
+            client (str): The company the token names.
+            code (str): The parameter.
+
+        Returns:
+            str | None: The client's own value, or None.
+    '''
+    return db.scalar(select(ClientParameter.value).where(ClientParameter.client == client,
+                                                         ClientParameter.code == code))
 
 
 def caller_out(

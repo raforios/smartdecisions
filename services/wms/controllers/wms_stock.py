@@ -8,6 +8,7 @@ from fastapi import Request
 from core.utils import audit_event, handle_service_errors
 from schemas.wms_initial_load import FoundIn, FoundItem, FoundOut, InitialLoadOut
 from schemas.wms_stock import (
+    ExpiryRanges,
     MoveIn,
     MovementsResponse,
     MovesDone,
@@ -21,7 +22,7 @@ from schemas.wms_stock import (
     WarehouseStockOut
 )
 from services import wms, wms_initial_load, wms_levels, wms_moves, wms_placement, wms_stock
-from services import wms_suggestions, wms_vehicles
+from services import wms_expiry, wms_suggestions, wms_vehicles
 
 SERVICE = 'WMS'
 
@@ -232,3 +233,31 @@ async def initial_load_controller(
         The progress of a warehouse's initial load and its differences with VENDER.
     '''
     return wms_initial_load.initial_load(db, owner, warehouse_id)
+
+
+@handle_service_errors(SERVICE)
+async def expiry_ranges_controller(
+    db: Session,
+    owner: str,
+    request: Request, # pylint: disable=unused-argument
+    current_user: str # pylint: disable=unused-argument
+) -> ExpiryRanges:
+    '''
+        The company's expiry ranges.
+    '''
+    return wms_expiry.expiry_ranges(db, owner)
+
+
+@handle_service_errors(SERVICE)
+@audit_event(SERVICE, 'ExpiryRanges', 'UPDATE')
+async def save_expiry_ranges_controller(
+    db: Session,
+    owner: str,
+    ranges: ExpiryRanges,
+    request: Request, # pylint: disable=unused-argument
+    current_user: str # pylint: disable=unused-argument
+) -> ExpiryRanges:
+    '''
+        Keeps the company's own expiry ranges.
+    '''
+    return wms_expiry.save_expiry_ranges(db, owner, ranges)

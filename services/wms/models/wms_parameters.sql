@@ -12,3 +12,9 @@ ON CONFLICT (code) DO UPDATE SET value_type = excluded.value_type, value = exclu
 INSERT INTO wms_parameters (code, value_type, value, description)
 VALUES ('WMS_EXPIRY_WARNING_DAYS', 'NUMBER', '30', 'Días antes del vencimiento desde los que un lote guardado entra en «por vencer» de los indicadores; una empresa puede tener el suyo en `wms_client_parameters`')
 ON CONFLICT (code) DO UPDATE SET value_type = excluded.value_type, value = excluded.value, description = excluded.description;
+INSERT INTO wms_parameters (code, value_type, value, description)
+VALUES ('WMS_EXPIRY_GREEN_DAYS', 'NUMBER', '90', 'Días para vencer por encima de los cuales una ubicación se ve en verde en el plano de vencimientos; entre éste y WMS_EXPIRY_RED_DAYS, amarillo. Cada empresa guarda el suyo en `wms_client_parameters`')
+ON CONFLICT (code) DO UPDATE SET value_type = excluded.value_type, value = excluded.value, description = excluded.description;
+INSERT INTO wms_parameters (code, value_type, value, description)
+VALUES ('WMS_EXPIRY_RED_DAYS', 'NUMBER', '30', 'Días para vencer en o por debajo de los cuales una ubicación se ve en rojo en el plano de vencimientos (lo vencido también); cada empresa guarda el suyo en `wms_client_parameters`')
+ON CONFLICT (code) DO UPDATE SET value_type = excluded.value_type, value = excluded.value, description = excluded.description;

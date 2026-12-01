@@ -77,7 +77,7 @@ from schemas.wms_replacements import ReplacementOut, ReplacementQuery, Replaceme
 from schemas.wms_stock import MoveIn, MovementsResponse, WaitingRun
 from schemas.wms_stock import MovesDone, SuggestionsResponse, SwapIn, VehicleIn, VehicleOut
 from schemas.wms_stock import VehiclesResponse
-from schemas.wms_stock import StockLevelsOut, WarehouseStockOut
+from schemas.wms_stock import ExpiryRanges, StockLevelsOut, WarehouseStockOut
 from services import wms, wms_catalog, wms_inbound, wms_labels, wms_members, wms_stock
 from services import wms_placement
 from tests.test_wms_inbound import (
@@ -329,12 +329,16 @@ def test_the_stock_endpoints_return_their_models(
         warehouse_id = warehouse_id, **common))
     levels = asyncio.run(stock_controllers.stock_levels_controller(
         warehouse_id = warehouse_id, **common))
+    saved = asyncio.run(stock_controllers.save_expiry_ranges_controller(
+        ranges = ExpiryRanges(green_days = 60, red_days = 20), **common))
+    ranges = asyncio.run(stock_controllers.expiry_ranges_controller(**common))
 
     assert accepted.status is InboundStatus.COMPLETED
     assert isinstance(ran, WaitingRun) and ran.receipts == 0
     assert isinstance(stock, WarehouseStockOut) and len(stock.locations) == 1
     assert isinstance(levels, StockLevelsOut) and levels.for_sale
-    assert audited[-1] == ('Warehouse', 'RUN_WAITING')
+    assert isinstance(ranges, ExpiryRanges) and ranges == saved
+    assert audited[-2:] == [('Warehouse', 'RUN_WAITING'), ('ExpiryRanges', 'UPDATE')]
 
 
 def test_the_initial_load_endpoints_return_their_models(

@@ -3,16 +3,18 @@
     between locations: HTTP layer.
 
     Anybody of the client runs what waits and reads the stock: the warehouse
-    operators do it. The client is the company the token names.
+    operators do it. Only the managers set the company's expiry ranges. The
+    client is the company the token names.
 '''
 from sqlalchemy.orm import Session
 from fastapi import APIRouter, Body, Depends, Path, Request
 
 from core.db_connection import GET_DB_TRANSACTION
 from core.logger_config import custom_logger as logger
-from core.security import get_current_owner, get_current_user
+from core.security import get_current_owner, get_current_user, require_roles
 from controllers.wms_stock import (
     create_vehicle_controller,
+    expiry_ranges_controller,
     initial_load_controller,
     list_movements_controller,
     list_vehicles_controller,
@@ -20,6 +22,7 @@ from controllers.wms_stock import (
     register_found_controller,
     remove_vehicle_controller,
     run_waiting_controller,
+    save_expiry_ranges_controller,
     stock_levels_controller,
     suggestions_controller,
     swap_controller,
@@ -27,10 +30,11 @@ from controllers.wms_stock import (
     update_vehicle_controller,
     warehouse_stock_controller
 )
-from routes.wms import WAREHOUSE_ID
+from routes.wms import MANAGERS, WAREHOUSE_ID
 from routes.wms_members import load_caller
 from schemas.wms_initial_load import FoundIn, FoundItem, FoundOut, InitialLoadOut
 from schemas.wms_stock import (
+    ExpiryRanges,
     MoveIn,
     MovementsResponse,
     MovesDone,
@@ -283,3 +287,31 @@ async def stock_levels_endpoint(
     ''' Endpoint for the stock alarm of a warehouse for sale. '''
     return await stock_levels_controller(db = db, owner = owner, warehouse_id = warehouse_id,
                                          request = request, current_user = current_user)
+
+
+@router.get('/expiry-ranges', response_model = ExpiryRanges)
+async def expiry_ranges_endpoint(
+    request: Request,
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(get_current_owner),
+    current_user: str = Depends(get_current_user)
+) -> ExpiryRanges:
+    ''' Endpoint for the days that split the company's expiry lights. '''
+    return await expiry_ranges_controller(db = db, owner = owner, request = request,
+                                          current_user = current_user)
+
+
+@router.put('/expiry-ranges', response_model = ExpiryRanges)
+async def save_expiry_ranges_endpoint(
+    request: Request,
+    ranges: ExpiryRanges,
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    owner: str = Depends(require_roles(*MANAGERS)),
+    current_user: str = Depends(get_current_user)
+) -> ExpiryRanges:
+    ''' Endpoint to keep the company's own expiry ranges. '''
+    message = (f'{current_user} sets the expiry ranges of {owner}: '
+               f'{ranges.green_days} and {ranges.red_days} days.')
+    logger.info(message)
+    return await save_expiry_ranges_controller(db = db, owner = owner, ranges = ranges,
+                                               request = request, current_user = current_user)
