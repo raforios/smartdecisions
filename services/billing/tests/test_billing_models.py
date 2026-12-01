@@ -84,9 +84,9 @@ def _product(
 
 
 def test_the_model_has_every_table_of_the_document():
-    '''Forty-six tables, all with the service's prefix and no `t_`.'''
+    '''Forty-seven tables, all with the service's prefix and no `t_`.'''
     configure_mappers()
-    assert len(MODEL_TABLES) == 46
+    assert len(MODEL_TABLES) == 47
     assert all(table.name.startswith('billing_') for table in MODEL_TABLES)
 
 

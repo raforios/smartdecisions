@@ -246,6 +246,23 @@ class CreditNote(Base):  # pylint: disable=too-few-public-methods
                          cascade = 'all, delete-orphan')
     refunds = relationship('CreditNoteRefund', back_populates = 'credit_note',
                            cascade = 'all, delete-orphan')
+    messages = relationship('CreditNoteMessage', back_populates = 'credit_note',
+                            cascade = 'all, delete-orphan')
+
+
+class CreditNoteMessage(Base):  # pylint: disable=too-few-public-methods
+    '''
+        What the SIN answered when it refused a credit note, verbatim.
+    '''
+    __tablename__ = 'billing_credit_note_messages'
+
+    id = Column(Integer, primary_key = True, index = True)
+    credit_note_id = parent('billing_credit_notes', cascade = True)
+    kind = Column(enum_of(SiatMessageKind), nullable = False)
+    message = Column(Text, nullable = False)
+    created_at = created_stamp()
+
+    credit_note = relationship('CreditNote', back_populates = 'messages')
 
 
 class CreditNoteLine(Base):  # pylint: disable=too-few-public-methods

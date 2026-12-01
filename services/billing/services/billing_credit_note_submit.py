@@ -9,9 +9,10 @@
     left as it is, so it is never sent twice.
 
     How it ends: accepted, it is mailed to the buyer; refused, it stays
-    REJECTED —the return stands— and is issued again under the same number;
-    with the SIN out of reach it stays PENDING to be sent by hand, rather than
-    hold up the shop's line of invoices behind it.
+    REJECTED —the return stands— with the SIN's reasons kept verbatim, and is
+    issued again under the same number; with the SIN out of reach it stays
+    PENDING to be sent by hand, rather than hold up the shop's line of
+    invoices behind it.
 '''
 import gzip
 from typing import Any
@@ -108,10 +109,12 @@ def submit_credit_note(
         error_msg = (f'SIAT refused credit note {note.number} of sale {stored["number"]} '
                      f'for {owner}: {receipt.messages or "no messages"}')
         logger.error(error_msg)
-        item.update(state = InvoiceState.REJECTED.value, siat_state = receipt.state)
+        item.update(state = InvoiceState.REJECTED.value, siat_state = receipt.state,
+                    rejections = list(receipt.messages))
         store_sale(db, stored)
         return note.model_copy(update = {'state': InvoiceState.REJECTED,
-                                         'siat_state': receipt.state})
+                                         'siat_state': receipt.state,
+                                         'rejections': list(receipt.messages)})
 
     item.update(state = InvoiceState.ACCEPTED.value, siat_state = receipt.state,
                 reception_code = receipt.reception_code)
@@ -154,7 +157,7 @@ def reissue_credit_note(
     xml = build_note_xml(db, owner, NoteContent(stored, note.lines, note.created_by), stamp)
     again = note.model_copy(update = {
         'state': InvoiceState.PENDING, 'cuf': stamp.cuf, 'cufd': stamp.codes.cufd,
-        'issued_at': stamp.issued_at, 'siat_state': None,
+        'issued_at': stamp.issued_at, 'siat_state': None, 'rejections': [],
         'qr_url': sin_qr_url(stamp.emitter.nit, stamp.cuf, stamp.number)})
     stored['credit_notes'][position].update(**again.model_dump(mode = 'json'), xml = xml)
     store_sale(db, stored)

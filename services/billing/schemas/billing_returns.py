@@ -120,6 +120,9 @@ class CreditNoteOut(BaseModel):
         None, description = 'When the SIN reverted its cancellation; never cancelled again.'
     )
     reverted_by: str | None = None
+    rejections: list[str] = Field(default_factory = list,
+                                  description = 'Why the SIN refused it, verbatim: the return '
+                                                'stands and the note can be issued again.')
 
 
 class CreditNoteRef(BaseModel):

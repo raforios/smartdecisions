@@ -30,6 +30,7 @@ from models.billing_sales import (
     CreditNote,
     CreditNoteAllocation,
     CreditNoteLine,
+    CreditNoteMessage,
     CreditNoteRefund,
     Invoice,
     InvoiceMessage,
@@ -352,6 +353,9 @@ def _save_note(
     note.emailed_at = _moment(data.get('emailed_at'))
     note.cancelled_at = _moment(data.get('cancelled_at'))
     note.reverted_at = _moment(data.get('reverted_at'))
+    note.messages.extend(CreditNoteMessage(kind = SiatMessageKind.REJECTION, message = text)
+                         for text in data.get('rejections', [])
+                         if text not in {message.message for message in note.messages})
     db.flush()
     on_credit = sum(refund.amount for refund in note.refunds
                     if refund.method is PaymentMethod.CREDIT)
@@ -534,7 +538,9 @@ def _note_record(
         created_at = stored_time(note.created_at),
         refund_session_id = str(note.cash_session_id) if note.cash_session_id else None,
         cancelled_at = stored_time(note.cancelled_at), emailed_at = stored_time(note.emailed_at),
-        reverted_at = stored_time(note.reverted_at), xml = note.xml
+        reverted_at = stored_time(note.reverted_at), xml = note.xml,
+        rejections = [message.message for message in note.messages
+                      if note.state is InvoiceState.REJECTED]
     )
     return data
 

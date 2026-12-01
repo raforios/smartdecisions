@@ -161,11 +161,15 @@ venta o de la devolución abierta; aviso al comprador por correo.
   pie y «Emitir de nuevo» (`/reissue`: mismo número, CUF nuevo); sin SIN,
   queda PENDING para «Enviar al SIN» a mano, sin trabar la fila de
   facturas. Una nota PENDING o REJECTED no se anula. Toda nota que no está
-  anulada cuenta en caja, stock, finanzas y cuentas por cobrar.
+  anulada cuenta en caja, stock, finanzas y cuentas por cobrar. El motivo
+  del rechazo se guarda tal cual en `billing_credit_note_messages` (Rafael,
+  1-dic: «es importante tener el registro») y el portal lo muestra en la
+  lista de devoluciones.
   **«Reintentar envío ahora» en segundo plano, hecho en código** (Rafael,
   30-nov): pedido a mano, va a la misma cola y corre desde ahí; el portal
-  mira el estado cada 5 s hasta tres minutos. Falta: que Rafael despliegue
-  BILLING, publicar el portal y probar en vivo.
+  mira el estado cada 5 s hasta tres minutos. BILLING desplegado y portal
+  publicado el 1-dic; la tabla de motivos de rechazo de las notas espera
+  otro despliegue de BILLING. Falta probar en vivo.
 - **COMMERCIAL y FINANCE a PostgreSQL.** Lo decidido el 10-nov para los
   cuatro servicios transaccionales (`CLAUDE.md` §4): hoy sólo WMS y BILLING
   están en la instancia RDS compartida; COMMERCIAL y FINANCE siguen en

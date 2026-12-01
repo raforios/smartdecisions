@@ -192,6 +192,8 @@ async function showReturns(host, sale) {
                             ? '<span class="badge badge-info">enviándose al SIN</span>' : ''}
                         ${note.state === 'REJECTED'
                             ? '<span class="badge badge-danger">rechazada por el SIN</span>' : ''}
+                        ${note.state === 'REJECTED' && note.rejections?.length
+                            ? `<div class="muted">${note.rejections.map(escapeHtml).join('<br>')}</div>` : ''}
                         ${note.reverted_at ? '<span class="badge badge-info">anulación revertida</span>' : ''}</td>
                     <td>${stamp(note.created_at)}</td>
                     <td class="numeric">${money(note.amount_returned)}</td>

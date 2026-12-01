@@ -86,13 +86,18 @@ def test_a_refused_note_keeps_the_return_and_is_issued_again(
     adjustments,
     monkeypatch
 ):
-    '''Refused: REJECTED, the return standing, not cancellable; again: same number, new CUF.'''
+    '''
+        Refused: REJECTED with the SIN's reasons kept, the return standing, not
+        cancellable; again: same number, new CUF, no reasons shown.
+    '''
     accepting = siat_client.send_credit_note
     monkeypatch.setattr(siat_client, 'send_credit_note', lambda *_: SiatReceipt(
         accepted = False, state = '902', messages = ['1037: NOTA RECHAZADA']))
     refused = sent_note(db, _pending(db, sale.sale_id))
     assert (refused.state, _stock(db), _refunds_in_till(db)) == (
         InvoiceState.REJECTED, 9, 100.0)
+    stored = billing_credit_note_submit.submit_credit_note(db, OWNER, _ref(refused))
+    assert refused.rejections == stored.rejections == ['1037: NOTA RECHAZADA']
     with pytest.raises(InvalidInputError) as cancelled:
         _cancel(db, refused)
     assert cancelled.value.detail == BillingError.INVOICE_NOT_YET_AT_SIN.value
@@ -101,6 +106,7 @@ def test_a_refused_note_keeps_the_return_and_is_issued_again(
     again = billing_credit_note_submit.reissue_credit_note(db, OWNER, _ref(refused))
     assert (again.state, again.number) == (InvoiceState.PENDING, refused.number)
     assert again.cuf != refused.cuf
+    assert again.rejections == []
     accepted = sent_note(db, again)
     assert (accepted.state, accepted.number, len(adjustments)) == (
         InvoiceState.ACCEPTED, refused.number, 1)

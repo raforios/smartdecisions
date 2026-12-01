@@ -133,7 +133,8 @@ export async function sendNote(note, request) {
 export function noteOutcome(note) {
     switch (note.state) {
     case 'REJECTED':
-        return { text: `El SIN rechazó la nota de crédito-débito ${note.number}. La devolución `
+        return { text: `El SIN rechazó la nota de crédito-débito ${note.number}`
+                     + `${note.rejections?.length ? `: ${note.rejections[0]}` : ''}. La devolución `
                      + 'quedó registrada: emite la nota de nuevo desde la lista.',
                  variant: 'error', printable: false };
     case 'PENDING':
