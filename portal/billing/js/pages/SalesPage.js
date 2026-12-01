@@ -622,8 +622,9 @@ export async function mountSales(host) {
                     <tbody id="return-lines"></tbody>
                 </table>
             </div>
-            <p class="muted small">Se emite una nota de crédito-débito a Impuestos Nacionales;
-               si la acepta, las unidades vuelven a stock y el efectivo sale de tu caja.</p>
+            <p class="muted small">La devolución se registra al instante: las unidades vuelven a
+               stock y el efectivo sale de tu caja. La nota de crédito-débito se envía a
+               Impuestos Nacionales y se imprime cuando la acepta.</p>
             <div class="form-actions">
                 <button class="btn btn-primary" id="return-confirm" data-btn-icon="undo" type="button">Devolver</button>
                 <button class="btn btn-cancel" id="return-back" data-btn-icon="chevronLeft" type="button">Volver</button>
