@@ -18,7 +18,7 @@ from typing import Any, Final
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from core.exceptions import InvalidInputError, RegisterNotFoundError
+from core.exceptions import InvalidInputError, RegisterNotFoundError, ServiceUnavailableError
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt
 from core.service_parameters import load_parameters
@@ -44,6 +44,10 @@ from services.billing_siat_client import Emitter
 # cannot issue the next one.
 PARAMETERS = load_parameters({'BILLING_CUFD_HISTORY_DAYS': int,
                               'BILLING_CUFD_STRETCH_HOURS': int})
+
+# The SIN's answer when the CUFD a document carries is no longer the one it
+# takes for the point of sale (codigosRespuestas).
+CUFD_REFUSED: Final[str] = '1003'
 
 # The fields of one CUFD, kept together in the history.
 _CUFD_FIELDS: Final[tuple[str, ...]] = ('cufd', 'control_code', 'cufd_valid_until', 'address',
@@ -160,6 +164,38 @@ def current_codes(
                    f'{emitter.point_of_sale or 0}.')
         logger.info(message)
     return codes
+
+
+def renew_refused_cufd(
+    db: Session,
+    owner: str,
+    rejections: list[str]
+) -> bool:
+    '''
+        Asks for a new CUFD when the SIN refused a document for its CUFD, so
+        the document issued again does not carry the same one. With the SIN
+        out of reach the stored codes stay, and the document is issued as it
+        would be without this.
+
+        Args:
+            db (Session): The database session.
+            owner (str): The shop.
+            rejections (list[str]): The SIN's messages, verbatim.
+
+        Returns:
+            bool: True when a new CUFD was obtained.
+    '''
+    if not any(text.split(':', 1)[0].strip() == CUFD_REFUSED for text in rejections):
+        return False
+    try:
+        current_codes(db, owner, force_cufd = True)
+    except ServiceUnavailableError:
+        error_msg = f'The SIN refused the CUFD of {owner} and cannot give a new one now.'
+        logger.warning(error_msg)
+        return False
+    message = f'The SIN refused the CUFD of {owner}: a new one was obtained.'
+    logger.info(message)
+    return True
 
 
 def last_codes(

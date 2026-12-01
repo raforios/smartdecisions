@@ -5,7 +5,8 @@
     refusal leaves it standing with its invoice REJECTED and the SIN's
     messages. Issuing it again builds the invoice from the stored sale —
     with the buyer corrected when that was the reason — under the same
-    number, which the SIN never registered.
+    number, which the SIN never registered; refused for its CUFD, with a new
+    one.
 '''
 from typing import Any
 
@@ -28,6 +29,7 @@ from services.billing import get_settings, products_by_sku, stored_payments
 from services.billing_sale_records import store_sale
 from services.billing_invoicing import InvoiceDraft, InvoicePlan, issue_invoice, prepare_invoice
 from services.billing_sales import mail_invoice, read_sale, sale_out
+from services.billing_siat_codes import renew_refused_cufd
 
 
 def invoice_again(
@@ -64,6 +66,7 @@ def invoice_again(
     if again.buyer is not None:
         stored['buyer'] = Buyer.model_validate(again.buyer).model_dump(mode = 'json')
 
+    renew_refused_cufd(db, owner, invoice.get('rejections') or [])
     settings = get_settings(db, owner)
     issued = issue_invoice(db, owner, stored_plan(db, owner, stored, settings), sale_out(stored),
                            invoice['number'])

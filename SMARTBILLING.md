@@ -164,12 +164,15 @@ venta o de la devolución abierta; aviso al comprador por correo.
   anulada cuenta en caja, stock, finanzas y cuentas por cobrar. El motivo
   del rechazo se guarda tal cual en `billing_credit_note_messages` (Rafael,
   1-dic: «es importante tener el registro») y el portal lo muestra en la
-  lista de devoluciones.
+  lista de devoluciones. Si el SIN rechaza por el CUFD (1003), «Emitir de
+  nuevo» (factura o nota) pide primero un CUFD nuevo (Rafael, 1-dic).
   **«Reintentar envío ahora» en segundo plano, hecho en código** (Rafael,
   30-nov): pedido a mano, va a la misma cola y corre desde ahí; el portal
   mira el estado cada 5 s hasta tres minutos. BILLING desplegado y portal
-  publicado el 1-dic; la tabla de motivos de rechazo de las notas espera
-  otro despliegue de BILLING. Falta probar en vivo.
+  publicado el 1-dic. Probado en vivo el 1-dic: venta A-000010 y nota 2
+  salieron por la cola, el SIN las rechazó por 1003 (su CUFD no era el
+  guardado) y el motivo quedó registrado; falta desplegar la renovación del
+  CUFD y emitirlas de nuevo.
 - **COMMERCIAL y FINANCE a PostgreSQL.** Lo decidido el 10-nov para los
   cuatro servicios transaccionales (`CLAUDE.md` §4): hoy sólo WMS y BILLING
   están en la instancia RDS compartida; COMMERCIAL y FINANCE siguen en

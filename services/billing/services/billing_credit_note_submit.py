@@ -32,7 +32,7 @@ from services.billing_returns import find_note, mail_note
 from services.billing_sale_records import store_sale
 from services.billing_siat import sin_qr_url
 from services.billing_siat_client import InvoiceSubmission
-from services.billing_siat_codes import current_codes, emitter_for
+from services.billing_siat_codes import current_codes, emitter_for, renew_refused_cufd
 
 
 def note_submit_path(ref: CreditNoteRef) -> str:
@@ -133,7 +133,8 @@ def reissue_credit_note(
 ) -> CreditNoteOut:
     '''
         Builds again a note the SIN refused, under the same number with a new
-        moment and CUF, PENDING to be sent. The return it records stands as it
+        moment and CUF —and a new CUFD when the SIN refused the one it
+        carried—, PENDING to be sent. The return it records stands as it
         was; a note that is not REJECTED is left as it is.
 
         Args:
@@ -153,6 +154,7 @@ def reissue_credit_note(
     position, note = find_note(stored, ref.credit_note_id)
     if note.state is not InvoiceState.REJECTED:
         return note
+    renew_refused_cufd(db, owner, note.rejections)
     stamp = stamp_note(db, owner, note.number)
     xml = build_note_xml(db, owner, NoteContent(stored, note.lines, note.created_by), stamp)
     again = note.model_copy(update = {

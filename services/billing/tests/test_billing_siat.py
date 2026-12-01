@@ -15,7 +15,7 @@ import pytest
 from sqlalchemy import select
 
 from core import utils
-from core.exceptions import InvalidInputError, RegisterNotFoundError
+from core.exceptions import InvalidInputError, RegisterNotFoundError, ServiceUnavailableError
 from controllers import billing_siat as controllers
 from models.billing import Cufd
 from schemas.billing import BillingError, BillingSettings, CufdResponse, CuisResponse
@@ -367,3 +367,28 @@ def test_no_cufd_is_kept_for_a_moment_before_the_days_kept(
     later = (month_ago + timedelta(hours = 1)).isoformat()
     assert billing_siat_codes.codes_at(db, OWNER, later) is None
     assert billing_siat_codes.codes_at(db, OWNER, LONG_AGO) is None
+
+
+def test_a_cufd_the_sin_refused_is_renewed_and_any_other_refusal_keeps_it(
+    db,
+    tax_office,
+    monkeypatch
+):
+    '''
+        Refused for its CUFD (1003), the document issued again carries a new
+        one; refused for anything else, or with the SIN away, the CUFD stays.
+    '''
+    billing_siat_codes.current_codes(db, OWNER)
+    assert not billing_siat_codes.renew_refused_cufd(db, OWNER, ['1037: NIT INVALIDO'])
+    assert tax_office['cufd'] == 1
+
+    refused = ['1002: EL CUF ENVIADO EN EL XML ES INVALIDO', '1003: EL CUFD ES INVALIDO']
+    assert billing_siat_codes.renew_refused_cufd(db, OWNER, refused)
+    assert billing_siat_codes.current_codes(db, OWNER).cufd == 'CUFD2-CUIS1'
+
+    def _away(*_):
+        raise ServiceUnavailableError(detail = BillingError.SIAT_UNREACHABLE.value)
+
+    monkeypatch.setattr(siat_client, 'request_cufd', _away)
+    assert not billing_siat_codes.renew_refused_cufd(db, OWNER, refused)
+    assert billing_siat_codes.current_codes(db, OWNER).cufd == 'CUFD2-CUIS1'
