@@ -24,6 +24,11 @@
     --plan-loading-door:   #12796f;
     --plan-staff-door:     #5b6b82;
     --plan-window:         #4a9bd9;
+    /* The expiry plan: a traffic light, readable on both looks; no date stays grey. */
+    --expiry-green:        #58a96f;
+    --expiry-yellow:       #e8c547;
+    --expiry-red:          #cf4b44;
+    --expiry-none:         #e4e9f0;
 }
 
 .muted { color: var(--muted); }
@@ -420,3 +425,13 @@
 /* A chart's box: its title and the canvas, the height of the common panels. */
 .chart-card h3 { margin: 0 0 0.6rem; }
 .chart-card .sd-empty { display: block; padding: 2rem 0; text-align: center; }
+
+/* What the plan shows and the product search, above the plan. */
+.plan-finder { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem 1.25rem; margin-bottom: 0.75rem; }
+.plan-finder .field { flex: 1 1 14rem; max-width: 24rem; }
+.plan-ranges-host, .plan-found { margin-bottom: 0.75rem; }
+.plan-ranges { margin-top: 0.6rem; }
+.plan-legend i.is-expiry-green { background: var(--expiry-green); }
+.plan-legend i.is-expiry-yellow { background: var(--expiry-yellow); }
+.plan-legend i.is-expiry-red { background: var(--expiry-red); }
+.plan-legend i.is-expiry-none { background: var(--expiry-none); }

@@ -2,7 +2,9 @@
  * Inicio: where the WMS opens. The facilities with
  * their warehouses and status; choosing a warehouse shows its plan (each
  * element as full as it is), its last receipt placed, its last pick and what
- * it holds, product by product, with its locations. Choosing an element of
+ * it holds, product by product, with its locations. The plan shows how full
+ * each element is or how near what it holds is to expiring, and a product
+ * searched for lights up the elements that hold it. Choosing an element of
  * the plan opens what each of its levels holds and how much room is left.
  *From here the user goes on to receive, dispatch or
  * move. Everything is read from what the service already answers.
@@ -14,6 +16,7 @@ import { occupancyOf, occupancyTitle, PlanEditor } from '../plan.js';
 import { attachPlan3D } from '../planSwitch.js';
 import { aislePart, planLabel } from '../codes.js';
 import { alarmMarkup, levelBadge, levelsBySku } from '../levels.js';
+import { LIGHT_FILL, attachPlanFinder, expiryOf, holdsProduct } from '../planFinder.js';
 import { drawHomeCharts, homeChartsMarkup } from './homeCharts.js';
 
 const statusBadge = (inUse) => (inUse
@@ -83,6 +86,18 @@ function elementMarkup(element, typeName, byLabel) {
                     </table></div>` : '<p class="muted small">Vacío.</p>'}
             </section>`;
         }).join('')}`;
+}
+
+const LIGHT_WORDS = { GREEN: 'verde', YELLOW: 'amarillo', RED: 'rojo' };
+
+/** The tooltip of an element on the expiry plan: each level, its first expiry and its light. */
+function expiryTitle(element, byLabel) {
+    return element.locations.map((spot) => {
+        const held = byLabel.get(spot.label_id);
+        const dates = (held?.items || []).map((one) => one.expiry_date).filter(Boolean).sort();
+        return `${spot.code}: ${dates.length ? `vence ${dates[0]} (${LIGHT_WORDS[held.expiry_light]})`
+            : held?.items.length ? 'sin vencimiento' : 'vacío'}`;
+    }).join('\n');
 }
 
 function holdingsMarkup(holdings, levels) {
@@ -160,7 +175,7 @@ export async function mountHome(host, { go, view }) {
         </div>
         ${homeChartsMarkup()}
         <div class="sd-grid sd-grid-wide">
-            <section class="card plan-card"><div class="plan-host" id="homePlan"></div></section>
+            <section class="card plan-card"><div id="homeFinder"></div><div class="plan-host" id="homePlan"></div></section>
             <div class="sd-grid">${movementMarkup('Último ingreso', lastIn)}${movementMarkup('Última salida', lastOut)}</div>
         </div>
         ${alarmMarkup(stockLevels)}
@@ -169,14 +184,26 @@ export async function mountHome(host, { go, view }) {
 
     drawHomeCharts(host, { fullness, movements: kardex.items, layout, byLabel, levels: stockLevels.items });
     const typeOf = (element) => types.find((one) => one.code === element.type) || {};
+    const shown = attachPlanFinder(host.querySelector('#homeFinder'), {
+        stock, onChange: () => editor.render(), onRanges: () => mountHome(host, { go, view }) });
+    const elementLook = (item) => {
+        const base = { kind: 'element', stroke: 'var(--plan-element-line)',
+                       label: planLabel(warehouse, layout.coding, item.code),
+                       glow: holdsProduct(item, byLabel, shown.sku) };
+        if (shown.mode !== 'expiry') {
+            return { ...base, fill: typeOf(item).color, used: occupancyOf(item, byLabel).average,
+                     title: occupancyTitle(item, byLabel) };
+        }
+        const light = expiryOf(item, byLabel);
+        return { ...base, fill: LIGHT_FILL[light] || 'var(--expiry-none)', used: 0,
+                 title: expiryTitle(item, byLabel) };
+    };
     const editor = new PlanEditor({
         host: host.querySelector('#homePlan'), width: warehouse.width_m, length: warehouse.length_m,
         outline: warehouse.outline, openings: layout.openings, locked: true,
         look: (item) => (item.entity === 'AISLE'
             ? { kind: 'aisle', fill: 'var(--plan-aisle)', stroke: 'var(--plan-aisle-line)', label: aislePart(layout.coding, item) }
-            : { kind: 'element', fill: typeOf(item).color, stroke: 'var(--plan-element-line)',
-                label: planLabel(warehouse, layout.coding, item.code),
-                used: occupancyOf(item, byLabel).average, title: occupancyTitle(item, byLabel) }),
+            : elementLook(item)),
         onSelect: (item) => {
             if (!item || item.entity !== 'ELEMENT') return;
             dialog.innerHTML = elementMarkup(item, typeOf(item).name || '', byLabel);

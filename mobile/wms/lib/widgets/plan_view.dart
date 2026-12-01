@@ -4,14 +4,26 @@ import 'package:flutter/material.dart';
 
 import '../warehouse_map.dart';
 
+/// The colours of the expiry lights, the portal's, readable outdoors too.
+const lightColors = {
+  ExpiryLight.green: Color(0xFF58A96F),
+  ExpiryLight.yellow: Color(0xFFE8C547),
+  ExpiryLight.red: Color(0xFFCF4B44),
+};
+
+/// An element without a dated lot, on the expiry plan.
+const noLightColor = Color(0xFFE4E9F0);
+
 /// The warehouse's plan, seen from above as the portal draws it: walls,
 /// aisles, elements and doors. Some elements may be marked (what a search
-/// or a product answers) or numbered (the stops of an order, in the order
-/// to walk them). Pinch to zoom, drag to move, tap an element to see it.
+/// or a product answers), numbered (the stops of an order, in the order to
+/// walk them) or painted a colour of their own (the expiry plan). Pinch to
+/// zoom, drag to move, tap an element to see it.
 class PlanView extends StatelessWidget {
   final WarehouseMap map;
   final Set<int> marked;
   final Map<int, int> numbered;
+  final Map<int, Color> colors;
   final int? selected;
   final ValueChanged<PlanElement>? onTap;
 
@@ -20,6 +32,7 @@ class PlanView extends StatelessWidget {
       required this.map,
       this.marked = const {},
       this.numbered = const {},
+      this.colors = const {},
       this.selected,
       this.onTap});
 
@@ -45,7 +58,7 @@ class PlanView extends StatelessWidget {
                     },
               child: CustomPaint(
                 size: Size(width, height),
-                painter: _PlanPainter(map, scale, marked, numbered, selected, scheme),
+                painter: _PlanPainter(map, scale, marked, numbered, colors, selected, scheme),
               ),
             ),
           ),
@@ -60,10 +73,11 @@ class _PlanPainter extends CustomPainter {
   final double scale;
   final Set<int> marked;
   final Map<int, int> numbered;
+  final Map<int, Color> colors;
   final int? selected;
   final ColorScheme scheme;
 
-  _PlanPainter(this.map, this.scale, this.marked, this.numbered, this.selected, this.scheme);
+  _PlanPainter(this.map, this.scale, this.marked, this.numbered, this.colors, this.selected, this.scheme);
 
   /// A rectangle in metres, turned on its centre, drawn in pixels.
   void _turned(Canvas canvas, Rect box, double degrees, void Function(Rect drawn) draw) {
@@ -117,11 +131,12 @@ class _PlanPainter extends CustomPainter {
     for (final element in map.elements) {
       final isMarked = marked.contains(element.id) || numbered.containsKey(element.id);
       final isSelected = element.id == selected;
+      final own = colors[element.id];
       final fill = isSelected
           ? scheme.onPrimaryContainer
           : isMarked
               ? scheme.primary
-              : (hasMarks ? const Color(0xFFDCE0E5) : const Color(0xFFC3CBD5));
+              : own ?? (hasMarks ? const Color(0xFFDCE0E5) : const Color(0xFFC3CBD5));
       _turned(canvas, element.box, element.rotationDeg, (drawn) {
         final shape = RRect.fromRectAndRadius(drawn, const Radius.circular(2));
         canvas.drawRRect(shape, Paint()..color = fill);
@@ -146,7 +161,11 @@ class _PlanPainter extends CustomPainter {
         final room = math.max(element.box.width, element.box.height) * scale;
         if (room >= 34) {
           _text(canvas, short, element.centre * scale, math.min(11, room / 5),
-              isMarked || isSelected ? Colors.white : ink.withValues(alpha: hasMarks ? 0.45 : 0.8),
+              isMarked || isSelected
+                  ? Colors.white
+                  : own != null
+                      ? ink
+                      : ink.withValues(alpha: hasMarks ? 0.45 : 0.8),
               weight: FontWeight.w600);
         }
       }
@@ -160,5 +179,5 @@ class _PlanPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _PlanPainter old) =>
       old.map != map || old.scale != scale || old.marked != marked || old.numbered != numbered ||
-      old.selected != selected;
+      old.colors != colors || old.selected != selected;
 }

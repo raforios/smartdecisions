@@ -76,7 +76,8 @@ then `flutter run --flavor vender` (or `bearsoft`). Building the APK needs the D
 | `lib/widgets/step_track.dart` | The three steps of the walk on their track, in the guide and the walk |
 | `lib/widgets/notice.dart` | What was registered or refused, kept on screen until the next action |
 | `lib/widgets/reauth_dialog.dart` | The session ran out: the password again, and the request goes on |
-| `lib/widgets/plan_view.dart` | The plan drawn, with elements marked or numbered; zoom and tap |
+| `lib/widgets/plan_view.dart` | The plan drawn, with elements marked, numbered or painted by their expiry light; zoom and tap |
+| `lib/widgets/expiry_legend.dart` | What each colour of the expiry plan means, with the company's days |
 | `lib/widgets/spot_list.dart` | An element level by level: what each location holds, or empty |
 | `lib/widgets/retry.dart` | Why something could not be read, and trying again |
 | `lib/screens/` | Sign in, guide, warehouses in use, the four parts of a warehouse (walk, search, orders, plan), the list to place, an order, unknown code, progress |
@@ -91,7 +92,7 @@ then `flutter run --flavor vender` (or `bearsoft`). Building the APK needs the D
 | `GET` | `/v1/wms/facilities`, `/v1/wms/facilities/{id}/warehouses` | The warehouses the user sees |
 | `GET` | `/v1/wms/warehouses/{id}/initial-load` | Progress and the lots still to place |
 | `GET` | `/v1/wms/warehouses/{id}/layout` | The plan: walls, aisles, elements with their locations, doors |
-| `GET` | `/v1/wms/warehouses/{id}/stock` | What each location holds |
+| `GET` | `/v1/wms/warehouses/{id}/stock` | What each location holds, its expiry light and the company's ranges |
 | `GET` | `/v1/wms/outbound?warehouse_id=` | The dispatch orders and where each part is taken from |
 | `GET` | `/v1/wms/codes?value=` | What a code read is: a location, a product or unknown |
 | `GET` | `/v1/wms/products` | The catalog, to find an unknown code's product |

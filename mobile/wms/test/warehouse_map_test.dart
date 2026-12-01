@@ -34,4 +34,27 @@ void main() {
     expect(map.elementAt(const Offset(12, 2.5))?.code, 'A2P1R2');
     expect(map.elementAt(const Offset(1, 8)), isNull);
   });
+
+  test('a product by its code or name, and its locations element by element', () {
+    expect(map.products.map((one) => one.sku), ['NUT-GALL-40']);
+    expect(map.findProducts('nut-gall-40').single.sku, 'NUT-GALL-40');
+    expect(map.findProducts('balance').single.sku, 'NUT-GALL-40');
+    expect(map.findProducts('cerdo'), isEmpty);
+    expect(map.holdingGroups('NUT-GALL-40').map((one) => one.element.code), ['A2P1R1', 'A2P1R2']);
+    expect(map.unitsOf('NUT-GALL-40'), 15);
+  });
+
+  test('each location keeps its light and an element shows the worst of its levels', () {
+    final lit = WarehouseMap.from(layout, [
+      {...stock[0], 'expiry_light': 'GREEN'},
+      {...stock[1], 'expiry_light': 'RED'},
+    ], ranges: const ExpiryRanges(90, 30));
+    PlanElement element(String code) => lit.elements.firstWhere((one) => one.code == code);
+    expect(lit.light('R1N1'), ExpiryLight.green);
+    expect(lit.elementLight(element('A2P1R1')), ExpiryLight.green);
+    expect(lit.elementLight(element('A2P1R2')), ExpiryLight.red);
+    expect(lit.elementLight(element('A2E1')), isNull);
+    expect(lit.ranges?.greenDays, 90);
+    expect(map.light('R1N1'), isNull);
+  });
 }

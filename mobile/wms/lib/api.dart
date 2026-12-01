@@ -143,10 +143,10 @@ class WmsApi {
   static Future<Map<String, dynamic>> layout(int warehouseId) async =>
       Map<String, dynamic>.from(await _send('GET', '/v1/wms/warehouses/$warehouseId/layout'));
 
-  /// What each location of a warehouse holds; empty ones are not listed.
-  static Future<List<Map<String, dynamic>>> stock(int warehouseId) async =>
-      ((await _send('GET', '/v1/wms/warehouses/$warehouseId/stock'))['locations'] as List)
-          .cast<Map<String, dynamic>>();
+  /// What each location of a warehouse holds (empty ones are not listed),
+  /// with each one's expiry light and the company's ranges.
+  static Future<Map<String, dynamic>> stock(int warehouseId) async =>
+      Map<String, dynamic>.from(await _send('GET', '/v1/wms/warehouses/$warehouseId/stock'));
 
   /// The dispatch orders of a warehouse, the latest first, each with where
   /// every part of its lines is taken from.

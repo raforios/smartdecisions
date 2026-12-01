@@ -4,12 +4,15 @@ import '../api.dart';
 import '../map_source.dart';
 import '../texts.dart';
 import '../warehouse_map.dart';
+import '../widgets/expiry_legend.dart';
 import '../widgets/plan_view.dart';
 import '../widgets/retry.dart';
 import '../widgets/spot_list.dart';
 
 /// The warehouse's plan, to find the way by what one sees around: tap an
-/// element and its levels show what they hold.
+/// element and its levels show what they hold. Seen by expiry, each element
+/// takes the light of its lot that expires first, against the company's
+/// ranges.
 class PlanScreen extends StatefulWidget {
   final MapSource source;
   final VoidCallback onBack;
@@ -25,6 +28,7 @@ class _PlanScreenState extends State<PlanScreen> {
   WarehouseMap? _map;
   String? _error;
   PlanElement? _selected;
+  bool _byExpiry = false;
 
   @override
   void didChangeDependencies() {
@@ -77,10 +81,28 @@ class _PlanScreenState extends State<PlanScreen> {
                             'Con dos dedos acercas el plano.',
                         style: text.bodyMedium?.copyWith(color: muted)),
                     const SizedBox(height: 12),
+                    if (map.ranges != null) ...[
+                      SegmentedButton<bool>(
+                        segments: const [
+                          ButtonSegment(value: false, label: Text('Plano'), icon: Icon(Icons.map_outlined)),
+                          ButtonSegment(value: true, label: Text('Vencimientos'), icon: Icon(Icons.event_busy)),
+                        ],
+                        selected: {_byExpiry},
+                        onSelectionChanged: (chosen) => setState(() => _byExpiry = chosen.first),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     PlanView(
                         map: map,
+                        colors: _byExpiry
+                            ? {for (final one in map.elements) one.id: lightColors[map.elementLight(one)] ?? noLightColor}
+                            : const {},
                         selected: selected?.id,
                         onTap: (element) => setState(() => _selected = element)),
+                    if (_byExpiry && map.ranges != null) ...[
+                      const SizedBox(height: 10),
+                      ExpiryLegend(ranges: map.ranges!),
+                    ],
                     const SizedBox(height: 16),
                     if (selected != null)
                       SpotList(key: ValueKey(selected.id), map: map, group: SpotGroup(selected, selected.spots))

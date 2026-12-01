@@ -16,6 +16,28 @@ class StockItem {
       (json['quantity'] as num).toDouble());
 }
 
+/// The days that split a company's expiry lights: more than [greenDays] to
+/// expire is green, [redDays] or fewer red, between them yellow.
+class ExpiryRanges {
+  final int greenDays;
+  final int redDays;
+
+  const ExpiryRanges(this.greenDays, this.redDays);
+
+  factory ExpiryRanges.fromJson(Map<String, dynamic> json) =>
+      ExpiryRanges(json['green_days'] as int, json['red_days'] as int);
+}
+
+/// How near what a location holds is to expiring, as the WMS answers it.
+enum ExpiryLight { green, yellow, red }
+
+ExpiryLight? _lightOf(Object? value) => switch (value) {
+      'GREEN' => ExpiryLight.green,
+      'YELLOW' => ExpiryLight.yellow,
+      'RED' => ExpiryLight.red,
+      _ => null,
+    };
+
 /// A location: one level of an element, with the label printed on it.
 class Spot {
   final String labelId;
@@ -81,14 +103,18 @@ class WarehouseMap {
   final List<PlanAisle> aisles;
   final List<PlanElement> elements;
   final List<PlanOpening> openings;
+  /// The company's expiry ranges, when the WMS gives them.
+  final ExpiryRanges? ranges;
   final Map<String, List<StockItem>> _held;
+  final Map<String, ExpiryLight> _lights;
   final Map<String, Spot> _byLabel;
 
   WarehouseMap._(this.code, this.width, this.length, this.outline, this.aisles, this.elements,
-      this.openings, this._held, this._byLabel);
+      this.openings, this.ranges, this._held, this._lights, this._byLabel);
 
   /// From the WMS's layout and stock of the same warehouse.
-  factory WarehouseMap.from(Map<String, dynamic> layout, List<Map<String, dynamic>> stock) {
+  factory WarehouseMap.from(Map<String, dynamic> layout, List<Map<String, dynamic>> stock,
+      {ExpiryRanges? ranges}) {
     final plan = layout['plan'] as Map<String, dynamic>;
     final outline = [
       for (final point in (plan['outline'] as List).cast<Map<String, dynamic>>())
@@ -132,12 +158,75 @@ class WarehouseMap {
         one['label_id'] as String:
             (one['items'] as List).cast<Map<String, dynamic>>().map(StockItem.fromJson).toList()
     };
+    final lights = {
+      for (final one in stock)
+        one['label_id'] as String: ?_lightOf(one['expiry_light'])
+    };
     return WarehouseMap._(layout['code'] as String, (plan['width_m'] as num).toDouble(),
-        (plan['length_m'] as num).toDouble(), outline, aisles, elements, openings, held, byLabel);
+        (plan['length_m'] as num).toDouble(), outline, aisles, elements, openings, ranges, held,
+        lights, byLabel);
   }
 
   /// What a location holds; nothing when it is empty.
   List<StockItem> held(String labelId) => _held[labelId] ?? const [];
+
+  /// The expiry light of a location, from its lot that expires first; none
+  /// when it is empty or no lot has a date.
+  ExpiryLight? light(String labelId) => _lights[labelId];
+
+  /// The light of an element: the worst of its levels'.
+  ExpiryLight? elementLight(PlanElement element) {
+    final lights = {for (final spot in element.spots) light(spot.labelId)};
+    for (final worst in [ExpiryLight.red, ExpiryLight.yellow, ExpiryLight.green]) {
+      if (lights.contains(worst)) return worst;
+    }
+    return null;
+  }
+
+  /// The products the warehouse holds, once each, in the order of their codes.
+  List<StockItem> get products {
+    final found = <String, StockItem>{};
+    for (final items in _held.values) {
+      for (final item in items) {
+        found.putIfAbsent(item.sku, () => item);
+      }
+    }
+    return found.values.toList()..sort((a, b) => a.sku.compareTo(b.sku));
+  }
+
+  /// The products held whose code is what was written, or else whose code
+  /// or name holds it.
+  List<StockItem> findProducts(String written) {
+    final wanted = written.trim().toLowerCase();
+    if (wanted.isEmpty) return const [];
+    final all = products;
+    final exact = all.where((one) => one.sku.toLowerCase() == wanted).toList();
+    if (exact.isNotEmpty) return exact;
+    return all
+        .where((one) => one.sku.toLowerCase().contains(wanted) || (one.name ?? '').toLowerCase().contains(wanted))
+        .toList();
+  }
+
+  /// The locations that hold a product, element by element in the order of
+  /// their codes.
+  List<SpotGroup> holdingGroups(String sku) {
+    final byElement = <int, SpotGroup>{};
+    for (final spot in holding(sku)) {
+      byElement.putIfAbsent(spot.element.id, () => SpotGroup(spot.element, [])).spots.add(spot);
+    }
+    final groups = byElement.values.toList()..sort((a, b) => a.element.code.compareTo(b.element.code));
+    for (final group in groups) {
+      group.spots.sort((a, b) => a.level.compareTo(b.level));
+    }
+    return groups;
+  }
+
+  /// How many units of a product the warehouse holds.
+  double unitsOf(String sku) => [
+        for (final items in _held.values)
+          for (final item in items)
+            if (item.sku == sku) item.quantity
+      ].fold(0, (sum, one) => sum + one);
 
   /// The location of a label, if it is of this warehouse.
   Spot? spot(String labelId) => _byLabel[labelId];

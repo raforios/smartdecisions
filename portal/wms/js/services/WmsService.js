@@ -83,6 +83,7 @@ export const ERRORS = {
     VEHICLE_NOT_FOUND: 'Ese vehículo no existe o no es de esta instalación.',
     PRODUCT_NOT_FOUND: 'Ese producto no existe.',
     CODE_NOT_FOUND: 'Ese código ya no existe.',
+    RANGES_OUT_OF_ORDER: 'Los días del rojo tienen que ser menos que los del verde.',
     ROLE_NOT_ALLOWED: 'Tu rol no permite esta acción.'
 };
 
@@ -246,6 +247,7 @@ export const WmsService = {
     listMessages: (day) => call(`/integration-messages?day=${encodeURIComponent(day)}`),
     listInbound: (warehouseId) => call(`/inbound?warehouse_id=${encodeURIComponent(warehouseId)}`),
     warehouseStock: (warehouseId) => call(`/warehouses/${warehouseId}/stock`),
+    saveExpiryRanges: (body) => call('/expiry-ranges', send('PUT', body)),
     productCodes: (productId) => call(`/products/${productId}/codes`),
     addProductCode: (productId, body) => call(`/products/${productId}/codes`, send('POST', body)),
     removeProductCode: (codeId) => call(`/product-codes/${codeId}`, { method: 'DELETE' }),

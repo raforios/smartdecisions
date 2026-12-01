@@ -18,7 +18,9 @@ class MapSource {
       final pending = withSession(context, () async {
         final layout = await WmsApi.layout(warehouse.id);
         final stock = await WmsApi.stock(warehouse.id);
-        return WarehouseMap.from(layout, stock);
+        final ranges = stock['expiry_ranges'] as Map<String, dynamic>?;
+        return WarehouseMap.from(layout, (stock['locations'] as List).cast<Map<String, dynamic>>(),
+            ranges: ranges == null ? null : ExpiryRanges.fromJson(ranges));
       });
       _map = pending;
       // A failed read is tried again next time instead of kept.
