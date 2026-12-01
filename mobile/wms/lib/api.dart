@@ -20,15 +20,26 @@ class ApiError implements Exception {
   String toString() => 'ApiError($status, $code)';
 }
 
-/// A warehouse of the layout, as the walk needs it.
+/// A warehouse of the layout, as the walk needs it, and the facility it is
+/// in (its vehicles move things).
 class Warehouse {
   final int id;
   final String code;
   final String name;
   final String facility;
   final bool inUse;
+  final int? facilityId;
 
-  const Warehouse(this.id, this.code, this.name, this.facility, this.inUse);
+  const Warehouse(this.id, this.code, this.name, this.facility, this.inUse, {this.facilityId});
+}
+
+/// A vehicle of the facility and how much it carries by weight.
+class Vehicle {
+  final int id;
+  final String name;
+  final double capacityKg;
+
+  const Vehicle(this.id, this.name, this.capacityKg);
 }
 
 /// What a code read in the warehouse is: a location, a product (with what
@@ -105,7 +116,7 @@ class WmsApi {
           '/v1/wms/facilities/${facility['facility_id']}/warehouses'))['items'] as List;
       found.addAll(items.map((one) => Warehouse(one['warehouse_id'] as int,
           one['code'] as String, one['name'] as String, facility['name'] as String,
-          one['status'] == 'IN_USE')));
+          one['status'] == 'IN_USE', facilityId: facility['facility_id'] as int)));
     }
     return found;
   }
@@ -178,4 +189,41 @@ class WmsApi {
           {required String labelId, required String sku, String? lot, required double units}) async =>
       Map<String, dynamic>.from(await _send('POST', '/v1/wms/initial-load/found/take-back',
           body: {'label_id': labelId, 'sku': sku, 'lot': lot, 'units': units, 'packages': 0}));
+
+  /// The vehicles of a facility, by name.
+  static Future<List<Vehicle>> vehicles(int facilityId) async =>
+      [
+        for (final one in ((await _send('GET', '/v1/wms/facilities/$facilityId/vehicles'))['items'] as List)
+            .cast<Map<String, dynamic>>())
+          Vehicle(one['vehicle_id'] as int, one['name'] as String, (one['capacity_kg'] as num).toDouble())
+      ];
+
+  /// The moves the WMS suggests for a warehouse; it makes them or not.
+  static Future<List<Map<String, dynamic>>> suggestions(int warehouseId) async =>
+      ((await _send('GET', '/v1/wms/warehouses/$warehouseId/suggestions'))['items'] as List)
+          .cast<Map<String, dynamic>>();
+
+  /// Moves part of what a location holds to another; with a vehicle, the
+  /// answer says the trips.
+  static Future<Map<String, dynamic>> move(
+          {required String fromLabel,
+          required String toLabel,
+          required String sku,
+          String? lot,
+          required double quantity,
+          int? vehicleId}) async =>
+      Map<String, dynamic>.from(await _send('POST', '/v1/wms/movements', body: {
+        'from_label': fromLabel,
+        'to_label': toLabel,
+        'sku': sku,
+        'lot': lot,
+        'quantity': quantity,
+        'vehicle_id': vehicleId,
+      }));
+
+  /// Two locations exchange what they hold, each way recorded.
+  static Future<Map<String, dynamic>> swap(
+          {required String firstLabel, required String secondLabel, int? vehicleId}) async =>
+      Map<String, dynamic>.from(await _send('POST', '/v1/wms/movements/swap',
+          body: {'first_label': firstLabel, 'second_label': secondLabel, 'vehicle_id': vehicleId}));
 }

@@ -78,9 +78,10 @@ then `flutter run --flavor vender` (or `bearsoft`). Building the APK needs the D
 | `lib/widgets/reauth_dialog.dart` | The session ran out: the password again, and the request goes on |
 | `lib/widgets/plan_view.dart` | The plan drawn, with elements marked, numbered or painted by their expiry light; zoom and tap |
 | `lib/widgets/expiry_legend.dart` | What each colour of the expiry plan means, with the company's days |
+| `lib/widgets/move_dialog.dart` | Confirms a move or a swap: the units and the vehicle, or by hand |
 | `lib/widgets/spot_list.dart` | An element level by level: what each location holds, or empty |
 | `lib/widgets/retry.dart` | Why something could not be read, and trying again |
-| `lib/screens/` | Sign in, guide, warehouses in use, the four parts of a warehouse (walk, search, orders, plan), the list to place, an order, unknown code, progress |
+| `lib/screens/` | Sign in, guide, warehouses in use, the five parts of a warehouse (walk, search by location or product, orders, move, plan by stock or expiry), the list to place, an order, unknown code, progress |
 | `assets/` | VENDER's and BearSoft's logos |
 
 ## Endpoints used
@@ -99,6 +100,10 @@ then `flutter run --flavor vender` (or `bearsoft`). Building the APK needs the D
 | `POST` | `/v1/wms/products/{id}/codes` | Give an unknown code to a product |
 | `POST` | `/v1/wms/initial-load/found` | Register what was found in a location; beyond what is to place, only confirmed as a difference |
 | `POST` | `/v1/wms/initial-load/found/take-back` | Take back what was registered by mistake |
+| `GET` | `/v1/wms/facilities/{id}/vehicles` | The facility's vehicles, to move with one |
+| `GET` | `/v1/wms/warehouses/{id}/suggestions` | The moves the WMS suggests |
+| `POST` | `/v1/wms/movements` | Move part of a location to another (with a vehicle, the trips) |
+| `POST` | `/v1/wms/movements/swap` | Two locations exchange what they hold |
 
 ## Two looks, one app
 

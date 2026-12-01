@@ -12,6 +12,9 @@ const Map<String, String> errorTexts = {
   'SURPLUS_NOT_CONFIRMED': 'La cantidad pasa lo que falta ubicar: confírmala como diferencia.',
   'MORE_THAN_FOUND': 'Es más de lo que se registró en esa ubicación.',
   'STOCK_NOT_HERE': 'La ubicación ya no tiene esa cantidad: salió con una orden o se movió.',
+  'EXCEEDS_CAPACITY': 'No cabe tanto en esa ubicación.',
+  'SAME_LOCATION': 'Es la misma ubicación.',
+  'VEHICLE_NOT_FOUND': 'Ese vehículo no existe o no es de esta instalación.',
   'WAREHOUSE_NOT_FOUND': 'Ese almacén no existe.',
   'DESIGN_NOT_ALLOWED': 'Tu usuario no puede hacer eso.',
 };

@@ -2,14 +2,16 @@ import 'package:flutter/material.dart';
 
 import '../api.dart';
 import '../map_source.dart';
+import 'move_screen.dart';
 import 'orders_screen.dart';
 import 'plan_screen.dart';
 import 'search_screen.dart';
 import 'walk_screen.dart';
 
-/// The warehouse chosen, in four parts at the foot of the screen: place
-/// the initial load, search what a place holds, the orders to fetch, and
-/// the plan. Each part keeps where it was while another is open.
+/// The warehouse chosen, in five parts at the foot of the screen: place
+/// the initial load, search what a place or a product holds, the orders to
+/// fetch, move between locations, and the plan. Each part keeps where it
+/// was while another is open.
 class WarehouseShell extends StatefulWidget {
   final Warehouse warehouse;
   final VoidCallback onBack;
@@ -33,6 +35,7 @@ class _WarehouseShellState extends State<WarehouseShell> {
         0 => WalkScreen(source: _source, onBack: widget.onBack, onHelp: widget.onHelp, onSignOut: widget.onSignOut),
         1 => SearchScreen(source: _source, onBack: widget.onBack, onSignOut: widget.onSignOut),
         2 => OrdersScreen(source: _source, onBack: widget.onBack, onSignOut: widget.onSignOut),
+        3 => MoveScreen(source: _source, onBack: widget.onBack, onSignOut: widget.onSignOut),
         _ => PlanScreen(source: _source, onBack: widget.onBack, onSignOut: widget.onSignOut),
       };
 
@@ -41,7 +44,7 @@ class _WarehouseShellState extends State<WarehouseShell> {
     return Scaffold(
       body: IndexedStack(
         index: _part,
-        children: [for (var part = 0; part < 4; part++) _opened.contains(part) ? _build(part) : const SizedBox()],
+        children: [for (var part = 0; part < 5; part++) _opened.contains(part) ? _build(part) : const SizedBox()],
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _part,
@@ -53,6 +56,7 @@ class _WarehouseShellState extends State<WarehouseShell> {
           NavigationDestination(icon: Icon(Icons.qr_code_scanner), label: 'Ubicar'),
           NavigationDestination(icon: Icon(Icons.search), label: 'Buscar'),
           NavigationDestination(icon: Icon(Icons.local_shipping_outlined), label: 'Salidas'),
+          NavigationDestination(icon: Icon(Icons.open_with), label: 'Mover'),
           NavigationDestination(icon: Icon(Icons.map_outlined), label: 'Plano'),
         ],
       ),
