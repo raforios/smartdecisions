@@ -62,11 +62,12 @@ export function stamp(value) {
     return `${shortDate(date)} ${rest.slice(0, 5)}`;
 }
 
-/** Today in ISO, which is how date windows travel. */
+/** Today in ISO, which is how date windows travel: the shop's own day, not UTC's. */
 export function todayIso(offsetDays = 0) {
     const day = new Date();
     day.setDate(day.getDate() + offsetDays);
-    return day.toISOString().slice(0, 10);
+    const pad = (value) => String(value).padStart(2, '0');
+    return `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
 }
 
 /**

@@ -45,9 +45,11 @@ from services.billing_siat_client import Emitter
 PARAMETERS = load_parameters({'BILLING_CUFD_HISTORY_DAYS': int,
                               'BILLING_CUFD_STRETCH_HOURS': int})
 
-# The SIN's answer when the CUFD a document carries is no longer the one it
-# takes for the point of sale (codigosRespuestas).
-CUFD_REFUSED: Final[str] = '1003'
+# The SIN's answers when the CUFD a document carries is no longer the one it
+# takes for the point of sale (codigosRespuestas): the CUFD itself (1003), or
+# the CUF built from it (1002), whose expected value differs from the one
+# sent only in what the CUFD gives it.
+CUFD_REFUSED: Final[frozenset[str]] = frozenset({'1002', '1003'})
 
 # The fields of one CUFD, kept together in the history.
 _CUFD_FIELDS: Final[tuple[str, ...]] = ('cufd', 'control_code', 'cufd_valid_until', 'address',
@@ -185,7 +187,7 @@ def renew_refused_cufd(
         Returns:
             bool: True when a new CUFD was obtained.
     '''
-    if not any(text.split(':', 1)[0].strip() == CUFD_REFUSED for text in rejections):
+    if not any(text.split(':', 1)[0].strip() in CUFD_REFUSED for text in rejections):
         return False
     try:
         current_codes(db, owner, force_cufd = True)

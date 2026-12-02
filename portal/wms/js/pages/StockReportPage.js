@@ -86,7 +86,10 @@ export async function mountStockReport(host, { go, view }) {
         mountStockReport(host, { go, view });
     });
     host.querySelector('#downloadExcel').addEventListener('click', () => {
-        const day = new Date().toISOString().slice(0, 10);
+        // The local day, as the warehouse lives it, not UTC's.
+        const now = new Date();
+        const pad = (value) => String(value).padStart(2, '0');
+        const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
         downloadSheet(`existencias_${current.code}_${day}.xlsx`, {
             name: 'Existencias', headers: HEADERS, widths: WIDTHS,
             rows: shown().map((row) => [row.code, row.sku, row.name || '', row.supplier, row.lot, row.expiry_date,

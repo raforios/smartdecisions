@@ -375,20 +375,53 @@ def test_a_cufd_the_sin_refused_is_renewed_and_any_other_refusal_keeps_it(
     monkeypatch
 ):
     '''
-        Refused for its CUFD (1003), the document issued again carries a new
-        one; refused for anything else, or with the SIN away, the CUFD stays.
+        Refused for its CUFD (1003) or for the CUF built from it (1002), the
+        document issued again carries a new one; refused for anything else, or
+        with the SIN away, the CUFD stays.
     '''
     billing_siat_codes.current_codes(db, OWNER)
     assert not billing_siat_codes.renew_refused_cufd(db, OWNER, ['1037: NIT INVALIDO'])
     assert tax_office['cufd'] == 1
 
+    assert billing_siat_codes.renew_refused_cufd(db, OWNER, ['1002: EL CUF ENVIADO ES INVALIDO'])
+    assert billing_siat_codes.current_codes(db, OWNER).cufd == 'CUFD2-CUIS1'
+
     refused = ['1002: EL CUF ENVIADO EN EL XML ES INVALIDO', '1003: EL CUFD ES INVALIDO']
     assert billing_siat_codes.renew_refused_cufd(db, OWNER, refused)
-    assert billing_siat_codes.current_codes(db, OWNER).cufd == 'CUFD2-CUIS1'
+    assert billing_siat_codes.current_codes(db, OWNER).cufd == 'CUFD3-CUIS1'
 
     def _away(*_):
         raise ServiceUnavailableError(detail = BillingError.SIAT_UNREACHABLE.value)
 
     monkeypatch.setattr(siat_client, 'request_cufd', _away)
     assert not billing_siat_codes.renew_refused_cufd(db, OWNER, refused)
-    assert billing_siat_codes.current_codes(db, OWNER).cufd == 'CUFD2-CUIS1'
+    assert billing_siat_codes.current_codes(db, OWNER).cufd == 'CUFD3-CUIS1'
+
+
+def test_only_the_connection_to_the_sin_is_retried():
+    '''
+        A connection the SIN did not take is tried again, up to the retries
+        of the environment; a request that connected is never sent twice, so
+        a slow answer cannot issue a document twice.
+    '''
+    policy = siat_client.connect_retries()
+
+    assert policy.connect == siat_client.CONNECT_RETRIES > 0
+    assert policy.read == 0
+    assert policy.status == 0
+    assert policy.other == 0
+    assert policy.allowed_methods is None
+
+
+def test_each_call_to_the_sin_waits_only_so_long_to_connect(monkeypatch):
+    '''
+        The connection has its own limit and the answer none: the SIN can
+        take half a minute to answer a reception. Built from the real WSDL.
+    '''
+    monkeypatch.setattr(siat_client, '_clients', {})
+
+    client = siat_client._client(siat_client.SERVICE_CODES) # pylint: disable=protected-access
+
+    assert client.transport.operation_timeout == (siat_client.CONNECT_TIMEOUT, None)
+    adapter = client.transport.session.get_adapter('https://pilotosiatservicios.impuestos.gob.bo')
+    assert adapter.max_retries.connect == siat_client.CONNECT_RETRIES

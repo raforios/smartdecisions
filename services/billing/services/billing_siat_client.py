@@ -30,6 +30,8 @@ from dataclasses import dataclass
 from typing import Any, Final
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 from zeep import Client, Settings
 from zeep.exceptions import Error as ZeepError
 from zeep.transports import Transport
@@ -59,12 +61,16 @@ ENV_VARS = load_and_validate_env_vars({
     'SIAT_ENVIRONMENT': int,
     'SIAT_WSDL_DIR': str,
     'SIAT_TIMEOUT_SECONDS': int,
+    'SIAT_CONNECT_TIMEOUT_SECONDS': int,
+    'SIAT_CONNECT_RETRIES': int,
 })
 
 CODIGO_SISTEMA: Final[str] = ENV_VARS['SIAT_CODIGO_SISTEMA']
 ENVIRONMENT: Final[int] = ENV_VARS['SIAT_ENVIRONMENT']
 WSDL_DIR: Final[str] = ENV_VARS['SIAT_WSDL_DIR']
 TIMEOUT: Final[int] = ENV_VARS['SIAT_TIMEOUT_SECONDS']
+CONNECT_TIMEOUT: Final[int] = ENV_VARS['SIAT_CONNECT_TIMEOUT_SECONDS']
+CONNECT_RETRIES: Final[int] = ENV_VARS['SIAT_CONNECT_RETRIES']
 
 # The modality this product issues under: computerized online. It is not a
 # setting because it describes the SYSTEM and not the pharmacy — changing it
@@ -117,6 +123,23 @@ def wsdl_path(service: str) -> str:
     return os.path.abspath(os.path.join(WSDL_DIR, f'{service}.wsdl'))
 
 
+def connect_retries() -> Retry:
+    '''
+        How a call retries when the SIN does not take the connection.
+
+        The pilot leaves some connections from AWS unanswered while the next
+        one goes through. Only the connection is retried: a request that never
+        connected never reached the SIN, so sending it again cannot issue a
+        document twice. A read, a status or anything after the connection is
+        never retried.
+
+        Returns:
+            Retry: The policy for the session's adapter.
+    '''
+    return Retry(total = CONNECT_RETRIES, connect = CONNECT_RETRIES, read = 0, status = 0,
+                 other = 0, redirect = 0, allowed_methods = None, raise_on_status = False)
+
+
 def _client(service: str) -> Client:
     '''
         The zeep client of one service, built once per process.
@@ -147,9 +170,14 @@ def _client(service: str) -> Client:
     # parameter, so it never appears in the SOAP body a log might capture.
     # The SIAT rejects the bare token: it expects the `TokenApi` scheme.
     session.headers.update({'apikey': f'{TOKEN_SCHEME} {ENV_VARS["SIAT_TOKEN"]}'})
+    session.mount('https://', HTTPAdapter(max_retries = connect_retries()))
     _clients[service] = Client(
         wsdl = path,
-        transport = Transport(session = session, timeout = TIMEOUT),
+        # Only the connection has a limit: once connected, the SIN can take
+        # half a minute to answer a reception, and cutting it would leave a
+        # document sent with no answer.
+        transport = Transport(session = session, timeout = TIMEOUT,
+                              operation_timeout = (CONNECT_TIMEOUT, None)),
         settings = Settings(strict = False, xml_huge_tree = True)
     )
     return _clients[service]
