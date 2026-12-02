@@ -34,6 +34,8 @@ All of them require `Authorization: Bearer <jwt>` unless stated otherwise.
 | `GET` | `/v1/wms/health/tables` | State of every table (ADMIN) |
 | `GET` | `/v1/wms/docs` | Swagger UI |
 | `GET` | `/v1/wms/me` | Who is calling: every facility (ADMIN, MANAGER) or the one they work in, with their role there |
+| `GET` | `/v1/wms/tenants` | ADMIN: the companies of the partner's channel with their own portal and database |
+| `POST` | `/v1/wms/tenants` | ADMIN: gives a company its own portal (`subdomain`) and database (`wms_<subdomain>`, created in the shared instance, migrated, seeded and with VENDER's look); `TENANT_EXISTS`, `SUBDOMAIN_TAKEN`, `DATABASE_EXISTS` |
 | `GET` | `/v1/wms/facilities` | The facilities the caller sees, each with its ground and measures: all for the company's managers, theirs for anybody else; another answers as if it did not exist, and so do its warehouses and their receipts and orders |
 | `GET` | `/v1/wms/facilities/{facility_id}/members` | Who works in a facility and as what (`RESPONSIBLE`, `OPERATOR`) |
 | `PUT` | `/v1/wms/facilities/{facility_id}/members` | ADMIN, MANAGER: give a user a role in a facility; refused while they work in another |
@@ -154,7 +156,7 @@ Doors and windows sit on a wall (`wall` n runs from vertex n to the next, the la
 
 ## ⚙️ Configuration
 
-`.env` keeps only configuration (CLAUDE.md §5): `HOST`, `PORT`, `APP_ENV`, `SECRET_KEY`, `ALGORITHM`, `TARGET_TIMEZONE`, `API_URL`, `REQUEST_TIMEOUT_SECONDS` and the database settings (`DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DATABASE`, `DB_DIALECT`, `DB_POOL_SIZE`, `DB_MAX_OVERFLOW`, `DB_SSLMODE`), and for FILES `BUCKET_NAME`, `BUCKET_PATH` and `FILES_TIMEOUT_SECONDS`. `WMS_CLIENT_DOMAIN` is the domain whose subdomains are a company's own portal (`proani.wms-vender.com`): a company in `wms_client_subdomains` enters only through its subdomain, a subdomain lets no other company in, and a call without an `Origin` (VENDER, the app) is not concerned (`DOMAIN_NOT_ALLOWED`, 403).
+`.env` keeps only configuration (CLAUDE.md §5): `HOST`, `PORT`, `APP_ENV`, `SECRET_KEY`, `ALGORITHM`, `TARGET_TIMEZONE`, `API_URL`, `REQUEST_TIMEOUT_SECONDS` and the database settings (`DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DATABASE`, `DB_DIALECT`, `DB_POOL_SIZE`, `DB_MAX_OVERFLOW`, `DB_SSLMODE`), and for FILES `BUCKET_NAME`, `BUCKET_PATH` and `FILES_TIMEOUT_SECONDS`. `WMS_CLIENT_DOMAIN` is the domain whose subdomains are a company's own portal (`proani.wms-vender.com`): a company in `wms_client_subdomains` (the partner's channel) enters only through its subdomain, a subdomain lets no other company in, a company without one (BearSoft's) enters only through `WMS_BEARSOFT_HOST`, and a call without an `Origin` (VENDER, the app) is not concerned (`DOMAIN_NOT_ALLOWED`, 403).
 
 -----
 

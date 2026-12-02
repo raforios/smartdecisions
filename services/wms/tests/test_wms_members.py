@@ -139,18 +139,21 @@ def test_the_portal_looks_as_the_company_says(db):
 
 
 def test_a_company_with_its_own_subdomain_enters_only_through_it(db):
-    '''proani only by proani.wms-vender.com; others nowhere there, everywhere else.'''
+    '''proani only by proani.wms-vender.com; a company without one only by BearSoft's portal.'''
     # The registry is read on its own session of the shared database: committed.
     db.add(ClientSubdomain(client = CLIENT, subdomain = 'proani'))
     db.commit()
-    wms_members.check_origin(CLIENT, 'https://proani.wms-vender.com')
-    wms_members.check_origin(CLIENT, None)
-    wms_members.check_origin(OTHER_CLIENT, 'https://wms.bearsoft.com.bo')
-    wms_members.check_origin(OTHER_CLIENT, 'https://www.wms-vender.com')
+    for client, origin in ((CLIENT, 'https://proani.wms-vender.com'), (CLIENT, None),
+                           (OTHER_CLIENT, 'https://wms.bearsoft.com.bo'),
+                           (OTHER_CLIENT, 'http://localhost:8095'), (OTHER_CLIENT, None)):
+        wms_members.check_origin(client, origin)
     for client, origin in ((CLIENT, 'https://wms-vender.com'),
                            (CLIENT, 'https://wms.bearsoft.com.bo'),
                            (CLIENT, 'https://test.wms-vender.com'),
+                           (CLIENT, 'http://localhost:8095'),
                            (OTHER_CLIENT, 'https://proani.wms-vender.com'),
+                           (OTHER_CLIENT, 'https://wms-vender.com'),
+                           (OTHER_CLIENT, 'https://www.wms-vender.com'),
                            (OTHER_CLIENT, 'https://nadie.wms-vender.com')):
         with pytest.raises(ForbiddenError) as refused:
             wms_members.check_origin(client, origin)

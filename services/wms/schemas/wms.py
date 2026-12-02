@@ -63,6 +63,9 @@ class WmsError(str, Enum):
     VENDER_WAREHOUSE_REQUIRED = 'VENDER_WAREHOUSE_REQUIRED'
     WAREHOUSE_NOT_IN_USE = 'WAREHOUSE_NOT_IN_USE'
     DOMAIN_NOT_ALLOWED = 'DOMAIN_NOT_ALLOWED'
+    TENANT_EXISTS = 'TENANT_EXISTS'
+    SUBDOMAIN_TAKEN = 'SUBDOMAIN_TAKEN'
+    DATABASE_EXISTS = 'DATABASE_EXISTS'
 
 
 class FacilityRole(str, Enum):
@@ -305,3 +308,30 @@ class LayoutVersionsResponse(BaseModel):
         The versions of a facility's plan, the latest first.
     '''
     items: list[LayoutVersionOut]
+
+
+class TenantIn(BaseModel):
+    '''
+        A company of the partner's channel given its own portal and database:
+        the company as AUTH names it and its subdomain, which also names its
+        database (wms_<subdomain>).
+    '''
+    client: str = Field(..., min_length = 3, max_length = 120)
+    subdomain: str = Field(..., min_length = 1, max_length = 40,
+                           pattern = r'^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$')
+
+
+class TenantOut(TenantIn):
+    '''
+        A company with its own portal and database.
+    '''
+    database_name: str
+    created_by: str | None
+    created_at: datetime
+
+
+class TenantsResponse(BaseModel):
+    '''
+        The companies with their own portal and database.
+    '''
+    items: list[TenantOut]

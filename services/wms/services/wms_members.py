@@ -32,10 +32,17 @@ MANAGERS = ('ADMIN', 'MANAGER')
 BRAND = 'WMS_BRAND'
 PARAMETERS = load_parameters({BRAND: str})
 # The domain whose subdomains are the companies' own portals.
-ENV_VARS = load_and_validate_env_vars(env_vars = {'WMS_CLIENT_DOMAIN': str})
+# The domain whose subdomains are the partner's companies' portals, and the
+# portal of BearSoft's own companies.
+ENV_VARS = load_and_validate_env_vars(env_vars = {'WMS_CLIENT_DOMAIN': str,
+                                                  'WMS_BEARSOFT_HOST': str})
 CLIENT_DOMAIN = ENV_VARS['WMS_CLIENT_DOMAIN'].lower()
-# The domain's own address with `www`: the shared portal, not a company's.
+BEARSOFT_HOST = ENV_VARS['WMS_BEARSOFT_HOST'].lower()
+# The domain's own address with `www`: no company's portal.
 SHARED_LABELS = ('www',)
+# The portal served from the developer's computer, for a company without a
+# subdomain: the token is what proves who calls, the Origin only narrows it.
+LOOPBACK_HOSTS = ('localhost', '127.0.0.1')
 
 
 @dataclass(frozen = True)
@@ -108,8 +115,9 @@ def check_origin(
 ) -> None:
     '''
         Refuses a request from a portal that is not the company's: a company
-        with its own subdomain enters only through it, and a subdomain, its
-        company's or nobody's, lets no one else in. A call without a browser
+        with its own subdomain (the partner's) enters only through it, and a
+        subdomain lets no one else in; a company without one (BearSoft's)
+        enters only through BearSoft's portal. A call without a browser
         (VENDER, the app) has no Origin and is not concerned.
 
         Args:
@@ -125,10 +133,12 @@ def check_origin(
     with Session(ENGINE) as shared:
         own = shared.scalar(select(ClientSubdomain.subdomain)
                             .where(ClientSubdomain.client == client))
-    came = subdomain_of(origin)
-    if came == own:
+    host = (urlsplit(origin).hostname or '').lower()
+    allowed = (subdomain_of(origin) == own if own
+               else host == BEARSOFT_HOST or host in LOOPBACK_HOSTS)
+    if allowed:
         return
-    error_msg = f'{client} called from {origin}; its portal is {own or "a shared one"}.'
+    error_msg = f'{client} called from {origin}; its portal is {own or BEARSOFT_HOST}.'
     logger.warning(error_msg)
     raise ForbiddenError(detail = WmsError.DOMAIN_NOT_ALLOWED.value)
 

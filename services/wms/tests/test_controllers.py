@@ -11,6 +11,7 @@ from unittest.mock import patch
 import pytest
 
 from core import utils
+from core.db_connection import ENGINE
 from controllers import wms as controllers
 from controllers import wms_direct as direct_controllers
 from controllers import wms_inbound as inbound_controllers
@@ -49,6 +50,7 @@ from schemas.wms_inbound import (
     SuppliersResponse,
     VenderWarehousesResponse
 )
+from schemas.wms import TenantIn, TenantOut, TenantsResponse
 from schemas.wms_direct import ConfirmIn, ConfirmOut, DirectKind, PendingResponse
 from schemas.wms_codes import CodeIn, CodeKind, CodePresentation, CodesResponse, ReadOut
 from schemas.wms_initial_load import FoundIn, FoundItem, FoundOut, InitialLoadOut
@@ -79,6 +81,7 @@ from schemas.wms_stock import MovesDone, SuggestionsResponse, SwapIn, VehicleIn,
 from schemas.wms_stock import VehiclesResponse
 from schemas.wms_stock import ExpiryRanges, StockLevelsOut, WarehouseStockOut
 from services import wms, wms_catalog, wms_inbound, wms_labels, wms_members, wms_stock
+from services import wms_tenants
 from services import wms_placement
 from tests.test_wms_inbound import (
     VENDER,
@@ -543,3 +546,20 @@ def test_the_building_endpoints_return_their_models(
     assert isinstance(used, WarehouseOut) and used.status is WarehouseStatus.IN_USE
     assert isinstance(deleted, FacilityOut)
     assert audited[-2:] == [('Warehouse', 'STATUS'), ('Facility', 'DELETE')]
+
+
+@pytest.mark.usefixtures('db')
+def test_the_tenant_endpoints_return_their_models(
+    monkeypatch,
+    audited
+):
+    '''Created and listed through the controllers, the creation audited.'''
+    monkeypatch.setattr(wms_tenants, 'create_database', lambda name: True)
+    monkeypatch.setattr(wms_tenants, 'tenant_engine', lambda name: ENGINE)
+    common = {'request': None, 'current_user': MANAGER}
+    tenant = asyncio.run(members_controllers.create_tenant_controller(
+        tenant = TenantIn(client = 'Pruebas DETESIM', subdomain = 'test'), **common))
+    listed = asyncio.run(members_controllers.list_tenants_controller(**common))
+    assert isinstance(tenant, TenantOut) and tenant.database_name == 'wms_test'
+    assert isinstance(listed, TenantsResponse) and len(listed.items) == 1
+    assert audited[-1] == ('ClientSubdomain', 'CREATE')
