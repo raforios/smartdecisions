@@ -8,6 +8,8 @@
     with a new CUF; a note not at the SIN is not cancelled; only a PENDING
     note with a token is queued.
 '''
+from datetime import datetime, timezone
+
 import pytest
 
 from core.exceptions import InvalidInputError, ServiceUnavailableError
@@ -136,3 +138,31 @@ def test_only_a_pending_note_with_a_token_is_queued(
 
     path = f'/v1/billing/sales/{note.sale_id}/returns/{note.credit_note_id}/submit'
     assert [request['path'] for _, _, request in queued] == [path]
+
+
+def test_a_note_sent_later_carries_the_moment_it_is_sent(
+    db,
+    sale,
+    adjustments, # pylint: disable=unused-argument
+    monkeypatch
+):
+    '''
+        Sent hours after it was issued, the note says when it is sent: the
+        SIN refuses a sending more than five minutes off its clock (935).
+    '''
+    seen = []
+
+    def _accept(
+        _emitter,
+        submission
+    ):
+        seen.append(submission.sent_at)
+        return SiatReceipt(accepted = True, state = '908', reception_code = 'NCD9', messages = [])
+
+    note = _pending(db, sale.sale_id)
+    monkeypatch.setattr('services.billing_credit_note_submit.get_current_time_gmt',
+                        lambda: datetime(2030, 1, 2, 10, 0, tzinfo = timezone.utc))
+    monkeypatch.setattr(siat_client, 'send_credit_note', _accept)
+    sent_note(db, note)
+    assert seen == ['2030-01-02T10:00:00.000']
+    assert note.issued_at != seen[0]

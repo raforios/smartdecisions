@@ -256,7 +256,10 @@ def submit_invoice(
             receipt = siat_client.send_invoice(plan.emitter, InvoiceSubmission(
                 cuis = plan.codes.cuis, cufd = invoice.cufd,
                 archive = gzip.compress(pending.xml.encode('utf-8')),
-                sent_at = invoice.issued_at
+                # When it is sent, not when it was issued: the SIN takes the
+                # sending within five minutes of its clock, and the queue or a
+                # retry by hand can send it later than that.
+                sent_at = siat_stamp(get_current_time_gmt())
             ))
         except ServiceUnavailableError:
             # Cut with no answer: the SIN may have registered it. The same

@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 
 from core.exceptions import ServiceUnavailableError
 from core.logger_config import custom_logger as logger
+from core.utils import get_current_time_gmt
 from schemas.billing_returns import CreditNoteOut, CreditNoteRef
 from schemas.billing_siat import InvoiceState
 from services import billing_siat_client as siat_client
@@ -30,7 +31,7 @@ from services.billing_credit_note_issue import NoteContent, build_note_xml, stam
 from services.billing_invoice_submit import lock_sale, queue_sending
 from services.billing_returns import find_note, mail_note
 from services.billing_sale_records import store_sale
-from services.billing_siat import sin_qr_url
+from services.billing_siat import siat_stamp, sin_qr_url
 from services.billing_siat_client import InvoiceSubmission
 from services.billing_siat_codes import current_codes, emitter_for, renew_refused_cufd
 
@@ -97,7 +98,10 @@ def submit_credit_note(
     try:
         receipt = siat_client.send_credit_note(emitter_for(db, owner), InvoiceSubmission(
             cuis = current_codes(db, owner).cuis, cufd = note.cufd,
-            archive = gzip.compress(item['xml'].encode('utf-8')), sent_at = note.issued_at
+            archive = gzip.compress(item['xml'].encode('utf-8')),
+            # When it is sent, not when it was issued: the SIN takes the sending
+            # within five minutes of its clock.
+            sent_at = siat_stamp(get_current_time_gmt())
         ))
     except ServiceUnavailableError:
         error_msg = (f'Credit note {note.number} of sale {stored["number"]} of {owner} '
