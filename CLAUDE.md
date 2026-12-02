@@ -103,6 +103,10 @@ nombrados por funcionalidad.
    PostgreSQL, su siembra al arrancar), `files_client.py` (FILES) y
    `queued_requests.py` (QUEUED REQUESTS). `utils.py` queda con lo común:
    la hora, el codificador y los decoradores de EVENTS.
+   - **La hora es la de `TARGET_TIMEZONE`** (America/La_Paz) en la base y
+     en CloudWatch (Rafael, 2-dic-2026): `get_current_time_gmt()` y la
+     sesión de PostgreSQL para los datos; `logger_config.py`, igual en los
+     once servicios, para las líneas del log.
    - **Los seis servicios con el boilerplate común** (COMMERCIAL,
      MINING_ANALYSIS, QUOTES, BILLING y FINANCE, y el base AI) tienen el
      **mismo boilerplate con las mismas funciones** (Rafael, 19-oct-2026;
