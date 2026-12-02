@@ -16,6 +16,7 @@ import { PlanEditor } from '../plan.js';
 import { attachPlan3D } from '../planSwitch.js';
 import { aislePart, planLabel } from '../codes.js';
 import { waitingBar, wireWaiting } from './waitingBar.js';
+import { expiryChip } from '../planFinder.js';
 
 const STATUS = {
     RECEIVED: ['Espera el almacén', 'badge-info'], IN_PROGRESS: ['Espera ingreso', 'badge-warn'],
@@ -59,17 +60,18 @@ function walkOf(order, elementOf) {
     return walk;
 }
 
-function spotMarkup(line, spot, stopOf, chosen) {
+function spotMarkup(line, spot, stopOf, chosen, ranges) {
+    const expiry = spot.expiry_date ? ` · ${expiryChip(spot.expiry_date, ranges)}` : '';
     // Taken from what the initial load has not found yet: it has no location to walk to.
     if (spot.to_place) {
         return `<li class="is-to-place"><span class="badge badge-warn">Por ubicar</span>
-            ${spot.lot ? `lote ${escapeHtml(spot.lot)}` : ''}${spot.expiry_date ? ` · vence ${escapeHtml(spot.expiry_date)}` : ''}
+            ${spot.lot ? `lote ${escapeHtml(spot.lot)}` : ''}${expiry}
             · <strong>${spot.quantity} u.</strong>
             <span class="muted small">de la carga inicial, todavía sin ubicación en el WMS</span></li>`;
     }
     return `<li class="${chosen ? 'is-chosen' : ''}"><span class="stop-number">${stopOf(spot.label_id)}</span>
         <span class="code">${escapeHtml(spot.code)}</span>
-        ${spot.lot ? `lote ${escapeHtml(spot.lot)}` : ''}${spot.expiry_date ? ` · vence ${escapeHtml(spot.expiry_date)}` : ''}
+        ${spot.lot ? `lote ${escapeHtml(spot.lot)}` : ''}${expiry}
         ${line.lot && spot.lot !== line.lot ? '<span class="badge badge-warn">otro lote</span>' : ''}
         · <strong>${spot.quantity} u.</strong></li>`;
 }
@@ -86,7 +88,7 @@ function walkOrder(lines, stopOf) {
         .sort((one, other) => first(one) - first(other));
 }
 
-function guideMarkup(order, stopOf, chosenElement) {
+function guideMarkup(order, stopOf, chosenElement, ranges) {
     if (!order) return '<p class="muted">Selecciona un pedido para ver su guía de retiro.</p>';
     const open = isOpen(order);
     const inElement = (spot) => Boolean(chosenElement)
@@ -110,7 +112,7 @@ function guideMarkup(order, stopOf, chosenElement) {
                         ? `<span class="badge badge-warn">Espera ${line.shortage}</span>`
                         : `<span class="badge badge-danger">Faltan ${line.shortage}</span>`) : ''}
                 </div>
-                <ol class="pick-spots">${spots.map((spot) => spotMarkup(line, spot, stopOf, inElement(spot))).join('')
+                <ol class="pick-spots">${spots.map((spot) => spotMarkup(line, spot, stopOf, inElement(spot), ranges)).join('')
                     || `<li class="muted">${open ? 'Nada todavía: sale apenas se ubique lo que llega.'
                         : 'Nada: no había existencias.'}</li>`}</ol>
             </li>`;
@@ -132,9 +134,11 @@ export async function mountOutbound(host, { go, view }) {
         return;
     }
     selection.warehouse = current.id;
-    const [types, layout, orders] = await Promise.all([
+    // Without the ranges the guide still works: each stop shows only its date.
+    const [types, layout, orders, ranges] = await Promise.all([
         elementTypes(), warehouseLayout(current),
-        WmsService.listOutbound(current.id).then((answer) => answer.items)]);
+        WmsService.listOutbound(current.id).then((answer) => answer.items),
+        WmsService.expiryRanges().catch(() => null)]);
     const warehouse = layout.warehouse;
     const elementOf = new Map(layout.elements.flatMap((one) => one.locations.map((spot) => [spot.label_id, one])));
     let selectedId = sessionStorage.getItem('wms_order');
@@ -207,7 +211,7 @@ export async function mountOutbound(host, { go, view }) {
     editor.setItems(items);
 
     function paintGuide() {
-        panel.innerHTML = guideMarkup(order, stopOf, chosen);
+        panel.innerHTML = guideMarkup(order, stopOf, chosen, ranges);
         panel.querySelector('#wholeGuide')?.addEventListener('click', () => editor.select(null));
     }
     paintGuide();

@@ -247,6 +247,7 @@ export const WmsService = {
     listMessages: (day) => call(`/integration-messages?day=${encodeURIComponent(day)}`),
     listInbound: (warehouseId) => call(`/inbound?warehouse_id=${encodeURIComponent(warehouseId)}`),
     warehouseStock: (warehouseId) => call(`/warehouses/${warehouseId}/stock`),
+    expiryRanges: () => call('/expiry-ranges'),
     saveExpiryRanges: (body) => call('/expiry-ranges', send('PUT', body)),
     productCodes: (productId) => call(`/products/${productId}/codes`),
     addProductCode: (productId, body) => call(`/products/${productId}/codes`, send('POST', body)),

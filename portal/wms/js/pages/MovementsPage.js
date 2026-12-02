@@ -11,7 +11,8 @@
 import { WmsService, errorText } from '../services/WmsService.js';
 import { elementTypes, listFacilities, listWarehouses, warehouseLayout } from '../store.js';
 import { escapeHtml, productMarkup, notify, selection, stamp } from '../ui.js';
-import { occupancyOf, occupancyTitle, PlanEditor } from '../plan.js';
+import { PlanEditor } from '../plan.js';
+import { attachPlanFinder, stockedLook } from '../planFinder.js';
 import { attachPlan3D } from '../planSwitch.js';
 import { aislePart, planLabel } from '../codes.js';
 
@@ -19,7 +20,7 @@ const KINDS = { PUTAWAY: 'Ubicación', RELOCATE: 'Movimiento', PICK: 'Salida', A
 // Why each move is suggested; the warehouse makes it or ignores it.
 const SUGGESTED = {
     CONSOLIDATE: 'Juntar el mismo lote',
-    EXPIRY_LOW: 'Vence primero: al primer nivel',
+    EXPIRY_NEAR_DOOR: 'Vence primero: cerca de la puerta',
     NEARLY_EMPTY: 'Nivel casi vacío'
 };
 
@@ -87,7 +88,7 @@ export async function mountMovements(host, { go, view }) {
             </select></label>
         </header>
         <div class="plan-layout">
-            <section class="card plan-card"><div class="plan-host" id="planHost"></div></section>
+            <section class="card plan-card"><div id="moveFinder"></div><div class="plan-host" id="planHost"></div></section>
             <aside class="card plan-panel" id="movePanel"><p class="muted">Selecciona un elemento para ver qué guarda.</p></aside>
         </div>
         <section class="card">
@@ -108,14 +109,17 @@ export async function mountMovements(host, { go, view }) {
     const reload = () => mountMovements(host, { go, view });
     const typeOf = (element) => types.find((one) => one.code === element.type) || {};
     const holds = (element) => element.locations.some((spot) => byLabel.has(spot.label_id));
+    // By expiry, what expires first is seen where it stands, to bring it near the door.
+    const shown = attachPlanFinder(host.querySelector('#moveFinder'), {
+        stock, onChange: () => editor.render(), onRanges: reload });
     const editor = new PlanEditor({
         host: host.querySelector('#planHost'), width: warehouse.width_m, length: warehouse.length_m,
         outline: warehouse.outline, openings: layout.openings, locked: true,
         look: (item) => (item.entity === 'AISLE'
             ? { kind: 'aisle', fill: 'var(--plan-aisle)', stroke: 'var(--plan-aisle-line)', label: aislePart(layout.coding, item) }
-            : { kind: 'element', fill: typeOf(item).color, stroke: holds(item) ? 'var(--plan-selected)' : 'var(--plan-element-line)',
-                label: `${planLabel(warehouse, layout.coding, item.code)}${holds(item) ? ' ●' : ''}`,
-                used: occupancyOf(item, byLabel).average, title: occupancyTitle(item, byLabel) }),
+            : stockedLook(item, byLabel, shown, {
+                fill: typeOf(item).color, stroke: holds(item) ? 'var(--plan-selected)' : 'var(--plan-element-line)',
+                label: `${planLabel(warehouse, layout.coding, item.code)}${holds(item) ? ' ●' : ''}` })),
         onSelect: (item) => (swapping ? chooseSecond(item) : contents(item))
     });
     // A product dragged from the panel is dropped on the 3D view as on the 2D plan, and a load

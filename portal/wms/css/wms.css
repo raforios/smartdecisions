@@ -435,3 +435,10 @@
 .plan-legend i.is-expiry-yellow { background: var(--expiry-yellow); }
 .plan-legend i.is-expiry-red { background: var(--expiry-red); }
 .plan-legend i.is-expiry-none { background: var(--expiry-none); }
+
+/* The expiry of a stop in a dispatch guide, in the colours of the expiry plan. */
+.expiry-chip { display: inline-block; padding: 0 0.45em; border-radius: 0.6em; font-weight: 600;
+               border-left: 0.5em solid var(--expiry-none); background: var(--surface-2, #f3f6fa); }
+.expiry-chip.is-expiry-green { border-left-color: var(--expiry-green); }
+.expiry-chip.is-expiry-yellow { border-left-color: var(--expiry-yellow); }
+.expiry-chip.is-expiry-red { border-left-color: var(--expiry-red); color: var(--expiry-red); }

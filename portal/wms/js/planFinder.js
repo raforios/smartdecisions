@@ -8,6 +8,7 @@
 import { WmsService, errorText } from './services/WmsService.js';
 import { escapeHtml, notify, productMarkup } from './ui.js';
 import { getRole } from '../common/js/session/auth.js';
+import { occupancyOf, occupancyTitle } from './plan.js';
 
 const MANAGERS = ['ADMIN', 'MANAGER'];
 const WORST = ['RED', 'YELLOW', 'GREEN'];
@@ -25,6 +26,71 @@ export function expiryOf(element, byLabel) {
 export function holdsProduct(element, byLabel, sku) {
     return Boolean(sku) && element.locations.some((spot) =>
         (byLabel.get(spot.label_id)?.items || []).some((item) => item.sku === sku));
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Today, as the warehouse lives it, at midnight UTC: days between dates are whole. */
+function todayUtc() {
+    const now = new Date();
+    return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+}
+
+/**
+ * How near a date is to expiring, against the company's ranges, as the
+ * service says it for a location: beyond the first range green, within it
+ * yellow, at or below the second (and what expired) red.
+ *
+ * @param {string} date - The expiry, YYYY-MM-DD.
+ * @param {{green_days: number, red_days: number}} ranges - The company's ranges.
+ * @returns {{light: string, days: number}|null} - Null without a date.
+ */
+export function expiryLight(date, ranges) {
+    if (!date || !ranges) return null;
+    const [year, month, day] = date.slice(0, 10).split('-').map(Number);
+    const days = Math.round((Date.UTC(year, month - 1, day) - todayUtc()) / DAY_MS);
+    const light = days <= ranges.red_days ? 'RED' : days <= ranges.green_days ? 'YELLOW' : 'GREEN';
+    return { light, days };
+}
+
+/** The expiry of a stop as the guide shows it: its date, its light and the days it has left. */
+export function expiryChip(date, ranges) {
+    const found = expiryLight(date, ranges);
+    if (!found) return date ? `vence ${escapeHtml(date)}` : '';
+    const left = found.days < 0 ? `vencido hace ${-found.days} ${found.days === -1 ? 'día' : 'días'}`
+        : found.days === 0 ? 'vence hoy' : `${found.days} ${found.days === 1 ? 'día' : 'días'}`;
+    return `<span class="expiry-chip is-expiry-${found.light.toLowerCase()}">vence ${escapeHtml(date)} · ${left}</span>`;
+}
+
+const LIGHT_WORDS = { GREEN: 'verde', YELLOW: 'amarillo', RED: 'rojo' };
+
+/** The tooltip of an element on the expiry plan: each level, its first expiry and its light. */
+function expiryTitle(element, byLabel) {
+    return element.locations.map((spot) => {
+        const held = byLabel.get(spot.label_id);
+        const dates = (held?.items || []).map((one) => one.expiry_date).filter(Boolean).sort();
+        return `${spot.code}: ${dates.length ? `vence ${dates[0]} (${LIGHT_WORDS[held.expiry_light]})`
+            : held?.items.length ? 'sin vencimiento' : 'vacío'}`;
+    }).join('\n');
+}
+
+/**
+ * How an element of a stocked plan is painted for what the finder shows: its
+ * type's colour and how full it is, or the light of what expires first in it;
+ * glowing when it holds the product searched.
+ *
+ * @param {object} element - The element of the layout.
+ * @param {Map} byLabel - The stock of each location by its label.
+ * @param {{mode: string, sku: string}} shown - What the finder shows.
+ * @param {object} base - The look of the element otherwise: its fill, stroke and label.
+ */
+export function stockedLook(element, byLabel, shown, base) {
+    const look = { kind: 'element', ...base, glow: holdsProduct(element, byLabel, shown.sku) };
+    if (shown.mode !== 'expiry') {
+        return { ...look, used: occupancyOf(element, byLabel).average, title: occupancyTitle(element, byLabel) };
+    }
+    return { ...look, fill: LIGHT_FILL[expiryOf(element, byLabel)] || 'var(--expiry-none)', used: 0,
+             title: expiryTitle(element, byLabel) };
 }
 
 function productsOf(stock) {

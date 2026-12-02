@@ -12,11 +12,11 @@
 import { WmsService } from '../services/WmsService.js';
 import { elementTypes, listFacilities, listWarehouses, warehouseLayout } from '../store.js';
 import { escapeHtml, productMarkup, icon, selection, stamp } from '../ui.js';
-import { occupancyOf, occupancyTitle, PlanEditor } from '../plan.js';
+import { PlanEditor } from '../plan.js';
 import { attachPlan3D } from '../planSwitch.js';
 import { aislePart, planLabel } from '../codes.js';
 import { alarmMarkup, levelBadge, levelsBySku } from '../levels.js';
-import { LIGHT_FILL, attachPlanFinder, expiryOf, holdsProduct } from '../planFinder.js';
+import { attachPlanFinder, stockedLook } from '../planFinder.js';
 import { drawHomeCharts, homeChartsMarkup } from './homeCharts.js';
 
 const statusBadge = (inUse) => (inUse
@@ -88,17 +88,6 @@ function elementMarkup(element, typeName, byLabel) {
         }).join('')}`;
 }
 
-const LIGHT_WORDS = { GREEN: 'verde', YELLOW: 'amarillo', RED: 'rojo' };
-
-/** The tooltip of an element on the expiry plan: each level, its first expiry and its light. */
-function expiryTitle(element, byLabel) {
-    return element.locations.map((spot) => {
-        const held = byLabel.get(spot.label_id);
-        const dates = (held?.items || []).map((one) => one.expiry_date).filter(Boolean).sort();
-        return `${spot.code}: ${dates.length ? `vence ${dates[0]} (${LIGHT_WORDS[held.expiry_light]})`
-            : held?.items.length ? 'sin vencimiento' : 'vacío'}`;
-    }).join('\n');
-}
 
 function holdingsMarkup(holdings, levels) {
     if (!holdings.length) return '<p class="sd-empty">El almacén está vacío.</p>';
@@ -186,18 +175,9 @@ export async function mountHome(host, { go, view }) {
     const typeOf = (element) => types.find((one) => one.code === element.type) || {};
     const shown = attachPlanFinder(host.querySelector('#homeFinder'), {
         stock, onChange: () => editor.render(), onRanges: () => mountHome(host, { go, view }) });
-    const elementLook = (item) => {
-        const base = { kind: 'element', stroke: 'var(--plan-element-line)',
-                       label: planLabel(warehouse, layout.coding, item.code),
-                       glow: holdsProduct(item, byLabel, shown.sku) };
-        if (shown.mode !== 'expiry') {
-            return { ...base, fill: typeOf(item).color, used: occupancyOf(item, byLabel).average,
-                     title: occupancyTitle(item, byLabel) };
-        }
-        const light = expiryOf(item, byLabel);
-        return { ...base, fill: LIGHT_FILL[light] || 'var(--expiry-none)', used: 0,
-                 title: expiryTitle(item, byLabel) };
-    };
+    const elementLook = (item) => stockedLook(item, byLabel, shown, {
+        fill: typeOf(item).color, stroke: 'var(--plan-element-line)',
+        label: planLabel(warehouse, layout.coding, item.code) });
     const editor = new PlanEditor({
         host: host.querySelector('#homePlan'), width: warehouse.width_m, length: warehouse.length_m,
         outline: warehouse.outline, openings: layout.openings, locked: true,
