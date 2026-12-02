@@ -258,7 +258,7 @@ class _MoveScreenState extends State<MoveScreen> {
                   '${quantityText(one['quantity'] as num)} u.\n${one['from_code']} → ${one['to_code']}'),
               isThreeLine: true,
               trailing: FilledButton.tonal(
-                  style: _beside, onPressed: _busy ? null : () => _suggestion(one), child: const Text('Hacer')),
+                  style: _beside, onPressed: _busy ? null : () => _suggestion(one), child: const Text('Aplicar')),
             ),
           ),
       ],

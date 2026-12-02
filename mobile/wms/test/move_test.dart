@@ -69,7 +69,7 @@ void main() {
     await open(tester);
     expect(find.text('Juntar el mismo lote'), findsOneWidget);
 
-    await tester.tap(find.text('Hacer'));
+    await tester.tap(find.text('Aplicar'));
     await tester.pumpAndSettle();
     await tester.tap(find.byType(DropdownButtonFormField<Vehicle?>));
     await tester.pumpAndSettle();
