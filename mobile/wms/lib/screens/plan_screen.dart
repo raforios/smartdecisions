@@ -82,21 +82,12 @@ class _PlanScreenState extends State<PlanScreen> {
                         style: text.bodyMedium?.copyWith(color: muted)),
                     const SizedBox(height: 12),
                     if (map.ranges != null) ...[
-                      SegmentedButton<bool>(
-                        segments: const [
-                          ButtonSegment(value: false, label: Text('Plano'), icon: Icon(Icons.map_outlined)),
-                          ButtonSegment(value: true, label: Text('Vencimientos'), icon: Icon(Icons.event_busy)),
-                        ],
-                        selected: {_byExpiry},
-                        onSelectionChanged: (chosen) => setState(() => _byExpiry = chosen.first),
-                      ),
+                      PlanModeSwitch(byExpiry: _byExpiry, onChanged: (value) => setState(() => _byExpiry = value)),
                       const SizedBox(height: 12),
                     ],
                     PlanView(
                         map: map,
-                        colors: _byExpiry
-                            ? {for (final one in map.elements) one.id: lightColors[map.elementLight(one)] ?? noLightColor}
-                            : const {},
+                        colors: _byExpiry ? expiryColors(map) : const {},
                         selected: selected?.id,
                         onTap: (element) => setState(() => _selected = element)),
                     if (_byExpiry && map.ranges != null) ...[

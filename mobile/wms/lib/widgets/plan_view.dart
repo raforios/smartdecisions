@@ -14,6 +14,28 @@ const lightColors = {
 /// An element without a dated lot, on the expiry plan.
 const noLightColor = Color(0xFFE4E9F0);
 
+/// Each element of a plan in the light of what expires first in it.
+Map<int, Color> expiryColors(WarehouseMap map) =>
+    {for (final one in map.elements) one.id: lightColors[map.elementLight(one)] ?? noLightColor};
+
+/// The two ways to see a plan: as it is, or by expiry.
+class PlanModeSwitch extends StatelessWidget {
+  final bool byExpiry;
+  final ValueChanged<bool> onChanged;
+
+  const PlanModeSwitch({super.key, required this.byExpiry, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) => SegmentedButton<bool>(
+        segments: const [
+          ButtonSegment(value: false, label: Text('Plano'), icon: Icon(Icons.map_outlined)),
+          ButtonSegment(value: true, label: Text('Vencimientos'), icon: Icon(Icons.event_busy)),
+        ],
+        selected: {byExpiry},
+        onSelectionChanged: (chosen) => onChanged(chosen.first),
+      );
+}
+
 /// The warehouse's plan, seen from above as the portal draws it: walls,
 /// aisles, elements and doors. Some elements may be marked (what a search
 /// or a product answers), numbered (the stops of an order, in the order to

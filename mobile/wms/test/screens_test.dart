@@ -103,6 +103,32 @@ void main() {
     expect(first, lessThan(second));
   });
 
+  testWidgets('each stop of an order says how near its lot is to expiring, and the plan shows it', (tester) async {
+    tallScreen(tester);
+    final now = DateTime.now();
+    final soon = DateTime(now.year, now.month, now.day + 10).toIso8601String().substring(0, 10);
+    WmsApi.client = MockClient((request) async => request.url.path.endsWith('/layout')
+        ? json(layout)
+        : json({'warehouse_id': 7, 'locations': stock, 'expiry_ranges': {'green_days': 90, 'red_days': 30}}));
+    final order = {
+      'order_id': '14', 'vender_id': 'PD-2', 'status': 'COMPLETED', 'description': null,
+      'lines': [
+        {'sku': 'NUT-GALL-40', 'name': 'Balanceado', 'lot': null, 'quantity': 5, 'shortage': 0,
+         'locations': [
+           {'label_id': 'R1N1', 'code': 'A2P1R1N1', 'lot': 'L-CI-02', 'expiry_date': soon, 'quantity': 5,
+            'to_place': false},
+         ]},
+      ],
+    };
+    await tester.pumpWidget(MaterialApp(home: OrderScreen(source: MapSource(warehouse), order: order)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Vence $soon\n10 días'), findsOneWidget);
+    await tester.tap(find.text('Vencimientos'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('o menos, o vencido'), findsOneWidget);
+  });
+
   testWidgets('a product chosen from the list waits for its location, then how many', (tester) async {
     tallScreen(tester);
     Map<String, dynamic>? registered;

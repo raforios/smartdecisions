@@ -57,4 +57,18 @@ void main() {
     expect(lit.ranges?.greenDays, 90);
     expect(map.light('R1N1'), isNull);
   });
+
+  test('the days to an expiry give its light as the WMS gives it to a location', () {
+    const ranges = ExpiryRanges(90, 30);
+    final today = DateTime(2026, 12, 2, 23, 30);
+    expect(ExpiryRanges.daysLeft('2026-12-12', today), 10);
+    expect(ExpiryRanges.daysLeft('2026-11-30', today), -2);
+    expect(ExpiryRanges.daysLeft('no es fecha', today), isNull);
+    expect(ranges.lightOf(-2), ExpiryLight.red);
+    expect(ranges.lightOf(30), ExpiryLight.red);
+    expect(ranges.lightOf(31), ExpiryLight.yellow);
+    expect(ranges.lightOf(90), ExpiryLight.yellow);
+    expect(ranges.lightOf(91), ExpiryLight.green);
+  });
 }
+

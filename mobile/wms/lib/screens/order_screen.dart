@@ -5,6 +5,7 @@ import '../format.dart';
 import '../map_source.dart';
 import '../texts.dart';
 import '../warehouse_map.dart';
+import '../widgets/expiry_legend.dart';
 import '../widgets/notice.dart';
 import '../widgets/plan_view.dart';
 import '../widgets/retry.dart';
@@ -15,11 +16,15 @@ class _Pick {
   final Map<String, dynamic> part;
   final Spot? spot;
 
-  const _Pick(this.line, this.part, this.spot);
+  /// The company's expiry ranges, to say how near its lot is to expiring.
+  final ExpiryRanges? ranges;
+
+  const _Pick(this.line, this.part, this.spot, this.ranges);
 
   String get sku => line['sku'] as String;
   String? get name => line['name'] as String?;
   String? get lot => part['lot'] as String?;
+  String? get expiry => part['expiry_date'] as String?;
   num get quantity => part['quantity'] as num;
 }
 
@@ -40,6 +45,9 @@ class OrderScreen extends StatefulWidget {
 class _OrderScreenState extends State<OrderScreen> {
   WarehouseMap? _map;
   String? _error;
+
+  /// The plan by expiry: where what expires first is waiting.
+  bool _byExpiry = false;
 
   @override
   void didChangeDependencies() {
@@ -62,7 +70,8 @@ class _OrderScreenState extends State<OrderScreen> {
   List<_Pick> _picks(WarehouseMap map) => [
         for (final line in (widget.order['lines'] as List).cast<Map<String, dynamic>>())
           for (final part in (line['locations'] as List).cast<Map<String, dynamic>>())
-            _Pick(line, part, part['to_place'] == true ? null : map.spot(part['label_id'] as String)),
+            _Pick(line, part, part['to_place'] == true ? null : map.spot(part['label_id'] as String),
+                map.ranges),
       ];
 
   @override
@@ -105,7 +114,12 @@ class _OrderScreenState extends State<OrderScreen> {
                     'se empieza por su esquina de inicio.',
             style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant)),
         const SizedBox(height: 12),
-        PlanView(map: map, numbered: numbers),
+        if (map.ranges != null) ...[
+          PlanModeSwitch(byExpiry: _byExpiry, onChanged: (value) => setState(() => _byExpiry = value)),
+          const SizedBox(height: 12),
+        ],
+        PlanView(map: map, numbered: numbers, colors: _byExpiry ? expiryColors(map) : const {}),
+        if (_byExpiry && map.ranges != null) ...[const SizedBox(height: 10), ExpiryLegend(ranges: map.ranges!)],
         const SizedBox(height: 16),
       ],
       if (shortage > 0) ...[
@@ -193,6 +207,7 @@ class _PickRow extends StatelessWidget {
             TextSpan(text: '\n${pick.lot != null ? 'Lote ${pick.lot}' : 'Sin lote'}', style: TextStyle(color: muted)),
           ])),
         ),
+        if (pick.expiry != null) ...[const SizedBox(width: 8), ExpiryChip(date: pick.expiry!, ranges: pick.ranges)],
         const SizedBox(width: 8),
         Text('${quantityText(pick.quantity)} u.', style: text.titleLarge),
       ]),

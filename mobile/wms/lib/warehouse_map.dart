@@ -26,6 +26,20 @@ class ExpiryRanges {
 
   factory ExpiryRanges.fromJson(Map<String, dynamic> json) =>
       ExpiryRanges(json['green_days'] as int, json['red_days'] as int);
+
+  /// The days from [today] to an expiry written YYYY-MM-DD; negative when
+  /// it already expired, null when it cannot be read.
+  static int? daysLeft(String date, DateTime today) {
+    final expiry = DateTime.tryParse(date.length >= 10 ? date.substring(0, 10) : date);
+    if (expiry == null) return null;
+    final from = DateTime.utc(today.year, today.month, today.day);
+    return DateTime.utc(expiry.year, expiry.month, expiry.day).difference(from).inDays;
+  }
+
+  /// The light of some days to expire, as the WMS gives it to a location:
+  /// beyond [greenDays] green, within it yellow, [redDays] or fewer red.
+  ExpiryLight lightOf(int days) =>
+      days <= redDays ? ExpiryLight.red : (days <= greenDays ? ExpiryLight.yellow : ExpiryLight.green);
 }
 
 /// How near what a location holds is to expiring, as the WMS answers it.

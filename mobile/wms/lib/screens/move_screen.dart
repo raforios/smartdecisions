@@ -6,6 +6,7 @@ import '../map_source.dart';
 import '../texts.dart';
 import '../warehouse_map.dart';
 import '../widgets/code_input.dart';
+import '../widgets/expiry_legend.dart';
 import '../widgets/move_dialog.dart';
 import '../widgets/plan_view.dart';
 import '../widgets/reauth_dialog.dart';
@@ -14,7 +15,7 @@ import '../widgets/retry.dart';
 /// Why the WMS suggests a move, in a few words, as the portal says it.
 const _suggested = {
   'CONSOLIDATE': 'Juntar el mismo lote',
-  'EXPIRY_LOW': 'Vence primero: al primer nivel',
+  'EXPIRY_NEAR_DOOR': 'Vence primero: cerca de la puerta',
   'NEARLY_EMPTY': 'Nivel casi vacío',
 };
 
@@ -49,6 +50,10 @@ class _MoveScreenState extends State<MoveScreen> {
   /// A button beside a text: the theme's buttons take the whole width, and
   /// in a row they would squeeze the text to one letter per line.
   static final _beside = FilledButton.styleFrom(minimumSize: const Size(0, 48));
+
+  /// The plan by expiry: what expires first is seen where it stands, to bring
+  /// it near the door.
+  bool _byExpiry = false;
 
   WarehouseMap? _map;
   String? _error;
@@ -229,7 +234,13 @@ class _MoveScreenState extends State<MoveScreen> {
       Text('Toca un elemento del plano y elige qué mover de sus niveles.',
           style: text.bodyMedium?.copyWith(color: muted)),
       const SizedBox(height: 12),
-      PlanView(map: map, selected: selected?.id, onTap: (element) => setState(() => _selected = element)),
+      ..._modeSwitch(map),
+      PlanView(
+          map: map,
+          colors: _byExpiry ? expiryColors(map) : const {},
+          selected: selected?.id,
+          onTap: (element) => setState(() => _selected = element)),
+      ..._legend(map),
       const SizedBox(height: 16),
       if (selected != null)
         for (final spot in selected.spots) _level(map, spot, text, muted),
@@ -253,6 +264,19 @@ class _MoveScreenState extends State<MoveScreen> {
       ],
     ];
   }
+
+  /// The switch between the plan and the plan by expiry, when the WMS gives
+  /// the company's ranges.
+  List<Widget> _modeSwitch(WarehouseMap map) => map.ranges == null
+      ? const []
+      : [
+          PlanModeSwitch(byExpiry: _byExpiry, onChanged: (value) => setState(() => _byExpiry = value)),
+          const SizedBox(height: 12),
+        ];
+
+  List<Widget> _legend(WarehouseMap map) => _byExpiry && map.ranges != null
+      ? [const SizedBox(height: 10), ExpiryLegend(ranges: map.ranges!)]
+      : const [];
 
   /// One level of the element chosen: what it holds, each with «Mover», and
   /// «Intercambiar» for the whole level.
@@ -313,11 +337,14 @@ class _MoveScreenState extends State<MoveScreen> {
       const SizedBox(height: 12),
       CodeInput(label: 'Etiqueta o código del destino', onRead: _read, enabled: !_busy),
       const SizedBox(height: 12),
+      ..._modeSwitch(map),
       PlanView(
           map: map,
           marked: {pending.from.element.id},
+          colors: _byExpiry ? expiryColors(map) : const {},
           selected: target?.id,
           onTap: (element) => setState(() => _target = element)),
+      ..._legend(map),
       if (target != null) ...[
         const SizedBox(height: 12),
         Text(target.code, style: text.titleMedium),

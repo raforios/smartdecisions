@@ -30,7 +30,9 @@ MockClient wms(List<http.Request> sent) => MockClient((request) async {
         return json({'items': [], 'trips': path.endsWith('/swap') ? null : 2});
       }
       if (path.endsWith('/layout')) return json(layout);
-      if (path.endsWith('/stock')) return json({'warehouse_id': 7, 'locations': stock});
+      if (path.endsWith('/stock')) {
+        return json({'warehouse_id': 7, 'locations': stock, 'expiry_ranges': {'green_days': 90, 'red_days': 30}});
+      }
       if (path.endsWith('/vehicles')) {
         return json({'items': [
           {'vehicle_id': 4, 'facility_id': 1, 'name': 'Montacargas', 'capacity_kg': 1000,
@@ -125,4 +127,14 @@ void main() {
     expect(button.width, lessThan(200));
     expect(sku.width, greaterThan(button.width));
   });
+
+  testWidgets('the plan to move from is seen by expiry too', (tester) async {
+    WmsApi.client = wms([]);
+    await open(tester);
+    expect(find.text('Vencimientos'), findsOneWidget);
+    await tester.tap(find.text('Vencimientos'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('o menos, o vencido'), findsOneWidget);
+  });
 }
+
