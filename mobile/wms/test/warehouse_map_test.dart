@@ -40,8 +40,23 @@ void main() {
     expect(map.findProducts('nut-gall-40').single.sku, 'NUT-GALL-40');
     expect(map.findProducts('balance').single.sku, 'NUT-GALL-40');
     expect(map.findProducts('cerdo'), isEmpty);
-    expect(map.holdingGroups('NUT-GALL-40').map((one) => one.element.code), ['A2P1R1', 'A2P1R2']);
+    expect(map.holdingGroups(['NUT-GALL-40']).map((one) => one.element.code), ['A2P1R1', 'A2P1R2']);
     expect(map.unitsOf('NUT-GALL-40'), 15);
+  });
+
+  test('every product that matches, without minding case or accents, narrowing as it is written', () {
+    Map<String, dynamic> held(String label, String code, String sku, String name) => {
+          'label_id': label, 'code': code, 'element_id': 0, 'level': 1, 'used_volume_pct': 10,
+          'items': [{'sku': sku, 'name': name, 'supplier': 'UNI01', 'lot': null, 'expiry_date': null, 'quantity': 4}],
+        };
+    final soaps = WarehouseMap.from(layout, [
+      held('R1N1', 'A2P1R1N1', 'DV-90', 'JABÓN DOVE 90G'),
+      held('R2N2', 'A2P1R2N2', 'DV-SH', 'Shampoo Dove'),
+    ]);
+    expect(soaps.findProducts('dove').map((one) => one.sku), ['DV-90', 'DV-SH']);
+    expect(soaps.findProducts('jabon').single.sku, 'DV-90');
+    expect(soaps.findProducts('Jabón dove 9').single.sku, 'DV-90');
+    expect(soaps.holdingGroups(['DV-90', 'DV-SH']).map((one) => one.element.code), ['A2P1R1', 'A2P1R2']);
   });
 
   test('each location keeps its light and an element shows the worst of its levels', () {

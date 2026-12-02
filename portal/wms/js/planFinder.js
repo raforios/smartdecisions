@@ -1,9 +1,9 @@
 /**
  * The two ways a stocked plan is painted —how full each element is, or how
  * near what it holds is to expiring— and the product search that points out
- * the elements holding a product. The expiry light of each location comes
- * from the service, with the company's ranges; an element shows the worst of
- * its levels. The managers change the ranges here.
+ * the elements holding every product that matches. The expiry light of
+ * each location comes from the service, with the company's ranges; an
+ * element shows the worst of its levels. The managers change the ranges here.
  */
 import { WmsService, errorText } from './services/WmsService.js';
 import { escapeHtml, notify, productMarkup } from './ui.js';
@@ -22,10 +22,30 @@ export function expiryOf(element, byLabel) {
     return WORST.find((light) => lights.includes(light)) || null;
 }
 
-/** Whether any level of an element holds the product. */
-export function holdsProduct(element, byLabel, sku) {
-    return Boolean(sku) && element.locations.some((spot) =>
-        (byLabel.get(spot.label_id)?.items || []).some((item) => item.sku === sku));
+/** Whether any level of an element holds one of the products. */
+export function holdsProduct(element, byLabel, skus) {
+    return skus.size > 0 && element.locations.some((spot) =>
+        (byLabel.get(spot.label_id)?.items || []).some((item) => skus.has(item.sku)));
+}
+
+/** Text as the search compares it: no case and no accents. */
+export const plainText = (text) => String(text || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/**
+ * The products that match what is written: the one whose code it is, or
+ * every one whose code or name holds it, without minding case or accents.
+ * The more is written, the fewer remain.
+ *
+ * @param {Array<{sku: string, name: string}>} products - Where to look.
+ * @param {string} written - What was written.
+ * @returns {Array} - The matches, in the order given.
+ */
+export function matchProducts(products, written) {
+    const wanted = plainText(written).trim();
+    if (!wanted) return [];
+    const exact = products.filter((one) => plainText(one.sku) === wanted);
+    if (exact.length) return exact;
+    return products.filter((one) => plainText(one.sku).includes(wanted) || plainText(one.name).includes(wanted));
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -81,11 +101,11 @@ function expiryTitle(element, byLabel) {
  *
  * @param {object} element - The element of the layout.
  * @param {Map} byLabel - The stock of each location by its label.
- * @param {{mode: string, sku: string}} shown - What the finder shows.
+ * @param {{mode: string, skus: Set<string>}} shown - What the finder shows.
  * @param {object} base - The look of the element otherwise: its fill, stroke and label.
  */
 export function stockedLook(element, byLabel, shown, base) {
-    const look = { kind: 'element', ...base, glow: holdsProduct(element, byLabel, shown.sku) };
+    const look = { kind: 'element', ...base, glow: holdsProduct(element, byLabel, shown.skus) };
     if (shown.mode !== 'expiry') {
         return { ...look, used: occupancyOf(element, byLabel).average, title: occupancyTitle(element, byLabel) };
     }
@@ -118,17 +138,21 @@ function rangesMarkup(ranges) {
         </form>`;
 }
 
-function foundMarkup(stock, sku) {
+function foundMarkup(stock, matches) {
+    const skus = new Set(matches.map((one) => one.sku));
     const rows = stock.locations.flatMap((location) => location.items
-        .filter((item) => item.sku === sku).map((item) => ({ ...item, code: location.code })))
-        .sort((one, other) => one.code.localeCompare(other.code, 'es', { numeric: true }));
-    if (!rows.length) return '<p class="muted small">Ese producto no está en este almacén.</p>';
+        .filter((item) => skus.has(item.sku)).map((item) => ({ ...item, code: location.code })))
+        .sort((one, other) => one.sku.localeCompare(other.sku)
+            || one.code.localeCompare(other.code, 'es', { numeric: true }));
     const total = rows.reduce((sum, one) => sum + one.quantity, 0);
-    return `<p class="muted small">${productMarkup(rows[0])}: ${number(total)} u. en ${rows.length}
-            ${rows.length === 1 ? 'ubicación' : 'ubicaciones'}, resaltadas en el plano.</p>
+    const places = new Set(rows.map((one) => one.code)).size;
+    return `<p class="muted small">${matches.length === 1 ? productMarkup(matches[0])
+            : `${matches.length} productos`}: ${number(total)} u. en ${places}
+            ${places === 1 ? 'ubicación' : 'ubicaciones'}, resaltadas en el plano.</p>
         <div class="table-wrapper"><table class="data-table" data-no-pager>
-            <thead><tr><th>Ubicación</th><th>Lote</th><th>Vencimiento</th><th>Cantidad</th></tr></thead>
-            <tbody>${rows.map((one) => `<tr><td><span class="code">${escapeHtml(one.code)}</span></td>
+            <thead><tr><th>Producto</th><th>Ubicación</th><th>Lote</th><th>Vencimiento</th><th>Cantidad</th></tr></thead>
+            <tbody>${rows.map((one) => `<tr><td>${productMarkup(one)}</td>
+                <td><span class="code">${escapeHtml(one.code)}</span></td>
                 <td>${escapeHtml(one.lot || '—')}</td><td>${escapeHtml(one.expiry_date || '—')}</td>
                 <td>${number(one.quantity)} u.</td></tr>`).join('')}</tbody></table></div>`;
 }
@@ -139,12 +163,12 @@ function foundMarkup(stock, sku) {
  * @param {HTMLElement} host - Where the tools go.
  * @param {object} options
  * @param {object} options.stock - The warehouse's stock, with its expiry ranges.
- * @param {Function} options.onChange - ({mode, sku}), to paint the plan again.
+ * @param {Function} options.onChange - ({mode, skus}), to paint the plan again.
  * @param {Function} options.onRanges - After the ranges were kept, to read the stock again.
- * @returns {{mode: string, sku: string}} - What the plan shows now.
+ * @returns {{mode: string, skus: Set<string>}} - What the plan shows now.
  */
 export function attachPlanFinder(host, { stock, onChange, onRanges }) {
-    const state = { mode: 'occupancy', sku: '' };
+    const state = { mode: 'occupancy', skus: new Set() };
     const products = productsOf(stock);
     host.innerHTML = `
         <div class="plan-finder">
@@ -153,10 +177,8 @@ export function attachPlanFinder(host, { stock, onChange, onRanges }) {
                 <button type="button" class="btn btn-small btn-ghost" data-mode="expiry">Vencimientos</button>
             </div>
             <label class="field"><span>Buscar producto</span>
-                <input type="search" name="product" list="planProducts" placeholder="Código o nombre" maxlength="80"
+                <input type="search" name="product" placeholder="Código o parte del nombre" maxlength="80"
                        autocomplete="off"></label>
-            <datalist id="planProducts">${products.map((one) =>
-                `<option value="${escapeHtml(one.sku)}">${escapeHtml(one.name || '')}</option>`).join('')}</datalist>
         </div>
         <div class="plan-ranges-host" hidden>${rangesMarkup(stock.expiry_ranges)}</div>
         <div class="plan-found" hidden></div>`;
@@ -173,13 +195,11 @@ export function attachPlanFinder(host, { stock, onChange, onRanges }) {
         onChange(state);
     }));
     host.querySelector('[name=product]').addEventListener('input', (event) => {
-        const written = event.target.value.trim().toLowerCase();
-        const match = products.find((one) => one.sku.toLowerCase() === written)
-            || (written.length > 1 ? products.find((one) => (one.name || '').toLowerCase().includes(written)
-                                                    || one.sku.toLowerCase().includes(written)) : null);
-        state.sku = written && match ? match.sku : '';
+        const written = event.target.value.trim();
+        const matches = matchProducts(products, written);
+        state.skus = new Set(matches.map((one) => one.sku));
         found.hidden = !written;
-        found.innerHTML = !written ? '' : state.sku ? foundMarkup(stock, state.sku)
+        found.innerHTML = !written ? '' : matches.length ? foundMarkup(stock, matches)
             : '<p class="muted small">Ningún producto de este almacén coincide.</p>';
         onChange(state);
     });

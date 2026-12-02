@@ -80,6 +80,24 @@ void main() {
     expect(find.text('A2P1R2'), findsOneWidget);
   });
 
+  testWidgets('a product narrows while it is written, without waiting for Enter', (tester) async {
+    tallScreen(tester);
+    WmsApi.client = MockClient((request) async =>
+        request.url.path.endsWith('/layout') ? json(layout) : json({'warehouse_id': 7, 'locations': stock}));
+    await tester.pumpWidget(MaterialApp(
+        home: SearchScreen(source: MapSource(warehouse), onBack: () {}, onSignOut: () {})));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Producto'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'BALANCÉ');
+    await tester.pumpAndSettle();
+
+    expect(find.text('Balanceado · 15 u. en 2 ubicaciones'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'balanceado de cerdo');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Ningún producto guardado'), findsOneWidget);
+  });
+
   testWidgets('an order lists its stops from the loading door, the nearest first', (tester) async {
     tallScreen(tester);
     WmsApi.client = MockClient((request) async =>

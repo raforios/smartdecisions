@@ -15,7 +15,8 @@ import '../widgets/spot_list.dart';
 /// code gives every location under it, empty ones too — an aisle gives its
 /// elements, an element its levels, a level only itself. A label read
 /// gives its location. Searching a product —its code, part of its name or
-/// its barcode— gives the locations that hold it, also on the plan.
+/// its barcode— gives the locations that hold every product that matches,
+/// also on the plan, narrowing while the user writes.
 class SearchScreen extends StatefulWidget {
   final MapSource source;
   final VoidCallback onBack;
@@ -35,10 +36,10 @@ class _SearchScreenState extends State<SearchScreen> {
   bool _onPlan = false;
   bool _byProduct = false;
 
-  /// The products that answer what was written, when more than one does.
-  List<StockItem> _choices = const [];
+  /// The products that answer what was written.
+  List<StockItem> _matches = const [];
 
-  /// The product whose locations are shown.
+  /// One of them, when the user narrows the answer to it.
   StockItem? _product;
 
   @override
@@ -54,7 +55,13 @@ class _SearchScreenState extends State<SearchScreen> {
       if (!mounted) return;
       setState(() {
         _map = map;
-        if (_written != null) _found = _answer(map, _written!);
+        if (_written != null) {
+          if (_byProduct) {
+            _show(map, _written!, map.findProducts(_written!));
+          } else {
+            _found = _answer(map, _written!);
+          }
+        }
       });
     } on ApiError catch (error) {
       if (error.signedOut) {
@@ -85,6 +92,13 @@ class _SearchScreenState extends State<SearchScreen> {
     });
   }
 
+  /// What is written so far narrows the products, without waiting for Enter.
+  void _typing(String written) {
+    final map = _map;
+    if (map == null || !_byProduct) return;
+    setState(() => written.trim().isEmpty ? _clear() : _show(map, written, map.findProducts(written)));
+  }
+
   /// A product by its code or name among what the warehouse holds; else a
   /// barcode the WMS knows, whose product may not be here.
   Future<void> _searchProduct(WarehouseMap map, String written) async {
@@ -102,16 +116,26 @@ class _SearchScreenState extends State<SearchScreen> {
       }
     }
     if (!mounted) return;
-    setState(() {
-      _written = written;
-      _choices = matches.length > 1 ? matches : const [];
-      _choose(map, matches.length == 1 ? matches.single : null);
-    });
+    setState(() => _show(map, written, matches));
+  }
+
+  void _clear() {
+    _written = null;
+    _found = const [];
+    _matches = const [];
+    _product = null;
+  }
+
+  /// Every product that matches, on the list and the plan, until one is chosen.
+  void _show(WarehouseMap map, String written, List<StockItem> matches) {
+    _written = written.trim();
+    _matches = matches;
+    _choose(map, matches.length == 1 ? matches.single : null);
   }
 
   void _choose(WarehouseMap map, StockItem? product) {
     _product = product;
-    _found = product == null ? const [] : map.holdingGroups(product.sku);
+    _found = map.holdingGroups(product == null ? _matches.map((one) => one.sku) : [product.sku]);
   }
 
   /// How to search, with codes of this warehouse: each client codes its
@@ -125,11 +149,14 @@ class _SearchScreenState extends State<SearchScreen> {
         'También puedes leer la etiqueta.';
   }
 
-  String _productSummary(WarehouseMap map, StockItem product) {
+  String _productSummary(WarehouseMap map) {
     final spots = _found.fold<int>(0, (sum, one) => sum + one.spots.length);
-    final name = product.name == null ? '' : '${product.name} · ';
-    return '$name${quantityText(map.unitsOf(product.sku))} u. en '
-        '${spots == 1 ? '1 ubicación' : '$spots ubicaciones'}';
+    final shown = _product == null ? _matches : [_product!];
+    final units = shown.fold<double>(0, (sum, one) => sum + map.unitsOf(one.sku));
+    final what = shown.length == 1
+        ? (shown.single.name == null ? '' : '${shown.single.name} · ')
+        : '${shown.length} productos · ';
+    return '$what${quantityText(units)} u. en ${spots == 1 ? '1 ubicación' : '$spots ubicaciones'}';
   }
 
   String _summary() {
@@ -169,10 +196,7 @@ class _SearchScreenState extends State<SearchScreen> {
                       selected: {_byProduct},
                       onSelectionChanged: (chosen) => setState(() {
                         _byProduct = chosen.first;
-                        _written = null;
-                        _found = const [];
-                        _choices = const [];
-                        _product = null;
+                        _clear();
                       }),
                     ),
                     const SizedBox(height: 16),
@@ -187,21 +211,10 @@ class _SearchScreenState extends State<SearchScreen> {
                     CodeInput(
                         key: ValueKey(_byProduct),
                         label: _byProduct ? 'Producto' : 'Código de la ubicación',
-                        onRead: _search),
+                        onRead: _search,
+                        onTyping: _byProduct ? _typing : null),
                     const SizedBox(height: 20),
-                    if (_byProduct && _choices.isNotEmpty && _product == null) ...[
-                      Text('Varios productos coinciden con «$_written»: elige uno.', style: text.bodyLarge),
-                      const SizedBox(height: 8),
-                      for (final one in _choices)
-                        Card(
-                          child: ListTile(
-                            title: Text(one.sku, style: const TextStyle(fontWeight: FontWeight.w700)),
-                            subtitle: one.name == null ? null : Text(one.name!),
-                            trailing: Text('${quantityText(map.unitsOf(one.sku))} u.'),
-                            onTap: () => setState(() => _choose(map, one)),
-                          ),
-                        ),
-                    ] else if (_byProduct && _written != null && _product == null)
+                    if (_byProduct && _written != null && _matches.isEmpty)
                       Notice(
                           kind: NoticeKind.error,
                           text: 'Ningún producto guardado en ${map.code} coincide con «$_written».',
@@ -215,8 +228,12 @@ class _SearchScreenState extends State<SearchScreen> {
                       Row(children: [
                         Expanded(
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text(_product?.sku ?? WarehouseMap.plain(_written!), style: text.headlineSmall),
-                            Text(_product == null ? _summary() : _productSummary(map, _product!),
+                            Text(
+                                _byProduct
+                                    ? (_product?.sku ?? '«$_written»')
+                                    : WarehouseMap.plain(_written!),
+                                style: text.headlineSmall),
+                            Text(_byProduct ? _productSummary(map) : _summary(),
                                 style: text.bodyMedium?.copyWith(color: muted)),
                           ]),
                         ),
@@ -227,6 +244,20 @@ class _SearchScreenState extends State<SearchScreen> {
                         ),
                       ]),
                       const SizedBox(height: 12),
+                      if (_byProduct && _matches.length > 1) ...[
+                        Wrap(spacing: 8, runSpacing: 4, children: [
+                          ChoiceChip(
+                              label: const Text('Todos'),
+                              selected: _product == null,
+                              onSelected: (_) => setState(() => _choose(map, null))),
+                          for (final one in _matches)
+                            ChoiceChip(
+                                label: Text(one.name == null ? one.sku : '${one.sku} · ${one.name}'),
+                                selected: _product?.sku == one.sku,
+                                onSelected: (_) => setState(() => _choose(map, one))),
+                        ]),
+                        const SizedBox(height: 12),
+                      ],
                       if (_onPlan) ...[
                         PlanView(map: map, marked: {for (final one in _found) one.element.id}),
                         const SizedBox(height: 12),

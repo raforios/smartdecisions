@@ -208,25 +208,43 @@ class WarehouseMap {
     return found.values.toList()..sort((a, b) => a.sku.compareTo(b.sku));
   }
 
-  /// The products held whose code is what was written, or else whose code
-  /// or name holds it.
+  /// Text as the product search compares it: no case and no accents.
+  static String folded(String text) {
+    const from = 'áàäâãéèëêíìïîóòöôõúùüûñç';
+    const to = 'aaaaaeeeeiiiiooooouuuunc';
+    final lower = text.toLowerCase();
+    final out = StringBuffer();
+    for (final char in lower.split('')) {
+      final at = from.indexOf(char);
+      out.write(at < 0 ? char : to[at]);
+    }
+    return out.toString();
+  }
+
+  /// The products held whose code is what was written, or else every one
+  /// whose code or name holds it, without minding case or accents: the
+  /// more is written, the fewer remain.
   List<StockItem> findProducts(String written) {
-    final wanted = written.trim().toLowerCase();
+    final wanted = folded(written.trim());
     if (wanted.isEmpty) return const [];
     final all = products;
-    final exact = all.where((one) => one.sku.toLowerCase() == wanted).toList();
+    final exact = all.where((one) => folded(one.sku) == wanted).toList();
     if (exact.isNotEmpty) return exact;
     return all
-        .where((one) => one.sku.toLowerCase().contains(wanted) || (one.name ?? '').toLowerCase().contains(wanted))
+        .where((one) => folded(one.sku).contains(wanted) || folded(one.name ?? '').contains(wanted))
         .toList();
   }
 
-  /// The locations that hold a product, element by element in the order of
-  /// their codes.
-  List<SpotGroup> holdingGroups(String sku) {
+  /// The locations that hold any of the products, element by element in
+  /// the order of their codes, each element's levels from the floor up.
+  List<SpotGroup> holdingGroups(Iterable<String> skus) {
     final byElement = <int, SpotGroup>{};
-    for (final spot in holding(sku)) {
-      byElement.putIfAbsent(spot.element.id, () => SpotGroup(spot.element, [])).spots.add(spot);
+    final seen = <String>{};
+    for (final sku in skus) {
+      for (final spot in holding(sku)) {
+        if (!seen.add(spot.labelId)) continue;
+        byElement.putIfAbsent(spot.element.id, () => SpotGroup(spot.element, [])).spots.add(spot);
+      }
     }
     final groups = byElement.values.toList()..sort((a, b) => a.element.code.compareTo(b.element.code));
     for (final group in groups) {

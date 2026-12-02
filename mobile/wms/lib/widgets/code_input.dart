@@ -21,8 +21,17 @@ class CodeInput extends StatefulWidget {
   /// The field's focus, when the screen moves it there itself.
   final FocusNode? focusNode;
 
+  /// What is written so far, letter by letter, for a screen that narrows
+  /// its answer while the user writes.
+  final ValueChanged<String>? onTyping;
+
   const CodeInput(
-      {super.key, required this.label, required this.onRead, this.enabled = true, this.focusNode});
+      {super.key,
+      required this.label,
+      required this.onRead,
+      this.enabled = true,
+      this.focusNode,
+      this.onTyping});
 
   @override
   State<CodeInput> createState() => _CodeInputState();
@@ -72,6 +81,7 @@ class _CodeInputState extends State<CodeInput> {
             helperText: 'Con el lector, o escribe el código y presiona Enter',
             prefixIcon: const Icon(Icons.barcode_reader),
           ),
+          onChanged: widget.onTyping,
           onSubmitted: (value) => _send(value, 'CLIENT'),
         ),
       ),
