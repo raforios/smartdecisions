@@ -53,7 +53,6 @@ export const ERRORS = {
     VENDER_WAREHOUSE_NOT_FOUND: 'Ese almacén de VENDER no existe.',
     VENDER_WAREHOUSE_TAKEN: 'Otro almacén ya está asociado a ese almacén de VENDER.',
     VENDER_WAREHOUSE_REQUIRED: 'Primero asocia el almacén con su almacén de VENDER: sin eso no recibiría ingresos ni salidas.',
-    WAREHOUSE_NOT_IN_USE: 'El almacén todavía no está en uso: ponlo en uso para ejecutar lo que espera.',
     USER_IN_OTHER_FACILITY: 'Esa persona ya trabaja en otra instalación: quítala de allá primero.',
     MEMBER_NOT_FOUND: 'Esa persona no trabaja en la instalación.',
     DESIGN_NOT_ALLOWED: 'Sólo un gerente o el responsable de la instalación cambian su layout.',
@@ -253,10 +252,10 @@ export const WmsService = {
     addProductCode: (productId, body) => call(`/products/${productId}/codes`, send('POST', body)),
     removeProductCode: (codeId) => call(`/product-codes/${codeId}`, { method: 'DELETE' }),
     initialLoad: (warehouseId) => call(`/warehouses/${warehouseId}/initial-load`),
+    registerFound: (body) => call('/initial-load/found', send('POST', body)),
     takeBackFound: (body) => call('/initial-load/found/take-back', send('POST', body)),
 
     listOutbound: (warehouseId) => call(`/outbound?warehouse_id=${encodeURIComponent(warehouseId)}`),
-    runWaiting: (warehouseId) => call(`/warehouses/${warehouseId}/run-waiting`, send('POST', {})),
 
     move: (body) => call('/movements', send('POST', body)),
     swap: (body) => call('/movements/swap', send('POST', body)),

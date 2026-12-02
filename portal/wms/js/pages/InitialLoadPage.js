@@ -5,7 +5,8 @@
  * found, what is still to place (VENDER says it is there and it was not
  * found) and what was found beyond it. The report of differences is printed
  * or downloaded for the client to show VENDER. What the walk registered by
- * mistake is corrected from its row.
+ * mistake is corrected from its row. The walk itself is done here too, as
+ * in the app: a row still to place starts it with its product and lot.
  */
 import { WmsService, errorText } from '../services/WmsService.js';
 import { listFacilities, listWarehouses } from '../store.js';
@@ -13,6 +14,7 @@ import { escapeHtml, icon, selection } from '../ui.js';
 import { downloadSheet } from '../xlsx.js';
 import { COLORS, bars, chartBox } from '../charts.js';
 import { openTakeBack } from './takeBackDialog.js';
+import { attachWalk } from './initialWalk.js';
 
 const number = (value) => Number(value).toLocaleString('es-BO', { maximumFractionDigits: 3 });
 const HEADERS = ['Código', 'Producto', 'Lote', 'Envió VENDER (u.)', 'Encontrado (u.)', 'Salió antes (u.)',
@@ -58,7 +60,9 @@ function tableMarkup(rows, lines) {
         <tbody>${rows.map((row, at) => `<tr>${row.map((value, index) => (index > 2
             ? `<td class="num${(index === 6 || index === 7) && value > 0 ? ' is-off' : ''}">${number(value)}</td>`
             : `<td${index !== 1 ? ' class="nowrap"' : ''}>${escapeHtml(value === '' ? '—' : value)}</td>`)).join('')}
-            <td class="no-print">${lines[at].found > 0 ? `<button type="button" class="btn-icon" data-fix="${at}"
+            <td class="no-print nowrap">${lines[at].to_place > 0 ? `<button type="button" class="btn-icon" data-place="${at}"
+                data-tip="Ubicar" aria-label="Ubicar ${escapeHtml(row[0])}">${icon('stock')}</button>` : ''}${lines[at].found > 0
+                ? `<button type="button" class="btn-icon" data-fix="${at}"
                 data-tip="Corregir lo registrado" aria-label="Corregir lo registrado de ${escapeHtml(row[0])}">${icon('undo')}</button>` : ''}</td></tr>`).join('')}
         </tbody></table></div>`;
 }
@@ -74,6 +78,7 @@ export async function mountInitialLoad(host) {
     }
     let show = 'all';
     let load = null;
+    let walk = null;
 
     host.innerHTML = `
         <header class="sd-page-head"><div>
@@ -91,6 +96,13 @@ export async function mountInitialLoad(host) {
         </section>
         <p class="print-only" id="printTitle"></p>
         <div id="loadFigures"></div>
+        <section class="card no-print" id="walkCard" hidden>
+            <h3>Registrar lo encontrado</h3>
+            <p class="muted small">Elige la ubicación en el plano o por su código, busca el producto por su código o parte de su
+               nombre, elige el lote y escribe cuántos hay. La ubicación queda elegida para el siguiente producto. El buscador
+               del plano muestra dónde ya está un producto.</p>
+            <div id="walkHost"></div>
+        </section>
         <section class="card">
             <div class="form-actions no-print">
                 ${Object.entries(SHOWS).map(([id, label]) => `<button type="button" class="btn ${id === show ? 'btn-primary' : 'btn-ghost'}"
@@ -112,6 +124,20 @@ export async function mountInitialLoad(host) {
             : '<p class="muted">Este almacén no tiene carga inicial: VENDER no envió ningún ingreso marcado como carga inicial.</p>';
         target.querySelectorAll('[data-fix]').forEach((button) => button.addEventListener('click', () => openTakeBack(
             host.querySelector('#takeBackDialog'), pick.value, lines[Number(button.dataset.fix)], read)));
+        target.querySelectorAll('[data-place]').forEach((button) => button.addEventListener('click', () =>
+            walk?.placeLine(lines[Number(button.dataset.place)])));
+    };
+    // The walk lives while the warehouse stays chosen; the load it reads is always the last one.
+    const openWalk = async () => {
+        const card = host.querySelector('#walkCard');
+        walk = null;
+        card.hidden = !load?.lines.length;
+        if (card.hidden) return;
+        try {
+            walk = await attachWalk(host.querySelector('#walkHost'), { warehouse: chosen(), load: () => load, onFound: read });
+        } catch (error) {
+            host.querySelector('#walkHost').innerHTML = `<p class="muted">${escapeHtml(errorText(error, 'No se pudo abrir el recorrido.'))}</p>`;
+        }
     };
     const read = async () => {
         load = null;
@@ -134,9 +160,10 @@ export async function mountInitialLoad(host) {
         paint();
     };
 
-    pick.addEventListener('change', () => {
+    pick.addEventListener('change', async () => {
         selection.warehouse = pick.value;
-        read();
+        await read();
+        await openWalk();
     });
     host.querySelectorAll('[data-show]').forEach((button) => button.addEventListener('click', () => {
         show = button.dataset.show;
@@ -156,4 +183,5 @@ export async function mountInitialLoad(host) {
     });
     buttons[1].addEventListener('click', () => window.print());
     await read();
+    await openWalk();
 }

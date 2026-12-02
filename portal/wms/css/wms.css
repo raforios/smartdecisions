@@ -284,12 +284,15 @@
 .placed-in { flex-basis: 100%; margin: 0; font-size: var(--fs-table); color: var(--text); }
 .inbound-line.is-done { border-color: var(--border); background: var(--bg-alt); }
 /* What waits for the warehouse, with the call that runs it. */
-.waiting-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-top: 1rem; }
-.waiting-bar p { margin: 0; margin-right: auto; }
 .stock-lot { white-space: nowrap; }
 .drag-grip { color: var(--muted); }
 #receiptRows tr[data-id] { cursor: pointer; }
 #receiptRows tr.is-selected td { background: var(--bg-alt); font-weight: 700; }
+
+/* The walk of the initial load: the levels of the element chosen, the products that match and the lots. */
+.walk-levels, .walk-lots, .walk-matches { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.walk-matches .btn { text-align: left; }
+.walk-surplus { padding: 0.8rem; border-radius: var(--radius, 8px); background: var(--bg-alt); }
 
 /* ---------------------------------------------------------- Outbound -- */
 
