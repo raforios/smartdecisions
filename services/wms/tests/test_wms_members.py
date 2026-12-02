@@ -10,7 +10,7 @@
 import pytest
 
 from core.exceptions import ForbiddenError, InvalidInputError, RegisterNotFoundError
-from models.wms import ClientParameter
+from models.wms import ClientParameter, ClientSubdomain
 from schemas.wms import Brand, FacilityRole, MemberIn, WmsError
 from services import wms, wms_inbound, wms_inbound_records, wms_members, wms_warehouses
 from services.wms_members import CALLER
@@ -136,3 +136,29 @@ def test_the_portal_looks_as_the_company_says(db):
     db.flush()
     assert wms_members.brand_of(db, CLIENT) is Brand.VENDER
     assert wms_members.brand_of(db, OTHER_CLIENT) is Brand.BEARSOFT
+
+
+def test_a_company_with_its_own_subdomain_enters_only_through_it(db):
+    '''proani only by proani.wms-vender.com; others nowhere there, everywhere else.'''
+    db.add(ClientSubdomain(client = CLIENT, subdomain = 'proani'))
+    db.flush()
+    wms_members.check_origin(db, CLIENT, 'https://proani.wms-vender.com')
+    wms_members.check_origin(db, CLIENT, None)
+    wms_members.check_origin(db, OTHER_CLIENT, 'https://wms.bearsoft.com.bo')
+    wms_members.check_origin(db, OTHER_CLIENT, 'https://www.wms-vender.com')
+    for client, origin in ((CLIENT, 'https://wms-vender.com'),
+                           (CLIENT, 'https://wms.bearsoft.com.bo'),
+                           (CLIENT, 'https://test.wms-vender.com'),
+                           (OTHER_CLIENT, 'https://proani.wms-vender.com'),
+                           (OTHER_CLIENT, 'https://nadie.wms-vender.com')):
+        with pytest.raises(ForbiddenError) as refused:
+            wms_members.check_origin(db, client, origin)
+        assert refused.value.detail == WmsError.DOMAIN_NOT_ALLOWED.value
+
+
+def test_the_subdomain_is_the_first_label_under_the_client_domain():
+    '''The shared addresses and foreign hosts give none.'''
+    assert wms_members.subdomain_of('https://PROANI.wms-vender.com') == 'proani'
+    assert [wms_members.subdomain_of(one) for one in (
+        'https://wms-vender.com', 'https://www.wms-vender.com', 'http://localhost:8095',
+        'https://wms.bearsoft.com.bo', 'https://wms-vender.com.evil.io', None)] == [None] * 6

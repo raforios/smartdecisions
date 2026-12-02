@@ -6,7 +6,7 @@
     Only the company's managers give and take roles.
 '''
 from sqlalchemy.orm import Session
-from fastapi import APIRouter, Body, Depends, Path, Request
+from fastapi import APIRouter, Body, Depends, Header, Path, Request
 
 from core.db_connection import GET_DB_TRANSACTION
 from core.logger_config import custom_logger as logger
@@ -26,11 +26,14 @@ FACILITY_ID = Path(..., ge = 1, description = 'The facility.')
 
 async def load_caller(
     payload: dict = Depends(get_current_payload),
-    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function')
+    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
+    origin: str | None = Header(None)
 ) -> None:
     '''
-        Works out who is calling and what they see, for the whole request.
+        Works out who is calling and what they see, for the whole request,
+        once the portal it comes from is the company's.
     '''
+    wms_members.check_origin(db, payload.get('client') or payload['email'], origin)
     wms_members.load_caller(db, payload)
 
 

@@ -60,6 +60,22 @@ class ClientParameter(Base):  # pylint: disable=too-few-public-methods
     created_at = created_stamp()
 
 
+class ClientSubdomain(Base):  # pylint: disable=too-few-public-methods
+    '''
+        The subdomain of the portal a company is reached by, for a company
+        that has its own: its users enter only through it, and through it
+        nobody else enters. One subdomain per company and one company per
+        subdomain.
+    '''
+    __tablename__ = 'wms_client_subdomains'
+
+    id = Column(Integer, primary_key = True)
+    client = Column(String(120), nullable = False, unique = True)
+    subdomain = Column(String(63), nullable = False, unique = True)
+    created_by = user()
+    created_at = created_stamp()
+
+
 class Facility(Base):  # pylint: disable=too-few-public-methods
     '''
         A client's site: its data, where it is, and its ground outlined by

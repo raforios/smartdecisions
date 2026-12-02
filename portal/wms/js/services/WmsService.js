@@ -5,8 +5,8 @@
  * lives here, so no screen shows a SCREAMING_SNAKE to the person drawing.
  */
 import { resolveBases, request } from '../../common/js/session/apiClient.js';
-import { getToken } from '../../common/js/session/auth.js';
-import { FILES_BUCKET, FILES_URL, WMS_URL, WMS_URL_LOCAL } from '../config.js';
+import { clearSession, getToken } from '../../common/js/session/auth.js';
+import { FILES_BUCKET, FILES_URL, LOGIN_PATH, SIGNED_OUT_KEY, WMS_URL, WMS_URL_LOCAL } from '../config.js';
 
 const BASES = resolveBases({ remote: WMS_URL, local: WMS_URL_LOCAL });
 const ROOT = '/v1/wms';
@@ -37,6 +37,7 @@ export const ERRORS = {
     WAREHOUSE_CODE_EXISTS: 'Ese código ya lo tiene otro almacén de la instalación.',
     CODE_LOCKED: 'Con un almacén en uso las etiquetas ya están impresas: ese código ya no cambia.',
     WAREHOUSE_NOT_EMPTY: 'El almacén tiene productos: vacíalo antes.',
+    DOMAIN_NOT_ALLOWED: 'Tu empresa entra por su propia dirección del WMS, no por ésta.',
     ELEMENT_HOLDS_STOCK: 'Un elemento que quitas tiene productos: el almacén está en uso, muévelos antes.',
     ELEMENT_HAS_HISTORY: 'Un elemento que quitas tiene movimientos en su historial: en un almacén en uso se queda.',
     NOTHING_TO_LABEL: 'No hay ubicaciones para esas etiquetas.',
@@ -118,6 +119,12 @@ async function ask(path, options = {}) {
         const error = new Error(`Error ${response.status} en el servicio.`);
         error.status = response.status;
         if (typeof detail === 'string' && /^[A-Z][A-Z0-9_]+$/.test(detail)) error.code = detail;
+        // A company with its own portal entered by another one: the session ends here.
+        if (error.code === 'DOMAIN_NOT_ALLOWED') {
+            clearSession();
+            try { sessionStorage.setItem(SIGNED_OUT_KEY, error.code); } catch (_) { /* the page still leaves */ }
+            window.location.replace(LOGIN_PATH);
+        }
         throw error;
     }
     return payload;

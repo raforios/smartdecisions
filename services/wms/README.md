@@ -118,6 +118,7 @@ Doors and windows sit on a wall (`wall` n runs from vertex n to the next, the la
 | `wms_parameters` | The service's business values (`docs/parametros.md`) |
 | `wms_facilities` | A client's site: data, coordinates, city |
 | `wms_facility_members` | Who works in a facility: user e-mail, role (person in charge, who also designs its layout, or operator), active, and the facility's client (repeated so the rule holds per company); one active facility per user within each company |
+| `wms_client_subdomains` | The subdomain of the portal a company with its own is reached by: one per company and one company per subdomain |
 | `wms_facility_vertices` | The vertices of its ground, in order |
 | `wms_warehouses` | A warehouse of a facility: the client's code (unique among the standing ones), name, height, status; inactive when removed |
 | `wms_codings` | How a client codes its locations: aisle prefix, level prefix, separator |
@@ -153,7 +154,7 @@ Doors and windows sit on a wall (`wall` n runs from vertex n to the next, the la
 
 ## ⚙️ Configuration
 
-`.env` keeps only configuration (CLAUDE.md §5): `HOST`, `PORT`, `APP_ENV`, `SECRET_KEY`, `ALGORITHM`, `TARGET_TIMEZONE`, `API_URL`, `REQUEST_TIMEOUT_SECONDS` and the database settings (`DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DATABASE`, `DB_DIALECT`, `DB_POOL_SIZE`, `DB_MAX_OVERFLOW`, `DB_SSLMODE`), and for FILES `BUCKET_NAME`, `BUCKET_PATH` and `FILES_TIMEOUT_SECONDS`.
+`.env` keeps only configuration (CLAUDE.md §5): `HOST`, `PORT`, `APP_ENV`, `SECRET_KEY`, `ALGORITHM`, `TARGET_TIMEZONE`, `API_URL`, `REQUEST_TIMEOUT_SECONDS` and the database settings (`DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DATABASE`, `DB_DIALECT`, `DB_POOL_SIZE`, `DB_MAX_OVERFLOW`, `DB_SSLMODE`), and for FILES `BUCKET_NAME`, `BUCKET_PATH` and `FILES_TIMEOUT_SECONDS`. `WMS_CLIENT_DOMAIN` is the domain whose subdomains are a company's own portal (`proani.wms-vender.com`): a company in `wms_client_subdomains` enters only through its subdomain, a subdomain lets no other company in, and a call without an `Origin` (VENDER, the app) is not concerned (`DOMAIN_NOT_ALLOWED`, 403).
 
 -----
 

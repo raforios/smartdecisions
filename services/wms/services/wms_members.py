@@ -11,14 +11,16 @@
 '''
 from contextvars import ContextVar
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from core.environment import load_and_validate_env_vars
 from core.exceptions import ForbiddenError, InvalidInputError, RegisterNotFoundError
 from core.logger_config import custom_logger as logger
 from core.service_parameters import load_parameters
-from models.wms import ClientParameter, Facility, FacilityMember, Warehouse
+from models.wms import ClientParameter, ClientSubdomain, Facility, FacilityMember, Warehouse
 from schemas.wms import Brand, CallerOut, FacilityRole, MemberIn, MemberOut, MembersResponse
 from schemas.wms import WmsError
 
@@ -27,6 +29,11 @@ MANAGERS = ('ADMIN', 'MANAGER')
 # The portal's brand: the shared value, unless the client has its own.
 BRAND = 'WMS_BRAND'
 PARAMETERS = load_parameters({BRAND: str})
+# The domain whose subdomains are the companies' own portals.
+ENV_VARS = load_and_validate_env_vars(env_vars = {'WMS_CLIENT_DOMAIN': str})
+CLIENT_DOMAIN = ENV_VARS['WMS_CLIENT_DOMAIN'].lower()
+# The domain's own address with `www`: the shared portal, not a company's.
+SHARED_LABELS = ('www',)
 
 
 @dataclass(frozen = True)
@@ -73,6 +80,54 @@ def load_caller(
                         facility_role = member.role if member else None)
     CALLER.set(caller)
     return caller
+
+
+def subdomain_of(origin: str | None) -> str | None:
+    '''
+        The company subdomain a request comes from: the first label of a
+        page under the client domain, never the domain itself nor `www`.
+
+        Args:
+            origin (str | None): The Origin header the browser sent.
+
+        Returns:
+            str | None: The subdomain, or None for the shared portals.
+    '''
+    host = (urlsplit(origin).hostname or '') if origin else ''
+    if not host.endswith(f'.{CLIENT_DOMAIN}'):
+        return None
+    label = host[:-len(CLIENT_DOMAIN) - 1]
+    return None if label in SHARED_LABELS else label
+
+
+def check_origin(
+    db: Session,
+    client: str,
+    origin: str | None
+) -> None:
+    '''
+        Refuses a request from a portal that is not the company's: a company
+        with its own subdomain enters only through it, and a subdomain, its
+        company's or nobody's, lets no one else in. A call without a browser
+        (VENDER, the app) has no Origin and is not concerned.
+
+        Args:
+            db (Session): The database session.
+            client (str): The company the token names.
+            origin (str | None): The Origin header the browser sent.
+
+        Raises:
+            ForbiddenError: DOMAIN_NOT_ALLOWED.
+    '''
+    if not origin:
+        return
+    own = db.scalar(select(ClientSubdomain.subdomain).where(ClientSubdomain.client == client))
+    came = subdomain_of(origin)
+    if came == own:
+        return
+    error_msg = f'{client} called from {origin}; its portal is {own or "a shared one"}.'
+    logger.warning(error_msg)
+    raise ForbiddenError(detail = WmsError.DOMAIN_NOT_ALLOWED.value)
 
 
 def sees(facility_id: int) -> bool:

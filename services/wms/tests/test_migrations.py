@@ -27,7 +27,7 @@ def test_an_empty_database_is_created_at_the_last_revision():
     try:
         assert prepare_database(ENGINE) == 'CREATED'
         with ENGINE.connect() as connection:
-            assert connection.execute(text(VERSION)).scalar_one() == '0022_found_taken_back'
+            assert connection.execute(text(VERSION)).scalar_one() == '0023_client_subdomains'
         assert prepare_database(ENGINE) == 'MIGRATED'
     finally:
         _drop_all()
@@ -45,7 +45,7 @@ def test_a_database_from_before_alembic_is_adopted_and_migrated():
                 "INSERT INTO wms_aisles VALUES (1, 1, 1, 'Galletas', 2, 10, 40, 3.5, 6)"))
         assert prepare_database(ENGINE) == 'ADOPTED'
         with ENGINE.connect() as connection:
-            assert connection.execute(text(VERSION)).scalar_one() == '0022_found_taken_back'
+            assert connection.execute(text(VERSION)).scalar_one() == '0023_client_subdomains'
             assert connection.execute(text(
                 'SELECT name, rotation_deg FROM wms_aisles')).one() == ('Galletas', 0)
         assert 'rotation_deg' in {column['name']
@@ -67,6 +67,6 @@ def test_a_database_past_0017_without_the_codes_gets_them():
         assert prepare_database(ENGINE) == 'MIGRATED'
         assert 'wms_product_codes' in inspect(ENGINE).get_table_names()
         with ENGINE.connect() as connection:
-            assert connection.execute(text(VERSION)).scalar_one() == '0022_found_taken_back'
+            assert connection.execute(text(VERSION)).scalar_one() == '0023_client_subdomains'
     finally:
         _drop_all()

@@ -18,6 +18,9 @@ export const STORAGE_TOKEN_KEY = 'wms_jwt';
 /** "Recordar mi correo" keeps the e-mail only, under its own key. */
 export const REMEMBER_EMAIL_KEY = 'wms_login_email';
 
+/** Why the last session was closed, for the sign-in page to say it. */
+export const SIGNED_OUT_KEY = 'wms_signed_out';
+
 // The WMS service answers under /v1/wms behind the gateway. The local one
 // stays on 3005 (services/wms/.env) and only takes effect when the page itself
 // is served from localhost.
