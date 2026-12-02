@@ -2,8 +2,8 @@
     Suggestions to reorganize a warehouse.
 
     What they protect: a product and lot spread over two locations comes
-    together where it fits; the lot that expires first comes down to a first
-    level; a nearly empty level goes into another that holds something; a
+    together where it fits; the lot that expires first goes near the loading
+    door and down to a first level; a nearly empty level goes into another that holds something; a
     location gives or takes, never both; what an order took out is not
     suggested.
 '''
@@ -12,11 +12,12 @@ from datetime import date
 from models.wms_stock import Movement
 from schemas.wms_inbound import InboundIn
 from schemas.wms_stock import MovementKind, SuggestionKind
-from services import wms, wms_inbound, wms_outbound, wms_stock, wms_suggestions
+from services import wms, wms_inbound, wms_layout, wms_outbound, wms_stock, wms_suggestions
 from tests.layout_fixtures import CLIENT, MANAGER, _database  # pylint: disable=unused-import
 from tests.test_wms_inbound import VENDER
+from tests.test_wms_openings import door_at
 from tests.test_wms_outbound import order
-from tests.test_wms_placement import _warehouse
+from tests.test_wms_placement import _current, _warehouse
 
 
 def _place(
@@ -61,7 +62,7 @@ def test_three_kinds_of_suggestion_that_never_undo_each_other(db):
     assert [(one.kind, one.from_code, one.to_code, one.sku, one.lot, one.quantity)
             for one in found] == [
         (SuggestionKind.CONSOLIDATE, 'A1P1R1N2', 'A1P1R1N1', 'NUT-GALL-40', 'L-1', 5),
-        (SuggestionKind.EXPIRY_LOW, 'A1P1R1N3', 'A1P1R3N1', 'NUT-GALL-40', 'L-2', 10),
+        (SuggestionKind.EXPIRY_NEAR_DOOR, 'A1P1R1N3', 'A1P1R3N1', 'NUT-GALL-40', 'L-2', 10),
         (SuggestionKind.NEARLY_EMPTY, 'A1P1R3N2', 'A1P1R1N1', 'SAL-MIN-25', None, 3)]
 
 
@@ -83,3 +84,21 @@ def test_a_location_that_takes_counts_what_the_earlier_suggestions_bring(db):
     found = wms_suggestions.suggestions(db, CLIENT, warehouse_id).items
     assert [(one.from_code, one.to_code, one.quantity) for one in found
             if one.to_code == 'A1P1R1N1'] == [('A1P1R1N2', 'A1P1R1N1', 5)]
+
+
+def test_what_expires_first_goes_to_the_location_nearest_the_loading_door(db):
+    '''
+        L-2 expires first and stands on R1 N1, far from a door in front of R3:
+        it goes to R3 N1. Without the door it stays, already on a first level.
+    '''
+    warehouse_id, elements = _warehouse(db)
+    _place(db, {'sku': 'NUT-GALL-40', 'units': 10, 'lot': 'L-2', 'expiry_date': '2027-01-10'},
+           [(elements[0].locations[0].label_id, 10)])
+    assert not wms_suggestions.suggestions(db, CLIENT, warehouse_id).items
+
+    layout = _current(db, warehouse_id)
+    layout.openings = [door_at(wms_layout.get_layout(db, CLIENT, warehouse_id).plan.outline, 23)]
+    wms_layout.save_layout(db, CLIENT, warehouse_id, layout, MANAGER)
+    found = wms_suggestions.suggestions(db, CLIENT, warehouse_id).items
+    assert [(one.kind, one.from_code, one.to_code, one.quantity) for one in found] == [
+        (SuggestionKind.EXPIRY_NEAR_DOOR, 'A1P1R1N1', 'A1P1R3N1', 10)]

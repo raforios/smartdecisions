@@ -75,7 +75,7 @@ All of them require `Authorization: Bearer <jwt>` unless stated otherwise.
 | `GET` | `/v1/wms/outbound?warehouse_id=` | The orders with their guide: each line with the locations it is taken from (code, lot, expiry, quantity); a waiting one, under the warehouse matched to its VENDER warehouse |
 | `POST` | `/v1/wms/movements` | Move part of what a location holds to another one, within what fits there. With `vehicle_id`, also the trips: the weight over what the vehicle carries, rounded up |
 | `POST` | `/v1/wms/movements/swap` | Two locations exchange what they hold straight, each way recorded; if one does not fit where the other was, nothing moves. With `vehicle_id`, also the trips |
-| `GET` | `/v1/wms/warehouses/{warehouse_id}/suggestions` | Moves that would reorganize a warehouse, only suggestions: a product and lot spread over two locations comes together, what expires first comes down to a first level, a level below `WMS_NEARLY_EMPTY_PCT` goes into another that holds something. A location gives or takes, never both |
+| `GET` | `/v1/wms/warehouses/{warehouse_id}/suggestions` | Moves that would reorganize a warehouse, only suggestions: a product and lot spread over two locations comes together, what expires first goes to the location nearest a loading door that takes it, its lowest level first, a level below `WMS_NEARLY_EMPTY_PCT` goes into another that holds something. A location gives or takes, never both |
 | `GET` | `/v1/wms/facilities/{facility_id}/vehicles` | The vehicles of a facility and what each carries by weight |
 | `POST` | `/v1/wms/facilities/{facility_id}/vehicles` | Adds a vehicle (managers or the facility's person in charge) |
 | `PUT` | `/v1/wms/vehicles/{vehicle_id}` | Changes a vehicle's name or capacity |

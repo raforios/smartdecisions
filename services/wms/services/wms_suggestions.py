@@ -5,9 +5,13 @@
 
     - a product and lot spread over several locations comes together: the
       smallest part goes where the rest is, if it fits;
-    - what expires first comes down to the lowest level, where it is at hand;
+    - what expires first goes to the location nearest a loading door that
+      takes it, its lowest level first, so it is the first at hand to go out;
     - a nearly empty level is emptied into another that already holds
       something, the same product first.
+
+    A warehouse already in order keeps its own: these are only suggestions,
+    and the order of the warehouse is what its initial load set.
 
     A location gives once or takes, never both, so two suggestions never undo each other, and a
     location that takes several counts what the earlier ones bring; every move
@@ -23,6 +27,8 @@ from core.service_parameters import load_parameters
 from models.wms_inbound import Lot, Product
 from schemas.wms_stock import Suggestion, SuggestionKind, SuggestionsResponse
 from services.wms import find_warehouse
+from services.wms_openings import loading_doors, to_door
+from services.wms_placement import spot_centre
 from services.wms_stock import Holding, Spot, fits, holdings, products_by_id, spots_of, unit_of
 from services.wms_stock import used_volume_pct
 
@@ -42,6 +48,7 @@ class _Warehouse:
     held: dict[int, list[Holding]]
     products: dict[int, Product]
     lots: dict[int, Lot]
+    doors: list[tuple[float, float]]
 
     def room(
         self,
@@ -89,14 +96,15 @@ def _load(
         Raises:
             RegisterNotFoundError: WAREHOUSE_NOT_FOUND.
     '''
-    spots = spots_of(db, client, [find_warehouse(db, client, warehouse_id)])
+    warehouse = find_warehouse(db, client, warehouse_id)
+    spots = spots_of(db, client, [warehouse])
     level_ids = [spot.level.id for spot in spots]
     held = holdings(db, level_ids)
     products = products_by_id(db, {one.product_id for items in held.values() for one in items})
     lot_ids = {one.lot_id for items in held.values() for one in items if one.lot_id}
     lots = ({row.id: row for row in db.scalars(select(Lot).where(Lot.id.in_(lot_ids)))}
             if lot_ids else {})
-    return _Warehouse(spots, held, products, lots)
+    return _Warehouse(spots, held, products, lots, loading_doors(db, warehouse))
 
 
 def _suggestion(
@@ -151,11 +159,27 @@ def _consolidate(house: _Warehouse) -> list[tuple[SuggestionKind, Spot, Spot, Ho
     return found
 
 
-def _expiry_low(house: _Warehouse) -> list[tuple[SuggestionKind, Spot, Spot, Holding]]:
+def _near_door(
+    house: _Warehouse,
+    spot: Spot
+) -> tuple[float, int]:
     '''
-        For each product, its lot that expires first, where it is above the
-        first level, to a first level that takes it: one holding the product
-        first, then an empty one.
+        How near a location is to going out: its distance to the nearest
+        loading door, to the decimetre, then its level.
+
+        Args:
+            house (_Warehouse): The warehouse.
+            spot (Spot): The location.
+    '''
+    return (round(to_door(spot_centre(spot), house.doors), 1), spot.level.level)
+
+
+def _expiry_near_door(house: _Warehouse) -> list[tuple[SuggestionKind, Spot, Spot, Holding]]:
+    '''
+        For each product, its lot that expires first, to the location nearest
+        a loading door that takes it, its lowest level first; only where that
+        is nearer to going out than where it is. Without loading doors, only
+        the level counts.
 
         Args:
             house (_Warehouse): The warehouse.
@@ -169,20 +193,22 @@ def _expiry_low(house: _Warehouse) -> list[tuple[SuggestionKind, Spot, Spot, Hol
             best = earliest.get(item.product_id)
             if best is None or lot.expiry_date < best[0]:
                 earliest[item.product_id] = (lot.expiry_date, item.lot_id)
-    lows = [spot for spot in house.spots if spot.level.level == 1]
     found = []
     for spot in house.spots:
-        if spot.level.level == 1:
-            continue
         for item in house.held[spot.level.id]:
             if item.product_id not in earliest or earliest[item.product_id][1] != item.lot_id:
                 continue
-            ordered = sorted(lows, key = lambda low, product = item.product_id:
-                             (not house.holds(low, product), bool(house.held[low.level.id])))
-            target = next((low for low in ordered
-                           if house.room(low, item) + _EPSILON >= item.quantity), None)
+            here = _near_door(house, spot)
+            # Another product's location comes after an empty one or one with the same product.
+            ordered = sorted((other for other in house.spots if _near_door(house, other) < here),
+                             key = lambda other, product = item.product_id: (
+                                 _near_door(house, other),
+                                 bool(house.held[other.level.id])
+                                 and not house.holds(other, product)))
+            target = next((other for other in ordered
+                           if house.room(other, item) + _EPSILON >= item.quantity), None)
             if target is not None:
-                found.append((SuggestionKind.EXPIRY_LOW, spot, target, item))
+                found.append((SuggestionKind.EXPIRY_NEAR_DOOR, spot, target, item))
     return found
 
 
@@ -235,7 +261,7 @@ def suggestions(
     house = _load(db, client, warehouse_id)
     items = []
     origins, destinations = set(), set()
-    for kind, origin, destination, item in (_consolidate(house) + _expiry_low(house)
+    for kind, origin, destination, item in (_consolidate(house) + _expiry_near_door(house)
                                             + _nearly_empty(house)):
         # A location either gives or takes: two suggestions never undo each other.
         if (origin.level.id in origins | destinations or destination.level.id in origins

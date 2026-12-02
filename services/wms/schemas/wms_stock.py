@@ -197,11 +197,12 @@ class VehiclesResponse(BaseModel):
 class SuggestionKind(str, Enum):
     '''
         Why a move is suggested: a product and lot spread over
-        several locations comes together; what expires first comes down to
-        the lowest level; a nearly empty level is emptied into another.
+        several locations comes together; what expires first goes near the
+        loading door and down to the lowest level; a nearly empty level is
+        emptied into another.
     '''
     CONSOLIDATE = 'CONSOLIDATE'
-    EXPIRY_LOW = 'EXPIRY_LOW'
+    EXPIRY_NEAR_DOOR = 'EXPIRY_NEAR_DOOR'
     NEARLY_EMPTY = 'NEARLY_EMPTY'
 
 

@@ -71,7 +71,7 @@ def _pending(line: InboundLine) -> float:
     return round(units_of(line) - consumed_of(line), 3)
 
 
-def _centre(spot: Spot) -> tuple[float, float]:
+def spot_centre(spot: Spot) -> tuple[float, float]:
     '''
         The middle of a location's element on its warehouse's plan.
 
@@ -102,7 +102,7 @@ def _holders_first(
             line (InboundLine): The line.
             doors (list[Point]): The warehouse's loading doors on its plan.
     '''
-    holders = [_centre(spot) for spot in spots
+    holders = [spot_centre(spot) for spot in spots
                if any(one.product_id == line.product_id for one in held.get(spot.level.id, []))]
 
     def rank(spot: Spot) -> tuple:
@@ -110,10 +110,10 @@ def _holders_first(
         same_lot = any(one.product_id == line.product_id and one.lot_id == line.lot_id
                        for one in items)
         same_product = any(one.product_id == line.product_id for one in items)
-        beside = min((math.dist(_centre(spot), where) for where in holders), default = 0)
+        beside = min((math.dist(spot_centre(spot), where) for where in holders), default = 0)
         # Without the product nearby, an empty location before one another product fills.
         taken_by_others = bool(items) and not same_product
-        door = round(to_door(_centre(spot), doors), 3)
+        door = round(to_door(spot_centre(spot), doors), 3)
         return (not same_lot, not same_product, beside, taken_by_others, door,
                 code_order(spot.code))
 
