@@ -183,8 +183,13 @@ venta o de la devolución abierta; aviso al comprador por correo.
   emitida de nuevo, salió fuera de línea (el SIN no tomó la conexión) y la
   contingencia la mandó sola a las 23:56: validada. La nota 2 quedó PENDING
   y, enviada a mano a las 07:44 del 2-dic, el SIN la rechazó por 935 (fecha
-  de envío 7,6 h después de la emisión; tolera 5 min): falta desplegar los
-  reintentos y emitirla de nuevo.
+  de envío 7,6 h después de la emisión; tolera 5 min). **Causa de fondo,
+  corregida el 2-dic (falta desplegar):** en dos tiempos, la `fechaEnvio` era
+  la de emisión; ahora es el momento del envío (factura y nota). **Siguiente
+  (Rafael aprobó el 2-dic):** la nota que no llega al SIN se emite fuera de
+  línea (codigoEmision 2) y la contingencia la manda sola, una por una (el
+  SIN no recibe notas por paquete); probarlo contra el piloto. Después de
+  desplegar: emitir de nuevo la nota 2.
 - **COMMERCIAL y FINANCE a PostgreSQL.** Lo decidido el 10-nov para los
   cuatro servicios transaccionales (`CLAUDE.md` §4): hoy sólo WMS y BILLING
   están en la instancia RDS compartida; COMMERCIAL y FINANCE siguen en
