@@ -10,9 +10,12 @@ from sqlalchemy import String, UniqueConstraint
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, mapped_column
 
-from core import crud
+from jose import jwt
+
+from core import crud, db_connection
 from core.db_connection import ENGINE, GET_DB_DEPENDENCY, GET_DB_TRANSACTION, Base
 from core.exceptions import RegisterNotFoundError
+from core.security import ALGORITHM, SECRET_KEY
 
 
 class _Note(Base):  # pylint: disable=too-few-public-methods
@@ -95,3 +98,23 @@ def test_the_transaction_commits_what_ends_well_and_drops_what_raises(db):
             raise RuntimeError('the operation failed')
     assert crud.find_record(db, _Note, 'shop-a', code = 'A1') is not None
     assert crud.find_record(db, _Note, 'shop-a', code = 'B1') is None
+
+
+def test_the_session_goes_to_the_database_of_the_company_the_token_names(monkeypatch):
+    '''
+        A valid token names its company, anything else none; on the tests'
+        SQLite every company is served by the shared database; a company's
+        own database gets an engine once, prepared by the service's setup.
+    '''
+    token = jwt.encode({'email': 'jefe@proani.com.bo', 'client': 'proani'}, SECRET_KEY,
+                       algorithm = ALGORITHM)
+    assert db_connection.client_of(f'Bearer {token}') == 'proani'
+    assert [db_connection.client_of(one) for one in (None, 'Bearer', 'Bearer otro')] == [None] * 3
+    assert db_connection.database_of('proani') is None
+    prepared = []
+    monkeypatch.setattr(db_connection, 'create_engine', lambda url, **_: url.database)
+    monkeypatch.setattr(db_connection, 'TENANT_SETUP', [prepared.append])
+    monkeypatch.setattr(db_connection, '_TENANT_ENGINES', {})
+    first = db_connection.tenant_engine('proani')
+    assert first == db_connection.tenant_engine('proani') == 'proani'
+    assert prepared == ['proani']

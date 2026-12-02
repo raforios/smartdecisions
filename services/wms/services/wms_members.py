@@ -16,6 +16,8 @@ from urllib.parse import urlsplit
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from core.db_connection import ENGINE
+
 from core.environment import load_and_validate_env_vars
 from core.exceptions import ForbiddenError, InvalidInputError, RegisterNotFoundError
 from core.logger_config import custom_logger as logger
@@ -101,7 +103,6 @@ def subdomain_of(origin: str | None) -> str | None:
 
 
 def check_origin(
-    db: Session,
     client: str,
     origin: str | None
 ) -> None:
@@ -112,7 +113,6 @@ def check_origin(
         (VENDER, the app) has no Origin and is not concerned.
 
         Args:
-            db (Session): The database session.
             client (str): The company the token names.
             origin (str | None): The Origin header the browser sent.
 
@@ -121,7 +121,10 @@ def check_origin(
     '''
     if not origin:
         return
-    own = db.scalar(select(ClientSubdomain.subdomain).where(ClientSubdomain.client == client))
+    # The registry lives in the shared database, whichever the caller's is.
+    with Session(ENGINE) as shared:
+        own = shared.scalar(select(ClientSubdomain.subdomain)
+                            .where(ClientSubdomain.client == client))
     came = subdomain_of(origin)
     if came == own:
         return

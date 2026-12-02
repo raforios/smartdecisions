@@ -118,7 +118,7 @@ Doors and windows sit on a wall (`wall` n runs from vertex n to the next, the la
 | `wms_parameters` | The service's business values (`docs/parametros.md`) |
 | `wms_facilities` | A client's site: data, coordinates, city |
 | `wms_facility_members` | Who works in a facility: user e-mail, role (person in charge, who also designs its layout, or operator), active, and the facility's client (repeated so the rule holds per company); one active facility per user within each company |
-| `wms_client_subdomains` | The subdomain of the portal a company with its own is reached by: one per company and one company per subdomain |
+| `wms_client_subdomains` | The subdomain of the portal a company with its own is reached by: one per company and one company per subdomain; and the database it has of its own, if any. Kept in the shared database: a company with `database_name` is served in that database of the same instance (owned by the service's user, migrated and seeded the first time a process opens it, `core/db_connection.py`); every other company in the shared one |
 | `wms_facility_vertices` | The vertices of its ground, in order |
 | `wms_warehouses` | A warehouse of a facility: the client's code (unique among the standing ones), name, height, status; inactive when removed |
 | `wms_codings` | How a client codes its locations: aisle prefix, level prefix, separator |

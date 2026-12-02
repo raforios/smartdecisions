@@ -27,7 +27,8 @@ from sqlalchemy.exc import SQLAlchemyError
 import uvicorn
 
 from core.api_exceptions import setup_exception_handlers
-from core.db_connection import ENGINE, Base
+from core.db_connection import ENGINE, TENANT_SETUP, Base
+from core.service_parameters import seed_service_parameters
 from core.security import require_roles
 from core.environment import load_and_validate_env_vars
 from core.logger_config import custom_logger as logger
@@ -102,6 +103,23 @@ def prepare_database(engine: Engine) -> str:
             return 'ADOPTED'
         command.stamp(config, 'head')
         return 'CREATED'
+
+
+def prepare_tenant(engine: Engine) -> None:
+    '''
+        Brings a company's own database to the service's schema and seeds
+        its parameters, the first time a process opens it.
+
+        Args:
+            engine (Engine): The company's database.
+    '''
+    done = prepare_database(engine)
+    seed_service_parameters(engine)
+    message = f'Company database {engine.url.database}: {done}.'
+    logger.info(message)
+
+
+TENANT_SETUP.append(prepare_tenant)
 
 
 @asynccontextmanager

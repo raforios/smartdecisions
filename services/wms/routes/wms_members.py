@@ -33,7 +33,7 @@ async def load_caller(
         Works out who is calling and what they see, for the whole request,
         once the portal it comes from is the company's.
     '''
-    wms_members.check_origin(db, payload.get('client') or payload['email'], origin)
+    wms_members.check_origin(payload.get('client') or payload['email'], origin)
     wms_members.load_caller(db, payload)
 
 

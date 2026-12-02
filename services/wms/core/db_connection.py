@@ -15,15 +15,19 @@
           (TARGET_TIMEZONE), so the database stamps a row's creation and
           every time comes back with that zone's offset.
 '''
+import threading
 from collections.abc import Callable, Generator
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import URL, create_engine
+from fastapi import Header
+from jose import JWTError, jwt
+from sqlalchemy import URL, create_engine, inspect, text
 from sqlalchemy.engine.base import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from core.environment import load_and_validate_env_vars
+from core.security import ALGORITHM, SECRET_KEY
 
 ENV_VARS = load_and_validate_env_vars(
     {
@@ -168,3 +172,115 @@ GET_DB_TRANSACTION: Callable = get_db_transaction(ENGINE)  # pylint: disable=inv
 # The service's zone, for a time the database hands back without one: SQLite,
 # the tests' database, keeps none.
 TIMEZONE = ZoneInfo(ENV_VARS['TARGET_TIMEZONE'])
+
+
+# ---------------------------------------------------------------------------
+# ONE DATABASE PER CLIENT: a company with its own database is served there
+# ---------------------------------------------------------------------------
+#
+# A company that comes through a partner whose policy is one database per
+# client has its own database in the same instance, owned by the service's
+# user; every other company stays in the shared one (DATABASE). The shared
+# database keeps the registry: which database each company uses
+# (`wms_client_subdomains.database_name`). The session of a request opens on
+# the database of the company the token names; a request without a valid
+# token, and the service's own work, use the shared one. Each database is
+# brought to the last migration the first time a process opens it.
+
+TENANT_REGISTRY = 'wms_client_subdomains'
+# What brings a database to the service's schema: the migrations and the
+# parameters' seed, registered by main.py (they live there and in
+# service_parameters.py, which import this module).
+TENANT_SETUP: list[Callable[[Engine], object]] = []
+_TENANT_ENGINES: dict[str, Engine] = {}
+_TENANT_LOCK = threading.Lock()
+
+
+def database_of(client: str | None) -> str | None:
+    '''
+        The database a company has of its own, as the registry in the shared
+        database says; None when it lives in the shared one.
+
+        Args:
+            client (str | None): The company the token names.
+
+        Returns:
+            str | None: The database's name, or None.
+    '''
+    if not client or ENV_VARS['DB_DIALECT'].startswith('sqlite'):
+        return None
+    with ENGINE.connect() as connection:
+        if TENANT_REGISTRY not in inspect(connection).get_table_names():
+            return None
+        return connection.execute(
+            text(f'SELECT database_name FROM {TENANT_REGISTRY} WHERE client = :client'),
+            {'client': client}).scalar()
+
+
+def tenant_engine(database: str) -> Engine:
+    '''
+        The engine of a company's own database, created once per process and
+        brought to the last migration before its first session.
+
+        Args:
+            database (str): The database's name.
+
+        Returns:
+            Engine: Its engine.
+    '''
+    with _TENANT_LOCK:
+        engine = _TENANT_ENGINES.get(database)
+        if engine is None:
+            options = {'sslmode': ENV_VARS['DB_SSLMODE'],
+                       'options': f"-c timezone={ENV_VARS['TARGET_TIMEZONE']}"}
+            engine = create_engine(ENGINE.url.set(database = database), connect_args = options,
+                                   pool_pre_ping = True, pool_size = ENV_VARS['DB_POOL_SIZE'],
+                                   max_overflow = ENV_VARS['DB_MAX_OVERFLOW'], pool_timeout = 30)
+            for setup in TENANT_SETUP:
+                setup(engine)
+            _TENANT_ENGINES[database] = engine
+        return engine
+
+
+def client_of(authorization: str | None) -> str | None:
+    '''
+        The company a bearer token names, or None when there is no valid one:
+        the endpoint's own security refuses that request anyway.
+    '''
+    try:
+        payload = jwt.decode(authorization.split(' ', 1)[1], SECRET_KEY, algorithms = [ALGORITHM])
+    except (AttributeError, IndexError, JWTError):
+        return None
+    return payload.get('client') or payload.get('email')
+
+
+def get_tenant_transaction() -> Callable[..., Generator[Session, None, None]]:
+    '''
+        Like `get_db_transaction`, on the database of the company the token
+        names: its own, or the shared one.
+
+        Returns:
+            Callable: A generator function to obtain a transactional session.
+    '''
+    shared = sessionmaker(autocommit = False, autoflush = False, bind = ENGINE)
+
+    def _get_db(authorization: str | None = Header(None)) -> Generator[Session, None, None]:
+        '''
+            Opens a session on the caller's database for one operation,
+            commits or rolls it back, and always closes it.
+        '''
+        database = database_of(client_of(authorization))
+        db: Session = (sessionmaker(autocommit = False, autoflush = False,
+                                    bind = tenant_engine(database))() if database else shared())
+        try:
+            yield db
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+    return _get_db
+
+
+GET_DB_TRANSACTION = get_tenant_transaction()  # pylint: disable=invalid-name

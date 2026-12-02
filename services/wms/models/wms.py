@@ -65,13 +65,15 @@ class ClientSubdomain(Base):  # pylint: disable=too-few-public-methods
         The subdomain of the portal a company is reached by, for a company
         that has its own: its users enter only through it, and through it
         nobody else enters. One subdomain per company and one company per
-        subdomain.
+        subdomain. A company with its own database names it here; this
+        registry lives in the shared database (`core/db_connection.py`).
     '''
     __tablename__ = 'wms_client_subdomains'
 
     id = Column(Integer, primary_key = True)
     client = Column(String(120), nullable = False, unique = True)
     subdomain = Column(String(63), nullable = False, unique = True)
+    database_name = Column(String(63), nullable = True, unique = True)
     created_by = user()
     created_at = created_stamp()
 

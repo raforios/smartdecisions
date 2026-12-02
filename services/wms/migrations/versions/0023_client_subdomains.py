@@ -1,7 +1,8 @@
 # Alembic names the revision files and their module variables itself, and fills
 # alembic.op when it runs them. pylint: disable=invalid-name,no-member
 '''
-    The subdomain each company with its own is reached by.
+    The subdomain each company with its own is reached by, and the
+    database it has of its own, if any.
 
     Revision: 0023_client_subdomains, after 0022_found_taken_back.
 '''
