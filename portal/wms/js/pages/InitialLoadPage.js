@@ -123,7 +123,10 @@ export async function mountInitialLoad(host) {
         target.innerHTML = load.lines.length ? tableMarkup(rowsOf(load, show), lines)
             : '<p class="muted">Este almacén no tiene carga inicial: VENDER no envió ningún ingreso marcado como carga inicial.</p>';
         target.querySelectorAll('[data-fix]').forEach((button) => button.addEventListener('click', () => openTakeBack(
-            host.querySelector('#takeBackDialog'), pick.value, lines[Number(button.dataset.fix)], read)));
+            host.querySelector('#takeBackDialog'), pick.value, lines[Number(button.dataset.fix)], async () => {
+                await read();
+                await walk?.refresh();
+            })));
         target.querySelectorAll('[data-place]').forEach((button) => button.addEventListener('click', () =>
             walk?.placeLine(lines[Number(button.dataset.place)])));
     };

@@ -83,7 +83,8 @@ function quantityMarkup(state, load) {
  * @param {object} options.warehouse - The warehouse walked.
  * @param {Function} options.load - The initial load as it stands now.
  * @param {Function} options.onFound - After something was registered, to read the load again.
- * @returns {Promise<{placeLine: Function}>} - To start from a line still to place.
+ * @returns {Promise<{placeLine: Function, refresh: Function}>} - To start from a line
+ *     still to place, and to read the plan again after a correction.
  */
 export async function attachWalk(host, { warehouse, load, onFound }) {
     host.innerHTML = '<p class="muted">Cargando el plano…</p>';
@@ -113,8 +114,10 @@ export async function attachWalk(host, { warehouse, load, onFound }) {
     const productHost = host.querySelector('#walkProduct');
     const codeInput = host.querySelector('[name=spotCode]');
 
-    const shown = attachPlanFinder(host.querySelector('#walkFinder'), {
+    // The finder searches the stock it is given: it is put again after each registration.
+    const finder = () => attachPlanFinder(host.querySelector('#walkFinder'), {
         stock, onChange: () => editor.render(), onRanges: () => onFound() });
+    let shown = finder();
     const editor = new PlanEditor({
         host: host.querySelector('#walkPlan'), width: layout.warehouse.width_m, length: layout.warehouse.length_m,
         outline: layout.warehouse.outline, openings: layout.openings, locked: true,
@@ -241,14 +244,21 @@ export async function attachWalk(host, { warehouse, load, onFound }) {
         }
         notify(`Registrado: ${number(result.quantity)} u. de ${result.sku} en ${result.code}`
             + (result.surplus > EPSILON && result.to_place <= EPSILON ? `; ${number(result.surplus)} u. de más quedan como diferencia.`
-                : `; faltan ${number(result.to_place)} u. de ese lote.`), 'success');
+                : result.to_place > EPSILON ? `; faltan ${number(result.to_place)} u. de ese lote.`
+                    : '; ese lote ya no tiene nada por ubicar.'), 'success');
         state.product = null;
         await onFound();
-        stock = await WmsService.warehouseStock(warehouse.id);
-        byLabel = new Map(stock.locations.map((one) => [one.label_id, one]));
-        editor.render();
+        await refresh();
         paintProduct();
         productHost.querySelector('[name=productSearch]')?.focus();
+    }
+
+    /** What each location holds, read again for the plan and its search. */
+    async function refresh() {
+        stock = await WmsService.warehouseStock(warehouse.id);
+        byLabel = new Map(stock.locations.map((one) => [one.label_id, one]));
+        shown = finder();
+        editor.render();
     }
 
     /** More than what is still to place: a difference only if the user says so. */
@@ -283,6 +293,7 @@ export async function attachWalk(host, { warehouse, load, onFound }) {
     paintLocation();
     paintProduct();
     return {
+        refresh,
         /** A line still to place: its product and lot, waiting for the location and how many. */
         placeLine(line) {
             const product = products.find((one) => one.sku === line.sku) || { sku: line.sku, name: line.name, factor: 1 };
