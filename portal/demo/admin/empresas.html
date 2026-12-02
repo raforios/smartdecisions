@@ -62,10 +62,25 @@
                 </div>
             </form>
 
+            <form class="form-stack" id="wmsForm" hidden autocomplete="off">
+                <h4 id="wmsFormTitle"></h4>
+                <p class="legend-hint">Para las empresas que llegan por DETESIM: entran al WMS sólo por su propia dirección y
+                    tienen su propia base de datos, que nace vacía. Sus usuarios se crean aquí, como los de cualquier empresa.</p>
+                <label><span>Subdominio (minúsculas, números y guiones)</span>
+                    <input type="text" id="wmsSubdomain" maxlength="40" pattern="[a-z0-9-]+" placeholder="proani"></label>
+                <p class="legend-hint" id="wmsPreview"></p>
+                <div class="form-actions">
+                    <button type="button" class="btn btn-cancel btn-small" id="wmsCancel"
+                            data-btn-icon="close">Cancelar</button>
+                    <button type="button" class="btn btn-save btn-small" id="wmsSave"
+                            data-btn-icon="check">Dar de alta</button>
+                </div>
+            </form>
+
             <div class="table-wrapper">
                 <table class="data-table" id="companiesTable">
                     <thead><tr>
-                        <th>Empresa</th><th>NIT</th><th>Rubro</th><th>Facturador</th><th class="numeric">Usuarios</th><th>Estado</th><th></th>
+                        <th>Empresa</th><th>NIT</th><th>Rubro</th><th>Facturador</th><th>WMS (DETESIM)</th><th class="numeric">Usuarios</th><th>Estado</th><th></th>
                     </tr></thead>
                     <tbody></tbody>
                 </table>

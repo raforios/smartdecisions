@@ -7,7 +7,9 @@
  * by, so its name never changes; its NIT, its sector, whether it bought
  * SmartBilling and whether it is active do. One
  * with users is not removed, it is deactivated (AUTH refuses it with
- * COMPANY_HAS_USERS).
+ * COMPANY_HAS_USERS). A company that comes through DETESIM is given here
+ * its own WMS portal (a subdomain of wms-vender.com) and its own database:
+ * the WMS creates and prepares it.
  */
 document.addEventListener('DOMContentLoaded', () => {
     if (!window.SD_AUTH.isAuthenticated() || !window.SD_CONFIG.API_URL) return;
@@ -15,6 +17,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const icon = window.SD_ICONS.svg;
     const API = window.SD_API;
     const BASE = `${window.SD_CONFIG.API_URL}/v1/auth/companies`;
+    const TENANTS = `${window.SD_CONFIG.API_URL}/v1/wms/tenants`;
+    // The partner's domain: each of its companies is reached by a subdomain of it.
+    const WMS_DOMAIN = 'wms-vender.com';
     const escape = (text) => String(text == null ? '' : text)
         .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
         .replaceAll('"', '&quot;');
@@ -24,7 +29,11 @@ document.addEventListener('DOMContentLoaded', () => {
         COMPANY_NOT_FOUND: 'Esa empresa ya no existe.',
         DUPLICATE_COMPANY: 'Ya hay una empresa con ese nombre.',
         COMPANY_HAS_USERS: 'La empresa tiene usuarios: no se elimina, se deja inactiva.',
-        COMPANY_INACTIVE: 'La empresa está inactiva.'
+        COMPANY_INACTIVE: 'La empresa está inactiva.',
+        TENANT_EXISTS: 'Esa empresa ya tiene su WMS propio.',
+        SUBDOMAIN_TAKEN: 'Ese subdominio ya es de otra empresa.',
+        DATABASE_EXISTS: 'Ya hay una base con ese nombre: elige otro subdominio.',
+        ROLE_NOT_ALLOWED: 'Sólo un administrador da de alta el WMS de una empresa.'
     };
     // The sectors AUTH accepts, in Spanish, in the order they are offered.
     const SECTORS = {
@@ -40,7 +49,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return fallback;
     };
 
-    const state = { companies: [], editing: null };
+    const state = { companies: [], editing: null, tenants: new Map(), wmsFor: null };
     const note = (text, kind) => {
         const element = qs('#companiesNote');
         element.className = `form-note${kind ? ` ${kind}` : ''}`;
@@ -50,6 +59,9 @@ document.addEventListener('DOMContentLoaded', () => {
     async function load() {
         try {
             state.companies = await API.get(BASE);
+            // The WMS may be down: the companies still show, without their portals.
+            const tenants = await API.get(TENANTS).catch(() => null);
+            state.tenants = new Map((tenants ? tenants.items : []).map((one) => [one.client, one]));
             paint();
             note('');
             qs('#companyNew').disabled = false;
@@ -69,12 +81,18 @@ document.addEventListener('DOMContentLoaded', () => {
                 <td>${escape(company.tax_id || '—')}</td>
                 <td>${escape(SECTORS[company.sector] || 'Sin rubro')}</td>
                 <td>${company.includes_billing ? 'Sí' : 'No'}</td>
+                <td>${state.tenants.has(company.name)
+                    ? `<span class="code">${escape(state.tenants.get(company.name).subdomain)}.${WMS_DOMAIN}</span>`
+                    : '—'}</td>
                 <td class="numeric">${company.users}</td>
                 <td><span class="sd-status ${company.active ? 'is-on' : 'is-off'}">
                     ${company.active ? 'Activa' : 'Inactiva'}</span></td>
                 <td class="row-actions">
                     <button type="button" class="btn-icon" data-tip="Editar" aria-label="Editar"
                             data-edit="${escape(company.name)}">${icon('edit')}</button>
+                    ${state.tenants.has(company.name) ? '' : `<button type="button" class="btn-icon"
+                            data-tip="Dar de alta su WMS (DETESIM)" aria-label="Dar de alta su WMS"
+                            data-wms="${escape(company.name)}">${icon('stock')}</button>`}
                     ${company.users ? '' : `<button type="button" class="btn-icon is-delete" data-tip="Eliminar"
                             aria-label="Eliminar" data-delete="${escape(company.name)}">${icon('trash')}</button>`}
                 </td>
@@ -153,6 +171,46 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    function openWms(name) {
+        state.wmsFor = name;
+        qs('#companyForm').hidden = true;
+        qs('#wmsFormTitle').textContent = `WMS propio de ${name}`;
+        qs('#wmsSubdomain').value = '';
+        previewWms();
+        qs('#wmsForm').hidden = false;
+        qs('#wmsSubdomain').focus();
+    }
+
+    function closeWms() {
+        state.wmsFor = null;
+        qs('#wmsForm').hidden = true;
+    }
+
+    function previewWms() {
+        const subdomain = qs('#wmsSubdomain').value.trim();
+        qs('#wmsPreview').textContent = subdomain
+            ? `Entrará por ${subdomain}.${WMS_DOMAIN}; su base será wms_${subdomain.replaceAll('-', '_')}.` : '';
+    }
+
+    async function saveWms(button) {
+        const subdomain = qs('#wmsSubdomain').value.trim();
+        if (!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(subdomain)) {
+            note('El subdominio lleva minúsculas, números y guiones, sin guion al principio ni al final.', 'error');
+            return;
+        }
+        const done = setButtonBusy(button, 'Creando su base…');
+        try {
+            const tenant = await API.post(TENANTS, { client: state.wmsFor, subdomain });
+            toast(`${tenant.client}: entra por ${tenant.subdomain}.${WMS_DOMAIN}, base ${tenant.database_name}.`, 'success');
+            closeWms();
+            await load();
+        } catch (error) {
+            note(failure(error, 'No se pudo dar de alta el WMS de la empresa.'), 'error');
+        } finally {
+            done();
+        }
+    }
+
     // The NIT only takes numbers, refused as typed (like the account codes).
     qs('#companyTaxId').addEventListener('beforeinput', (event) => {
         if (event.data && /\D/.test(event.data)) {
@@ -161,14 +219,24 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
     qs('#companiesSearch').addEventListener('input', paint);
-    qs('#companyNew').addEventListener('click', () => { note(''); openForm(null); });
+    qs('#companyNew').addEventListener('click', () => { note(''); closeWms(); openForm(null); });
+    qs('#wmsSubdomain').addEventListener('input', previewWms);
+    qs('#wmsCancel').addEventListener('click', closeWms);
+    qs('#wmsSave').addEventListener('click', (event) => saveWms(event.currentTarget));
     qs('#companyCancel').addEventListener('click', closeForm);
     qs('#companySave').addEventListener('click', (event) => save(event.currentTarget));
     qs('#companiesTable').addEventListener('click', (event) => {
         const edit = event.target.closest('[data-edit]');
         if (edit) {
             note('');
+            closeWms();
             openForm(state.companies.find((company) => company.name === edit.dataset.edit));
+            return;
+        }
+        const wms = event.target.closest('[data-wms]');
+        if (wms) {
+            note('');
+            openWms(wms.dataset.wms);
             return;
         }
         const del = event.target.closest('[data-delete]');
