@@ -150,8 +150,8 @@ def test_the_same_product_goes_beside_itself_and_a_new_one_to_an_empty_location(
                                        'A1P1R1N3': [('NUT-GALL-40', 10)]}
 
 
-def test_what_waits_for_its_warehouse_runs_in_one_call(db):
-    '''Not in use: the receipt and the order wait; in use, one call places 98 and takes 30.'''
+def test_what_waits_for_its_warehouse_runs_once_it_is_put_in_use(db):
+    '''Not in use: the receipt and the order wait; put in use, 98 are placed and 30 taken out.'''
     warehouse_id, _ = _warehouse(db, in_use = False)
     request_id = int(_receipt(db, 98).request_id)
     order = wms_outbound.receive_outbound(db, CLIENT, OutboundIn.model_validate({
@@ -165,25 +165,24 @@ def test_what_waits_for_its_warehouse_runs_in_one_call(db):
     assert refused.value.detail == WmsError.WAREHOUSE_NOT_IN_USE.value
 
     put_in_use(db, warehouse_id)
-    ran = wms_placement.run_waiting(db, CLIENT, warehouse_id, MANAGER)
-    assert (ran.receipts, ran.orders, ran.waiting_room) == (1, 1, 0)
     assert wms_inbound.inbound_status(db, CLIENT, request_id).status is InboundStatus.COMPLETED
     assert wms_outbound.order_status(db, CLIENT, int(order.order_id)).status is \
         OutboundStatus.COMPLETED
     assert sum(items[0][1] for items in _held(db, warehouse_id).values()) == 68
+    ran = wms_placement.run_waiting(db, CLIENT, warehouse_id, MANAGER)
+    assert (ran.receipts, ran.orders, ran.waiting_room) == (0, 0, 0)
 
 
 def test_what_found_no_room_is_placed_once_the_warehouse_grows(db):
-    '''26 sacks wait; a third rack is added and one call places them.'''
+    '''26 sacks wait; a third rack is added and saving the layout places them.'''
     warehouse_id, _ = _warehouse(db)
     request_id = int(_receipt(db).request_id)
+    assert wms_inbound.inbound_status(db, CLIENT, request_id).status is InboundStatus.IN_PROGRESS
     grown = _current(db, warehouse_id)
     rack = _layout(db, [(5, 30)]).elements[0]
     rack.aisle_key = grown.aisles[0].key
     grown.elements.append(rack)
     wms_layout.save_layout(db, CLIENT, warehouse_id, grown, MANAGER)
-    ran = wms_placement.run_waiting(db, CLIENT, warehouse_id, MANAGER)
-    assert (ran.receipts, ran.waiting_room) == (1, 0)
     assert wms_inbound.inbound_status(db, CLIENT, request_id).status is InboundStatus.COMPLETED
     assert _held(db, warehouse_id)['A1P1R5N1'] == [('NUT-GALL-40', 26)]
 

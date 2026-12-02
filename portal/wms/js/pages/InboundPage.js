@@ -13,18 +13,18 @@ import { escapeHtml, productMarkup, selection, stamp } from '../ui.js';
 import { occupancyOf, occupancyTitle, PlanEditor } from '../plan.js';
 import { attachPlan3D } from '../planSwitch.js';
 import { aislePart, planLabel } from '../codes.js';
-import { waitingBar, wireWaiting } from './waitingBar.js';
 
 const STATUS = {
     RECEIVED: ['Espera el almacén', 'badge-info'], IN_PROGRESS: ['Espera espacio', 'badge-warn'],
     COMPLETED: ['Ubicado', 'badge-done'], REJECTED: ['Rechazado', 'badge-danger']
 };
 const pendingOf = (line) => Math.round((line.quantity - line.quantity_done) * 1000) / 1000;
-const isWaiting = (receipt) => ['RECEIVED', 'IN_PROGRESS'].includes(receipt.status);
 
 function receiptsMarkup(receipts, selectedId) {
     return receipts.map((one) => {
-        const [label, badge] = STATUS[one.status];
+        // What VENDER sent as the initial load is placed by the walk: it waits for nobody.
+        const [label, badge] = one.initial_load && one.status !== 'COMPLETED'
+            ? ['Carga inicial', 'badge-info'] : STATUS[one.status];
         const done = one.lines.filter((line) => pendingOf(line) <= 0).length;
         return `<tr data-id="${escapeHtml(one.request_id)}" class="${one.request_id === selectedId ? 'is-selected' : ''}">
             <td><strong>${escapeHtml(one.request_id)}</strong></td><td>${escapeHtml(one.supplier_name)}</td>
@@ -36,7 +36,8 @@ function receiptsMarkup(receipts, selectedId) {
 
 function linesMarkup(receipt) {
     if (!receipt) return '<p class="muted">Selecciona un ingreso para ver dónde quedó cada línea.</p>';
-    const waits = receipt.status === 'RECEIVED' ? 'esperan que el almacén esté en uso' : 'esperan espacio';
+    const waits = receipt.initial_load ? 'se ubican en el recorrido de la carga inicial'
+        : receipt.status === 'RECEIVED' ? 'esperan que el almacén esté en uso' : 'esperan espacio';
     return `<div class="inbound-lines">${receipt.lines.map((line) => {
         const pending = pendingOf(line);
         return `<div class="inbound-line${pending <= 0 ? ' is-done' : ''}">
@@ -76,7 +77,6 @@ export async function mountInbound(host, { go, view }) {
     const latest = [...receipts].sort((one, other) => String(other.received_at).localeCompare(String(one.received_at)))[0];
     let selectedId = sessionStorage.getItem('wms_receipt') ?? latest?.request_id ?? '';
     let receipt = receipts.find((one) => one.request_id === selectedId) || null;
-    const waiting = receipts.filter(isWaiting).length;
 
     host.innerHTML = `
         <header class="sd-page-head"><div>
@@ -96,7 +96,6 @@ export async function mountInbound(host, { go, view }) {
                     <th class="numeric">Líneas ubicadas</th><th>Estado</th></tr></thead>
                 <tbody id="receiptRows">${receiptsMarkup(receipts, selectedId)}</tbody>
             </table></div>
-            ${waitingBar(current, waiting ? `${waiting} ingreso(s) esperan.` : '')}
             <div id="receiptLines">${linesMarkup(receipt)}</div>
         </section>
         <div class="plan-layout">
@@ -146,7 +145,6 @@ export async function mountInbound(host, { go, view }) {
         }).join('')}`;
     }
 
-    wireWaiting(host, current, reload);
     host.querySelector('#receiptRows').addEventListener('click', (event) => {
         const row = event.target.closest('tr[data-id]');
         if (!row) return;

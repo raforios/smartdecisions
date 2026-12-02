@@ -74,7 +74,7 @@ from schemas.wms_outbound import OutboundBody, OutboundStatusOut
 from schemas.wms_indicators import Indicators
 from schemas.wms_report import MovementsReport, ReportQuery
 from schemas.wms_replacements import ReplacementOut, ReplacementQuery, ReplacementsResponse
-from schemas.wms_stock import MoveIn, MovementsResponse, WaitingRun
+from schemas.wms_stock import MoveIn, MovementsResponse
 from schemas.wms_stock import MovesDone, SuggestionsResponse, SwapIn, VehicleIn, VehicleOut
 from schemas.wms_stock import VehiclesResponse
 from schemas.wms_stock import ExpiryRanges, StockLevelsOut, WarehouseStockOut
@@ -318,13 +318,11 @@ def test_the_stock_endpoints_return_their_models(
     db,
     audited
 ):
-    '''A receipt placed by itself, what waits run, and the warehouse's stock and levels.'''
+    '''A receipt placed by itself, and the warehouse's stock and levels.'''
     common = {'db': db, 'owner': CLIENT, 'request': None, 'current_user': MANAGER}
     warehouse_id, _ = _warehouse(db)
     accepted = asyncio.run(inbound_controllers.receive_inbound_controller(
         inbound = receipt('NI-000123', 10), **common))
-    ran = asyncio.run(stock_controllers.run_waiting_controller(
-        warehouse_id = warehouse_id, **common))
     stock = asyncio.run(stock_controllers.warehouse_stock_controller(
         warehouse_id = warehouse_id, **common))
     levels = asyncio.run(stock_controllers.stock_levels_controller(
@@ -334,11 +332,10 @@ def test_the_stock_endpoints_return_their_models(
     ranges = asyncio.run(stock_controllers.expiry_ranges_controller(**common))
 
     assert accepted.status is InboundStatus.COMPLETED
-    assert isinstance(ran, WaitingRun) and ran.receipts == 0
     assert isinstance(stock, WarehouseStockOut) and len(stock.locations) == 1
     assert isinstance(levels, StockLevelsOut) and levels.for_sale
     assert isinstance(ranges, ExpiryRanges) and ranges == saved
-    assert audited[-2:] == [('Warehouse', 'RUN_WAITING'), ('ExpiryRanges', 'UPDATE')]
+    assert audited[-2:] == [('InboundRequest', 'CREATE'), ('ExpiryRanges', 'UPDATE')]
 
 
 def test_the_initial_load_endpoints_return_their_models(

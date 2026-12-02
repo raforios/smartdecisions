@@ -18,6 +18,7 @@ from schemas.wms import WarehouseOut, WarehouseStatus, WarehouseStatusIn, WmsErr
 from services import wms_history, wms_layout_history
 from services.wms import find_warehouse
 from services.wms_members import check_design
+from services.wms_placement import run_waiting
 from services.wms_purge import purge_levels
 from services.wms_stock import holdings, spots_of
 from services.wms_warehouses import warehouse_out
@@ -81,8 +82,9 @@ def set_status(
     user: str
 ) -> WarehouseOut:
     '''
-        Puts a warehouse in use, once it is matched to one of VENDER's, or
-        back to being built when it is empty.
+        Puts a warehouse in use, once it is matched to one of VENDER's, and
+        runs what VENDER sent for it meanwhile; or back to being built when
+        it is empty.
 
         Args:
             db (Session): The database session.
@@ -121,6 +123,8 @@ def set_status(
         # Where its history starts: the layout and the plan as they stand.
         wms_layout_history.record_version(db, warehouse, wms_layout_history.Author(None, user), [])
         wms_history.record_version(db, warehouse.facility, note, [])
+        # What VENDER sent while it was being built is placed and taken out now.
+        run_waiting(db, client, warehouse.id, user)
     message = (f'{user} put warehouse {warehouse.code} ({warehouse.id}) as '
                f'{data.status.value}; {archived} movement(s) archived.')
     logger.info(message)

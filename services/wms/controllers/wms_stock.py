@@ -1,5 +1,5 @@
 '''
-    What each location holds, what runs once a warehouse can, and moving
+    What each location holds, the initial load, and moving
     between locations: orchestration between the HTTP layer and the services.
 '''
 from sqlalchemy.orm import Session
@@ -18,28 +18,12 @@ from schemas.wms_stock import (
     VehicleIn,
     VehicleOut,
     VehiclesResponse,
-    WaitingRun,
     WarehouseStockOut
 )
-from services import wms, wms_initial_load, wms_levels, wms_moves, wms_placement, wms_stock
+from services import wms, wms_initial_load, wms_levels, wms_moves, wms_stock
 from services import wms_expiry, wms_suggestions, wms_vehicles
 
 SERVICE = 'WMS'
-
-
-@handle_service_errors(SERVICE)
-@audit_event(SERVICE, 'Warehouse', 'RUN_WAITING', id_field = 'warehouse_id')
-async def run_waiting_controller(
-    db: Session,
-    owner: str,
-    warehouse_id: int,
-    request: Request, # pylint: disable=unused-argument
-    current_user: str
-) -> WaitingRun:
-    '''
-        Runs the receipts and orders waiting for a warehouse in use.
-    '''
-    return wms_placement.run_waiting(db, owner, warehouse_id, current_user)
 
 
 @handle_service_errors(SERVICE)

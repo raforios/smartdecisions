@@ -112,6 +112,6 @@ def list_inbound(
         vender_warehouse_name = row.vender_warehouse.description,
         supplier_name = row.supplier.name,
         vender_id = row.vender_id, document_date = row.document_date,
-        description = row.description, status = row.status,
+        description = row.description, status = row.status, initial_load = row.initial_load,
         received_at = row.received_at, lines = [_line_view(line, codes) for line in row.lines]
     ) for row in rows])

@@ -19,7 +19,8 @@ from schemas.wms_inbound import InboundError, InboundIn, InboundStatus
 from schemas.wms_initial_load import FoundIn, FoundItem, LoadError
 from schemas.wms_outbound import OutboundStatus
 from schemas.wms_stock import MoveError
-from services import wms, wms_initial_load, wms_inbound, wms_outbound, wms_outbound_records
+from services import wms, wms_initial_load, wms_inbound, wms_inbound_records, wms_outbound
+from services import wms_outbound_records
 from services import wms_placement, wms_stock
 from tests.layout_fixtures import CLIENT, MANAGER, _database  # pylint: disable=unused-import
 from tests.test_wms_inbound import VENDER, receipt
@@ -84,6 +85,16 @@ def test_the_walk_takes_the_initial_load_off_what_is_to_place(db):
     lowered = _load(db, 50)
     assert (lowered.status, lowered.reason) == (
         InboundStatus.REJECTED, InboundError.STOCK_ALREADY_TAKEN)
+
+
+def test_the_initial_load_is_listed_as_such_and_nothing_places_it_but_the_walk(db):
+    '''Listed among the receipts as the initial load; what waits runs and leaves it to place.'''
+    warehouse_id, _ = _warehouse(db)
+    _load(db, 100)
+    wms_placement.run_waiting(db, CLIENT, warehouse_id, MANAGER)
+    listed = wms_inbound_records.list_inbound(db, CLIENT, warehouse_id).items
+    assert [(one.initial_load, one.status) for one in listed] == [(True, InboundStatus.RECEIVED)]
+    assert _held(db, warehouse_id) == {}
 
 
 def test_an_order_during_the_walk_takes_what_is_placed_and_then_what_is_to_place(db):

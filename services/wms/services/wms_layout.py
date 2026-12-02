@@ -27,6 +27,7 @@ from services.wms_purge import purge_levels
 from services.wms_stock import holdings
 from services.wms import find_warehouse
 from services.wms_members import check_design
+from services.wms_placement import run_waiting
 from services.wms_coding import coding_of
 from services.wms_layout_records import (
     LayoutState,
@@ -343,7 +344,8 @@ def save_layout(
     user: str
 ) -> LayoutOut:
     '''
-        Saves the whole inside of a warehouse and records what changed.
+        Saves the whole inside of a warehouse and records what changed; in
+        a warehouse in use, what waited for room runs on what it gained.
 
         Args:
             db (Session): The database session.
@@ -374,6 +376,8 @@ def save_layout(
     if changes and warehouse.status is WarehouseStatus.IN_USE:
         wms_layout_history.record_version(db, warehouse, wms_layout_history.Author(data.note, user),
                                           changes)
+        # The room it gained takes what was waiting for room.
+        run_waiting(db, client, warehouse.id, user)
     message = f'{user} saved the layout of warehouse {warehouse.id}: {len(changes)} change(s).'
     logger.info(message)
     return layout_out(db, warehouse, types)

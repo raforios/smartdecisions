@@ -21,7 +21,6 @@ from controllers.wms_stock import (
     move_controller,
     register_found_controller,
     remove_vehicle_controller,
-    run_waiting_controller,
     save_expiry_ranges_controller,
     stock_levels_controller,
     suggestions_controller,
@@ -44,7 +43,6 @@ from schemas.wms_stock import (
     VehicleIn,
     VehicleOut,
     VehiclesResponse,
-    WaitingRun,
     WarehouseStockOut
 )
 
@@ -53,21 +51,6 @@ router = APIRouter(prefix = '/v1/wms', tags = ['WMS — Stock'],
 
 FACILITY_ID = Path(..., ge = 1, description = 'The facility.')
 VEHICLE_ID = Path(..., ge = 1, description = 'The vehicle.')
-
-
-@router.post('/warehouses/{warehouse_id}/run-waiting', response_model = WaitingRun)
-async def run_waiting_endpoint(
-    request: Request,
-    warehouse_id: int = WAREHOUSE_ID,
-    db: Session = Depends(GET_DB_TRANSACTION, scope = 'function'),
-    owner: str = Depends(get_current_owner),
-    current_user: str = Depends(get_current_user)
-) -> WaitingRun:
-    ''' Endpoint to run the receipts and orders waiting for a warehouse in use. '''
-    message = f'{current_user} runs what waits for warehouse {warehouse_id}.'
-    logger.info(message)
-    return await run_waiting_controller(db = db, owner = owner, warehouse_id = warehouse_id,
-                                        request = request, current_user = current_user)
 
 
 @router.get('/warehouses/{warehouse_id}/stock', response_model = WarehouseStockOut)

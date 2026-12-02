@@ -546,6 +546,8 @@ class InboundSummary(DocumentSummary):
     '''
     request_id: str
     status: InboundStatus
+    initial_load: bool = Field(False, description = 'What a warehouse that already works '
+                                                    'holds: the walk places it, not the WMS.')
     lines: list[InboundLineView]
 
 

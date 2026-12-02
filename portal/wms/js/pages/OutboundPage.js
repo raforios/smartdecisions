@@ -15,7 +15,6 @@ import { escapeHtml, productMarkup, selection, stamp } from '../ui.js';
 import { PlanEditor } from '../plan.js';
 import { attachPlan3D } from '../planSwitch.js';
 import { aislePart, planLabel } from '../codes.js';
-import { waitingBar, wireWaiting } from './waitingBar.js';
 import { expiryChip } from '../planFinder.js';
 
 const STATUS = {
@@ -145,7 +144,6 @@ export async function mountOutbound(host, { go, view }) {
     let order = orders.find((one) => one.order_id === selectedId) || null;
     let chosen = null;
     let walk = walkOf(order, elementOf);
-    const waiting = orders.filter((one) => one.status === 'RECEIVED').length;
 
     host.innerHTML = `
         <header class="sd-page-head"><div>
@@ -165,7 +163,6 @@ export async function mountOutbound(host, { go, view }) {
                 <thead><tr><th>N.º</th><th>Proveedor</th><th>Descripción</th><th>Llegó</th><th>Estado</th></tr></thead>
                 <tbody id="orderRows">${ordersMarkup(orders, selectedId)}</tbody>
             </table></div>
-            ${waitingBar(current, waiting ? `${waiting} salida(s) esperan.` : '')}
         </section>
         <div class="plan-layout">
             <section class="card plan-card"><div class="plan-host" id="planHost"></div></section>
@@ -216,7 +213,6 @@ export async function mountOutbound(host, { go, view }) {
     }
     paintGuide();
 
-    wireWaiting(host, current, reload);
     host.querySelector('#orderRows').addEventListener('click', (event) => {
         const row = event.target.closest('tr[data-id]');
         if (!row) return;
