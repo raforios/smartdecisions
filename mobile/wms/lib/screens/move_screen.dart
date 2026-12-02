@@ -46,6 +46,10 @@ class MoveScreen extends StatefulWidget {
 }
 
 class _MoveScreenState extends State<MoveScreen> {
+  /// A button beside a text: the theme's buttons take the whole width, and
+  /// in a row they would squeeze the text to one letter per line.
+  static final _beside = FilledButton.styleFrom(minimumSize: const Size(0, 48));
+
   WarehouseMap? _map;
   String? _error;
   PlanElement? _selected;
@@ -242,7 +246,8 @@ class _MoveScreenState extends State<MoveScreen> {
               subtitle: Text('${one['sku']}${one['lot'] != null ? ', lote ${one['lot']}' : ''} · '
                   '${quantityText(one['quantity'] as num)} u.\n${one['from_code']} → ${one['to_code']}'),
               isThreeLine: true,
-              trailing: FilledButton.tonal(onPressed: _busy ? null : () => _suggestion(one), child: const Text('Hacer')),
+              trailing: FilledButton.tonal(
+                  style: _beside, onPressed: _busy ? null : () => _suggestion(one), child: const Text('Hacer')),
             ),
           ),
       ],
@@ -279,6 +284,7 @@ class _MoveScreenState extends State<MoveScreen> {
                 ])),
               ),
               FilledButton.tonal(
+                style: _beside,
                 onPressed: _busy ? null : () => setState(() => _pending = _Pending(spot, item)),
                 child: const Text('Mover'),
               ),
@@ -324,7 +330,7 @@ class _MoveScreenState extends State<MoveScreen> {
                 subtitle: Text(map.held(spot.labelId).isEmpty
                     ? 'Vacía'
                     : map.held(spot.labelId).map((one) => '${one.sku} ${quantityText(one.quantity)} u.').join(', ')),
-                trailing: FilledButton(onPressed: _busy ? null : () => _to(spot), child: const Text('Aquí')),
+                trailing: FilledButton(style: _beside, onPressed: _busy ? null : () => _to(spot), child: const Text('Aquí')),
               ),
             ),
       ],

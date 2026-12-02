@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wms/api.dart';
+import 'package:wms/brand.dart';
 import 'package:wms/map_source.dart';
 import 'package:wms/screens/move_screen.dart';
 import 'package:wms/widgets/plan_view.dart';
@@ -43,7 +44,9 @@ Future<void> open(WidgetTester tester) async {
   tester.view.physicalSize = const Size(480, 2400);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
+  // The app's own theme: its buttons take the whole width unless told not to.
   await tester.pumpWidget(MaterialApp(
+      theme: Brand.vender.theme(),
       home: Scaffold(body: MoveScreen(source: MapSource(warehouse), onBack: () {}, onSignOut: () {}))));
   await tester.pumpAndSettle();
 }
@@ -110,5 +113,16 @@ void main() {
     expect(sent.last.url.path, endsWith('/movements/swap'));
     expect(jsonDecode(sent.last.body), {'first_label': 'R1N1', 'second_label': 'R2N2', 'vehicle_id': null});
     expect(find.text('A2P1R1N1 y A2P1R2N2 intercambiados.'), findsOneWidget);
+  });
+
+  testWidgets('beside a product its button leaves the text its width', (tester) async {
+    WmsApi.client = wms([]);
+    await open(tester);
+    await tapPlan(tester, const Offset(4, 2.5));
+
+    final sku = tester.getSize(find.textContaining('NUT-GALL-40', findRichText: true).first);
+    final button = tester.getSize(find.widgetWithText(FilledButton, 'Mover').first);
+    expect(button.width, lessThan(200));
+    expect(sku.width, greaterThan(button.width));
   });
 }
