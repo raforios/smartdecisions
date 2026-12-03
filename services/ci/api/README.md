@@ -159,7 +159,7 @@ Cuando la prueba de humo del paso 3 da 401 en todo:
 ./start.sh --urls
 ```
 
-Esto cambia en los `.env` las direcciones con las que los servicios se llaman entre sí (`API_URL`, la única desde el 21-oct-2026) a `https://api.bearsoft.com.bo`, y vuelve a publicar **sólo la configuración** de esos servicios, sin reconstruirlos.
+Esto cambia en los `.env` las direcciones con las que los servicios se llaman entre sí (`API_URL`, la única) a `https://api.bearsoft.com.bo`, y vuelve a publicar **sólo la configuración** de esos servicios, sin reconstruirlos.
 
 > El portal web (`portal/demo/js/config.js`) se actualiza aparte. Los despliegues de frontend no van en esta guía.
 
@@ -381,7 +381,7 @@ Si algo falla y no está en la tabla: **lee primero los registros de CloudWatch*
 | 1 | Tablas DynamoDB | Un Lambda que arranca contra una tabla inexistente falla en la primera petición, no en el despliegue: el error aparecería tarde y lejos de su causa. |
 | 2 | AUTH, EVENTS, FILES, ML_FUNCTIONS, AI | Son la base. Todos los demás validan el token contra AUTH, registran auditoría en EVENTS, guardan archivos en FILES y piden sus cálculos a ML_FUNCTIONS; sus valores de negocio los lee cada uno de sus propias tablas. |
 | 3 | QUOTES | Dueño del tipo de cambio y de los factores que COMMERCIAL y FINANCE piden. |
-| 4 | COMMERCIAL, MINING_ANALYSIS, FINANCE | Consumen lo anterior. COMMERCIAL une INGEST, ANALYTICS y OPTIMIZATION desde el 23-oct-2026. |
+| 4 | COMMERCIAL, MINING_ANALYSIS, FINANCE | Consumen lo anterior. COMMERCIAL reúne cargas, análisis y rutas. |
 | 5 | BILLING | SmartBilling, independiente de SmartDecisions. |
 | 6 | Tareas programadas | Necesitan que los Lambdas existan. |
 | 7 | Colas SQS | Leen los roles de los Lambdas que envían y consumen, y el consumidor tiene que saber atender los mensajes antes de que el disparador se los entregue. |
@@ -425,7 +425,7 @@ Los servicios transaccionales (WMS, BILLING, COMMERCIAL y FINANCE) usan una sola
 |---|---|
 | Instancia RDS | `bearsoft-postgres` — PostgreSQL 18, `db.t4g.micro`, 20 GB, una zona, sin acceso público, cifrada, protección contra borrado, 7 días de respaldo, SSL obligatorio (`rds.force_ssl = 1`) |
 | Dirección | `bearsoft-postgres.cwi4asu25chp.us-east-1.rds.amazonaws.com`, puerto 5432 |
-| Usuario maestro | `bearsoft_admin`. Sólo crea bases y usuarios; ningún servicio lo usa. Su contraseña la puso Rafael y no está en ningún archivo ni en Secrets Manager |
+| Usuario maestro | `bearsoft_admin`. Sólo crea bases y usuarios; ningún servicio lo usa. Su contraseña no está en ningún archivo ni en Secrets Manager: la tiene el administrador de la cuenta |
 | Red | VPC `vpc-0026d4620efe85a8d` (10.40.0.0/16): una subred pública para la NAT y dos privadas en dos zonas |
 | Salida a internet | Instancia NAT `i-0ccca9cb40756e2f8` (t4g.nano, imagen fck-nat), con alarmas que la recuperan o la reinician solas. No se usa NAT Gateway: cuesta ~US$ 33 al mes contra ~US$ 7,40 |
 | Salida a DynamoDB | Endpoint de tipo gateway, gratuito: las tablas DynamoDB no pasan por la NAT |
@@ -440,8 +440,6 @@ cd services/ci/api
 ```
 
 Pide la contraseña del usuario maestro (no se ve al escribirla y no se guarda). La base tarda entre 5 y 10 minutos. Al terminar imprime los valores para el `deploy.config` y el `.env` de cada servicio. Es idempotente: si algo ya existe, lo deja como está.
-
-> El 10-nov la instancia se creó primero con la contraseña administrada por Secrets Manager y después se pasó a contraseña propia desde la consola (RDS → `bearsoft-postgres` → Modificar → «Autoadministrado» → Aplicar inmediatamente), lo que borró el secreto. Ya no hace falta: el script pide la contraseña.
 
 ### Paso 2. Dejar la NAT lista para administrar la base
 
@@ -524,7 +522,7 @@ existen no se tocan. Lo hace el propio servicio cada vez que arranca; antes
 del primer despliegue se puede hacer lo mismo desde la computadora, por el
 túnel. Lo único que se aplica a mano son los parámetros: el archivo de INSERT
 del servicio, ejecutado **directamente sobre la base por un túnel de Session
-Manager** (Rafael, 11-nov-2026), sin costo, sin abrir el RDS a internet y sin
+Manager**, sin costo, sin abrir el RDS a internet y sin
 claves SSH.
 
 **Requisitos en la computadora (una sola vez):** el plugin de Session Manager

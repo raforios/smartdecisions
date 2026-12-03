@@ -1,7 +1,7 @@
 # tools/ — herramientas que se vuelven a usar
 
 Cada carpeta dice para qué sirve. Aquí sólo hay lo que se corre más de una vez;
-una carga puntual se hace en línea y no se guarda (Rafael, 16-oct-2026).
+una carga puntual se hace en línea y no se guarda.
 
 Se corren desde la raíz del repositorio. Las que escriben en AWS empiezan en
 simulación y sólo escriben con `--yes`. Las que usan el contrato o el código

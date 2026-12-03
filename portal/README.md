@@ -15,7 +15,7 @@ portal/
 ├── billing/   SmartBilling app: counter, till, sales, catalog, receiving,
 │              customers and SIN invoicing            → smartbilling.bearsoft.com.bo
 │              (see billing/README.md)
-├── raforios/  Rafael Ríos Bascón's personal site
+├── raforios/  the author's personal site
 └── README.md
 ```
 
@@ -32,7 +32,7 @@ python3 -m http.server 8080
 
 ## Deployment
 
-Claude publishes every frontend; Rafael deploys the backend (`CLAUDE.md` §10).
+The frontends are published with the commands below; the backend is deployed apart.
 All sites live on S3 + CloudFront, profile `deploy_ml`, `us-east-1`.
 
 | Site | Bucket | CloudFront | How |
@@ -46,5 +46,4 @@ the local files, is the `/desplegar-frontend` skill.
 
 ## Testing
 
-No automated tests: Rafael and Claude test every screen by hand in the
-browser (Rafael, 2-nov-2026).
+No automated tests: every screen is tested by hand in the browser.

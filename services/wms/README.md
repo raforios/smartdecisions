@@ -8,7 +8,7 @@ The **warehouse management** service of BearSoft. It knows where each product ph
 
   * **Layout:** a client has facilities, each outlined on the map by its vertices; inside, its warehouses, also outlined; inside each warehouse, aisles, racks, shelves, pallets and floor areas with their levels and capacity, and the doors and windows on its walls.
   * **Locations:** every place that holds products has a readable code (`A1P3R5N2`, built with the client's coding) and a fixed label id for its QR and barcode.
-  * **VENDER** (contract v4, 18-nov-2026): its suppliers, its warehouses and its whole catalog arrive by API, each row found by VENDER's id; receipts and dispatch orders come of one supplier and one warehouse (the layout's warehouse matched to VENDER's code), in units and packages; the warehouse places and picks them on the plan and VENDER reads each one's status.
+  * **VENDER** (contract v4): its suppliers, its warehouses and its whole catalog arrive by API, each row found by VENDER's id; receipts and dispatch orders come of one supplier and one warehouse (the layout's warehouse matched to VENDER's code), in units and packages; the warehouse places and picks them on the plan and VENDER reads each one's status.
 
 -----
 

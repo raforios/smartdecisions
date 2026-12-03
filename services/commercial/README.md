@@ -94,7 +94,7 @@ The API **endpoints**, grouped by feature. All of them require `Authorization: B
 
 ### Official Reduced Version
 
-The reduced version is the official one (Rafael, 8-nov-2026): a module the business does not use is not shown, it is not reported as missing. `GET /v1/commercial/{dataset_id}` answers `modules` (`clients`, `receivables`, `stock`, `purchases`, `objectives`, `routes`), worked out from the data: the sales profile stored with the dataset (`sales_profile`: real clients other than the counter client, credit sales, locations) and the companions attached. The portal hides what is off. What the business does use but has too little data for yet comes back empty with an `AnalysisUnavailable` reason: `INSUFFICIENT_HISTORY` (forecast, seasonality), `SINGLE_MONTH` (exchange-rate growth, churn), `NO_PRICE_HISTORY` (price drift), `NO_CATEGORIES` (category mix), `NO_OBJECTIVES`. The profitability rows by product carry the supplier's suggested price from the product master, the margin it would give at what the product cost, and the gap. A pushed sales line may carry `pos_id`, the client's own code: SmartBilling sends the buyer's NIT or CI.
+The reduced version is the official one: a module the business does not use is not shown, it is not reported as missing. `GET /v1/commercial/{dataset_id}` answers `modules` (`clients`, `receivables`, `stock`, `purchases`, `objectives`, `routes`), worked out from the data: the sales profile stored with the dataset (`sales_profile`: real clients other than the counter client, credit sales, locations) and the companions attached. The portal hides what is off. What the business does use but has too little data for yet comes back empty with an `AnalysisUnavailable` reason: `INSUFFICIENT_HISTORY` (forecast, seasonality), `SINGLE_MONTH` (exchange-rate growth, churn), `NO_PRICE_HISTORY` (price drift), `NO_CATEGORIES` (category mix), `NO_OBJECTIVES`. The profitability rows by product carry the supplier's suggested price from the product master, the margin it would give at what the product cost, and the gap. A pushed sales line may carry `pos_id`, the client's own code: SmartBilling sends the buyer's NIT or CI.
 
 ### Cancellations and Returns
 
@@ -103,7 +103,7 @@ The reduced version is the official one (Rafael, 8-nov-2026): a module the busin
 | `POST` | `/v1/commercial/reversals` | Records a **cancellation or a return** (or its reversion) and replaces the sale's lines in the latest dataset with what the buyer kept. |
 | `GET` | `/v1/commercial/reversals` | **Cancellations and returns** by month and by reason, and every record. |
 
-A sale undone is recorded apart while the sales stay net (Rafael, 6-nov-2026): a cancellation takes the sale's lines out of the latest dataset, a return leaves the units the buyer kept. One record per cancellation or return, keyed `{kind}#{id}`; reverting it writes the same record as `REVERTED`, which stays listed and stops counting, and keeps the day it was undone. SmartBilling sends them through the same queue as its sales.
+A sale undone is recorded apart while the sales stay net: a cancellation takes the sale's lines out of the latest dataset, a return leaves the units the buyer kept. One record per cancellation or return, keyed `{kind}#{id}`; reverting it writes the same record as `REVERTED`, which stays listed and stops counting, and keeps the day it was undone. SmartBilling sends them through the same queue as its sales.
 
 ### Analyses
 

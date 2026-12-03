@@ -2,7 +2,7 @@
 
 Carga el Excel de cotizaciones del Ministerio de Minería en el MySQL local y lo
 publica en DynamoDB, que es lo que lee el servicio desplegado. Es independiente
-del API (Rafael, 19-oct-2026): tiene su propio `.env` y sus propias
+del API: tiene su propio `.env` y sus propias
 dependencias, y no importa nada de `services/mining_analysis`.
 
 ## Qué necesita
