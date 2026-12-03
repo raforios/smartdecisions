@@ -139,18 +139,18 @@ def test_the_portal_looks_as_the_company_says(db):
 
 
 def test_a_company_with_its_own_subdomain_enters_only_through_it(db):
-    '''proani only by proani.wms-vender.com; a company without one only by BearSoft's portal.'''
+    '''proani only by its subdomain, one without only by BearSoft's, any from its own machine.'''
     # The registry is read on its own session of the shared database: committed.
     db.add(ClientSubdomain(client = CLIENT, subdomain = 'proani'))
     db.commit()
     for client, origin in ((CLIENT, 'https://proani.wms-vender.com'), (CLIENT, None),
+                           (CLIENT, 'http://localhost:8090'), (CLIENT, 'http://127.0.0.1:8095'),
                            (OTHER_CLIENT, 'https://wms.bearsoft.com.bo'),
                            (OTHER_CLIENT, 'http://localhost:8095'), (OTHER_CLIENT, None)):
         wms_members.check_origin(client, origin)
     for client, origin in ((CLIENT, 'https://wms-vender.com'),
                            (CLIENT, 'https://wms.bearsoft.com.bo'),
                            (CLIENT, 'https://test.wms-vender.com'),
-                           (CLIENT, 'http://localhost:8095'),
                            (OTHER_CLIENT, 'https://proani.wms-vender.com'),
                            (OTHER_CLIENT, 'https://wms-vender.com'),
                            (OTHER_CLIENT, 'https://www.wms-vender.com'),
