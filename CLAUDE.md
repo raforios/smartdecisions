@@ -3,8 +3,10 @@
 > Reglas técnicas del repositorio. Si algo no está aquí ni en `.claude/rules/`,
 > no es regla: se pregunta.
 >
-> - **Estado de cada producto:** `SMARTDECISIONS.md` y `SMARTBILLING.md`. Se
->   leen al iniciar cada sesión.
+> - **Cada producto:** `SMARTDECISIONS.md` y `SMARTBILLING.md` (qué es, qué
+>   hace, decisiones vigentes). Su estado y lo pendiente:
+>   `docs/smartdecisions/estado.md` y `docs/billing/estado.md`. Se leen al
+>   iniciar cada sesión.
 > - **Procedimientos:** `.claude/skills/` — `/verificar-servicio`,
 >   `/desplegar-frontend`, `/revisar-logs`, `/quincena-minerales`,
 >   `/sin-hardcode`, `/nuevo-microservicio`, `/constitucion`.
