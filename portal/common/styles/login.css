@@ -1,5 +1,5 @@
 /* The entry page: the brand on a dark panel, the form beside it.
- * Absolute paths only on this page (see .claude/rules/frontend.md). */
+ * Absolute paths only on this page: it can be served under any path. */
 
 body.sd-login {
     display: flex;

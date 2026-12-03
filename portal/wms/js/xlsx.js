@@ -1,8 +1,8 @@
 /**
  * A small Excel writer: one sheet, a bold header row, text and numbers.
  *
- * The backend answers data and codes, never the client's words (CLAUDE.md
- * §6), so a report the client downloads is written here, with its Spanish
+ * The backend answers data and codes, never the client's words, so a
+ * report the client downloads is written here, with its Spanish
  * headers. An .xlsx is a zip of a few XML parts; this one is stored without
  * compression, which every spreadsheet opens, so no library is needed.
  */
