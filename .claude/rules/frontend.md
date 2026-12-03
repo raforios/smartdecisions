@@ -5,15 +5,17 @@ paths:
   - "portal/**/*.html"
 ---
 
-# Frontend — portal demo y página pública
+# Frontend — portales y página pública
 
-Vanilla JS sin build, servido desde S3 + CloudFront.
+Vanilla JavaScript, HTML5 y CSS3, sin build, servido desde S3 + CloudFront.
 
 ## Lo común: `portal/common/`
 
+`portal/common/` es el boilerplate del frontend: todo portal nuevo lo enlaza y
+parte de él, como SmartDecisions, SmartBilling y el WMS.
+
 SmartDecisions (`portal/demo`) y SmartBilling (`portal/billing`) se ven
-iguales (Rafael, 9-nov-2026: «Tablas, paginación, colores estructura todo
-debe ser igual»). Lo compartido vive una vez en `portal/common/`: las hojas
+iguales: tablas, paginación, colores y estructura. Lo compartido vive una vez en `portal/common/`: las hojas
 `base.css` (tokens, botones, tarjetas, tablas, badges), `shell.css` (barra
 lateral y superior), `panels.css` (cifras y paneles) y `login.css`; y los
 scripts `icons.js`, `frame.js` (dibuja y maneja el armado) y `ui.js`
@@ -32,21 +34,19 @@ cada producto), así una sesión de un producto no abre el otro.
 ## Comentarios
 
 Igual que en Python: explican el porqué de hoy, sin nombres de personas,
-fechas ni historia de decisiones (Rafael, 19-nov-2026); eso va en los planes
-y la bitácora.
+fechas ni historia de decisiones.
 
 ## Rutas: absolutas en el login, relativas en los módulos
 
 La distribución mapea **404 → `/index.html` dejando la URL intacta**, así que la
 página de login (`portal/demo/index.html`) puede ejecutarse bajo cualquier
 subruta. Por eso **sus** rutas son absolutas (`/common/styles/base.css`): con rutas
-relativas sus scripts se resolvían contra esa subruta, devolvían HTML y el
-navegador lanzaba `Unexpected token '<'`, con un bucle de recarga que impedía
-cerrar la pestaña.
+relativas sus scripts se resuelven contra esa subruta, reciben HTML y el
+navegador lanza `Unexpected token '<'`, con un bucle de recarga.
 
 Las páginas de módulo (`home.html`, `excel/`, `routes/`, `minerales/`,
 `factores/`) sólo se sirven en su propia ruta, y usan rutas
-relativas (`../js/config.js`, `minerales.js`). Así funcionan hoy.
+relativas (`../js/config.js`, `minerales.js`).
 
 ## Los códigos se traducen aquí
 
@@ -56,8 +56,8 @@ se muestra un código crudo al usuario.
 
 ## Antes de desplegar
 
-- Comprueba que **cada `id` que busca el JS existe en el HTML**. Un
-  `VIEW_TO_KIND is not defined` costó una demo entera.
+- Comprueba que **cada `id` que busca el JS existe en el HTML**, y que cada
+  nombre que usa está definido.
 - Comprueba que cada `src`/`href` local resuelve a un archivo que existe.
 - `node --check` sobre cada `.js` tocado.
 
@@ -66,23 +66,22 @@ se muestra un código crudo al usuario.
 - Una sola definición por componente. Una copia en el CSS de un módulo pisa la
   compartida —carga después— y el mismo elemento se ve distinto en cada pantalla.
 - **Cuidado con la especificidad.** `.card p` (0,1,1) le gana a `.ai-text`
-  (0,1,0), y sólo dentro de tarjetas: eso hizo que un panel se viera bien en un
-  módulo y mal en otro.
-- **Tres tamaños de letra** para todo lo que no es título ni cifra
-  (Rafael, 14-oct): `--fs-text` (texto y controles), `--fs-table` (celdas) y
+  (0,1,0), y sólo dentro de tarjetas: el mismo panel se ve distinto según
+  dónde esté.
+- **Tres tamaños de letra** para todo lo que no es título ni cifra:
+  `--fs-text` (texto y controles), `--fs-table` (celdas) y
   `--fs-label` (rótulos chicos), en `common/styles/base.css`. Lo que importa va en
   negrita, nunca más grande. Ningún `font-size` suelto en rem para texto.
 - **La tabla (`.table-wrapper`, `.data-table`) se define en
-  `common/styles/base.css`.** `routes.css` la redefinía y sus tablas salían más
-  grandes que las demás; ya no. `minerales.css` conserva su variante de
-  Minerales y Factores, pero con los mismos tamaños (`--fs-table`).
+  `common/styles/base.css`** y ningún módulo la redefine. `minerales.css`
+  tiene su variante de Minerales y Factores, con los mismos tamaños
+  (`--fs-table`).
 - **Una sola separación entre bloques** (tarjetas, paneles, gráficos, mapas),
-  en horizontal y en vertical: `--gap-block` en `common/styles/base.css` (Rafael,
-  14-oct). Ninguna grilla de tarjetas con su propio `gap` en rem.
+  en horizontal y en vertical: `--gap-block` en `common/styles/base.css`. Ninguna grilla de tarjetas con su propio `gap` en rem.
 - **Los controles respiran:** botones, cajas y tablas nunca pegados
   (`.form-actions`, `.field`, `.field-row`); una caja de texto suelta toma el
   estilo común por `:where(main)`.
-- **Controles universales** (Rafael, 21-oct): iguales en toda la aplicación y
+- **Controles universales:** iguales en toda la aplicación y
   para todos los roles. Botones por función con su ícono antes del texto
   (`data-btn-icon`, lo dibuja `SD_UI.decorateButtons`): verde guarda
   (`.btn-save`), naranja cancela (`.btn-cancel`), rojo borra (`.btn-delete`),
@@ -95,7 +94,7 @@ se muestra un código crudo al usuario.
 
 ## Tablas
 
-Diez filas por página en **toda** tabla (Rafael, 21-oct). El paginador es uno
+Diez filas por página en **toda** tabla. El paginador es uno
 solo, automático, en `common/js/ui.js` (`SD_UI.paginate`): el módulo dibuja todas
 las filas y el paginador oculta las que no están en la página, con la altura
 de la primera para que la tarjeta no salte. Ningún módulo escribe su propio
@@ -109,5 +108,4 @@ de otra tabla y las que lleven `data-no-pager`.
 respuesta del backend tal cual**, sin transformar (en Análisis Financiero, el
 período elegido tal como vino). El botón sólo aparece si `SD_CONFIG.API_URL`
 está definida. Las pantallas de un producto nuevo no se agregan en AI: basta
-con que su vista tenga un texto activo en `ai_prompts` (AI es base desde el
-19-oct-2026).
+con que su vista tenga un texto activo en `ai_prompts`.
