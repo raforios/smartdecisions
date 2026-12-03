@@ -185,11 +185,17 @@ venta o de la devolución abierta; aviso al comprador por correo.
   y, enviada a mano a las 07:44 del 2-dic, el SIN la rechazó por 935 (fecha
   de envío 7,6 h después de la emisión; tolera 5 min). **Causa de fondo,
   corregida y desplegada el 2-dic:** en dos tiempos, la `fechaEnvio` era
-  la de emisión; ahora es el momento del envío (factura y nota). **Siguiente
-  (Rafael aprobó el 2-dic):** la nota que no llega al SIN se emite fuera de
-  línea (codigoEmision 2) y la contingencia la manda sola, una por una (el
-  SIN no recibe notas por paquete); probarlo contra el piloto. Después de
-  desplegar: emitir de nuevo la nota 2.
+  la de emisión; ahora es el momento del envío (factura y nota). La nota 2,
+  emitida de nuevo el 3-dic tras el despliegue, fue aceptada.
+  **La nota fuera de línea no existe en el SIN** (probado contra el piloto
+  el 3-dic, venta A-000011): `recepcionDocumentoAjuste` con `codigoEmision`
+  2 responde «916: EL PARAMETRO TIPO DE EMISION ES INVALIDO Tipo de emisión
+  esperado 1, enviado 2», y `ajuste.wsdl` no tiene recepción por paquete.
+  Lo aprobado el 2-dic (emitirla fuera de línea y que la contingencia la
+  mande) no se puede hacer; `docs/siat/SIAT.md` («Sólo en línea») es
+  correcto. Hoy una nota sin SIN queda PENDING y se envía a mano o se emite
+  de nuevo, siempre en línea. La nota 3 de la prueba se emitió de nuevo en
+  línea y fue aceptada.
 - **COMMERCIAL y FINANCE a PostgreSQL.** Lo decidido el 10-nov para los
   cuatro servicios transaccionales (`CLAUDE.md` §4): hoy sólo WMS y BILLING
   están en la instancia RDS compartida; COMMERCIAL y FINANCE siguen en
