@@ -54,6 +54,8 @@ DEFAULT_CORS_ORIGIN_REGEX = (
     r'^https://([a-z0-9-]+\.)*bearsoft\.com\.bo$'
     r'|^https://[a-z0-9-]+\.cloudfront\.net$'
     r'|^https://([a-z0-9-]+\.)*mineria\.gob\.bo$'
+    # VENDER's clients reach the WMS through wms-vender.com and their subdomains of it.
+    r'|^https://([a-z0-9-]+\.)*wms-vender\.com$'
     r'|^http://(localhost|127\.0\.0\.1)(:\d+)?$'
 )
 CORS_ALLOWED_ORIGIN_REGEX = ENV_VARS.get('CORS_ALLOWED_ORIGIN_REGEX') or DEFAULT_CORS_ORIGIN_REGEX
