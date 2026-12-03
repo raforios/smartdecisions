@@ -10,9 +10,9 @@
  * the money back in the buyer's hands, and which they get printed and by
  * mail like the invoice.
  *
- * An exchange replaces the sale with what the buyer leaves with, worth the
- * same or more: the invoice is cancelled and a new one issued, the difference
- * paid at once. An internal note may also be replaced by less: the partial
+ * An exchange for the same amount keeps the sale and its invoice: only stock
+ * moves. For more, the invoice is cancelled and a new one issued, the
+ * difference paid at once. An internal note may also be replaced by less: the partial
  * return of a note, its difference out of the till. A sale on credit has
  * neither. An invoice the SIN refused is issued again, the buyer corrected.
  */
@@ -401,8 +401,9 @@ async function openExchange(host, sale) {
     host.querySelector('#exchange-title').textContent = `Cambio de la venta ${sale.number}`
         + ` (Bs ${money(sale.total)})`;
     host.querySelector('#exchange-hint').textContent = sale.invoice
-        ? 'Por el mismo valor o más: la factura se anula y se emite una nueva; la diferencia '
-          + 'se paga al contado y se anota en tu caja.'
+        ? 'Por el mismo valor, la factura se mantiene y sólo cambia el inventario. Por más, la '
+          + 'factura se anula y se emite una nueva; la diferencia se paga al contado y se anota '
+          + 'en tu caja.'
         : 'Por el mismo valor o más, la diferencia se cobra; por menos es una devolución y la '
           + 'diferencia sale de tu caja.';
     host.querySelector('#exchange-sku').innerHTML = catalogue.map((product) =>
@@ -478,6 +479,13 @@ function wireExchangePanel(host) {
                 reason_code: panel.dataset.invoiced
                     ? Number(host.querySelector('#exchange-reason').value) : null
             });
+            if (issued.sale_id === panel.dataset.saleId) {
+                notify(`Cambio registrado en la venta ${issued.number}: la factura se mantiene y `
+                       + 'sólo cambió el inventario.', 'success');
+                panel.hidden = true;
+                await load(host);
+                return;
+            }
             const sale = await settledSale(issued);
             const outcome = invoiceOutcome(sale);
             notify(`Venta ${sale.number} registrada en reemplazo de la anterior. ${outcome.text}`,

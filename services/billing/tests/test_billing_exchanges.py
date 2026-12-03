@@ -5,8 +5,9 @@
     leaves with, worth the same or more, paid with what the first sale paid
     plus the difference; the till counts the first sale's money once, where
     it came in, and the new sale only for the difference, even when the
-    first till is closed; an invoice replaced is cancelled at the SIN and the
-    new sale gets its own; the shop's switch and window rule, a sale on
+    first till is closed; an invoice replaced by more is cancelled at the SIN
+    and the new sale gets its own, while one exchanged for the same amount is
+    kept and only stock moves; the shop's switch and window rule, a sale on
     credit is never exchanged, and an exchange for less cancels nothing,
     except an internal note, whose difference goes back out of the till.
 '''
@@ -51,6 +52,7 @@ from tests.test_billing import ( # pylint: disable=unused-import
 )
 from tests.test_billing_receivables import _credit_sale
 from tests.test_billing_sale_invoice import ( # pylint: disable=unused-import
+    ACTIVITY,
     _cancelled_at_sin,
     _invoicing_shop,
     _sent
@@ -163,6 +165,30 @@ def test_an_invoice_replaced_is_cancelled_at_the_sin_and_the_new_sale_invoiced(
     assert (new.invoice.state, new.total, len(sent)) == (InvoiceState.ACCEPTED, 300.0, 2)
 
 
+def test_an_exchange_for_the_same_amount_keeps_the_sale_and_its_invoice(
+    db,
+    sent,
+    cancelled_at_sin
+):
+    '''Two consultancies for two others of the same price: only stock moves.'''
+    _invoicing_shop(db)
+    _switch_on(db)
+    billing.create_product(db, OWNER, ProductIn(
+        sku = 'CONS2', description = 'Soporte en TI', manufacturer_id = _laboratory(db),
+        sin_activity_code = ACTIVITY, sin_product_code = '83131', sin_unit_code = 58))
+    _receive(db, [PurchaseLineIn(sku = 'CONS2', quantity = 10, unit_cost = 50.0,
+                                 sale_price = 100.0, expiry_date = LATER)])
+    sale = _sell_invoiced(db)
+
+    same = _exchange(db, sale.sale_id, [SaleLineIn(sku = 'CONS2', quantity = 2)])
+
+    assert (same.sale_id, same.status, same.total) == (sale.sale_id, SaleStatus.ISSUED, 200.0)
+    assert (same.invoice.cuf, same.invoice.state) == (sale.invoice.cuf, InvoiceState.ACCEPTED)
+    assert [line.sku for line in same.lines] == ['CONS2']
+    assert (cancelled_at_sin, len(sent)) == ([], 1)
+    assert (_available(db, 'CONS1'), _available(db, 'CONS2')) == (10, 8)
+
+
 def test_the_shops_rules_refuse_an_exchange(
     db,
     monkeypatch: pytest.MonkeyPatch
@@ -224,7 +250,7 @@ def test_the_exchange_controller_returns_its_model(
     new = asyncio.run(controllers.exchange_sale_controller(
         db = db, owner = OWNER, exchange = SaleExchange(
             sale_id = sale.sale_id, body = SaleExchangeIn(
-                lines = [SaleLineIn(sku = 'IBU400', quantity = 1)])),
+                lines = [SaleLineIn(sku = 'IBU400', quantity = 2)])),
         request = None, current_user = CASHIER))
     assert isinstance(new, SaleNoteOut) and new.replaces_sale_id == sale.sale_id
     assert audited == [('SaleNote', 'EXCHANGE')]

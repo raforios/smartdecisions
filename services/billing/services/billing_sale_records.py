@@ -244,17 +244,35 @@ def _new_sale(
         payments = [SalePayment(method = PaymentMethod(payment['method']),
                                 amount = payment['amount'])
                     for payment in record.get('payments', [])],
-        lines = [SaleLine(product_id = products[line['sku']], description = line['description'],
-                          quantity = line['quantity'], subtotal = line['subtotal'],
-                          discount = line['discount'], total = line['total'],
-                          allocations = [SaleAllocation(movement_id = allocation['movement_id'],
-                                                        unit_price = allocation['unit_price'])
-                                         for allocation in line['allocations']])
-                 for line in record['lines']]
+        lines = line_rows(products, record['lines'])
     )
     db.add(sale)
     db.flush()
     return sale
+
+
+def line_rows(
+    products: dict[str, int],
+    lines: list[dict[str, Any]]
+) -> list[SaleLine]:
+    '''
+        The rows of the lines of a sale, each unit with the movement it left
+        with.
+
+        Args:
+            products (dict[str, int]): The shop's product ids by SKU.
+            lines (list[dict[str, Any]]): The lines as the services hold them.
+
+        Returns:
+            list[SaleLine]: The rows, not added yet.
+    '''
+    return [SaleLine(product_id = products[line['sku']], description = line['description'],
+                     quantity = line['quantity'], subtotal = line['subtotal'],
+                     discount = line['discount'], total = line['total'],
+                     allocations = [SaleAllocation(movement_id = allocation['movement_id'],
+                                                   unit_price = allocation['unit_price'])
+                                    for allocation in line['allocations']])
+            for line in lines]
 
 
 def _customer_id(

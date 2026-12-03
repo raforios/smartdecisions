@@ -34,8 +34,11 @@ async def exchange_sale_controller(
         SmartDecisions and FINANCE of both sales when the shop wants it.
     '''
     sale = billing_exchanges.exchange_sale(db, owner, exchange, current_user)
-    queue_invoice_submission(db, owner, sale, request)
-    share_cancellation(db, owner, exchange.sale_id, request)
-    share_sale(db, owner, sale, request)
+    # For the same amount the sale is kept: nothing was cancelled or sold
+    # again, only stock moved.
+    if sale.sale_id != exchange.sale_id:
+        queue_invoice_submission(db, owner, sale, request)
+        share_cancellation(db, owner, exchange.sale_id, request)
+        share_sale(db, owner, sale, request)
     share_movement(db, owner, sale.created_at, request)
     return sale

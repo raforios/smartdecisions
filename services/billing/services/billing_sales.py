@@ -70,7 +70,7 @@ from services.billing import (
 )
 from services.billing_sale_records import find_sale, sales_between, store_sale
 from services.billing_siat_codes import get_catalog
-from services.billing_sale_pricing import at_paper_prices, price_lines, sale_totals
+from services.billing_sale_pricing import PricedSale, at_paper_prices, price_lines, sale_totals
 from services.billing_stock import StockMove, draw_down, give_back
 
 @dataclass(frozen = True)
@@ -136,9 +136,7 @@ def issue_sale(
                             InvoiceDraft(priced.lines, priced.products, payments,
                                          paper.codes if paper else None))
             if settings.invoicing_enabled else None)
-    _keep_movements(priced.lines, draw_down(db, owner, priced.consumption,
-                                            StockMove(MovementType.SALE, created_by)))
-    suggest_orders(db, owner, [line.sku for line in priced.lines])
+    take_units(db, owner, priced, created_by)
 
     stamp = now_iso()
     item = SaleItem(
@@ -175,6 +173,28 @@ def issue_sale(
                f'{len(priced.lines)} line(s), total {money["total"]}.')
     logger.info(message)
     return sale_out(item.__dict__)
+
+
+def take_units(
+    db: Session,
+    owner: str,
+    priced: PricedSale,
+    taken_by: str
+) -> None:
+    '''
+        Takes the units of the priced lines out of stock, each unit keeping
+        the movement it left with, and suggests the orders for what drops
+        below its minimum.
+
+        Args:
+            db (Session): The database session.
+            owner (str): The shop.
+            priced (PricedSale): The priced lines and the units they take.
+            taken_by (str): Who sells.
+    '''
+    _keep_movements(priced.lines, draw_down(db, owner, priced.consumption,
+                                            StockMove(MovementType.SALE, taken_by)))
+    suggest_orders(db, owner, [line.sku for line in priced.lines])
 
 
 def _keep_movements(

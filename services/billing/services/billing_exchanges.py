@@ -5,7 +5,9 @@
     the buyer's obligation to take something of the same value or more: the
     difference in the shop's favour is paid at once by any means, never in
     instalments, and a new sale is
-    issued as any other, with its own invoice. The sale is replaced in full:
+    issued as any other, with its own invoice. For the same amount nothing
+    of that happens: to the SIN the product is indifferent, so the sale keeps
+    its invoice and only stock moves. For more, the sale is replaced in full:
     its units go back to their batches, its invoice is cancelled at the SIN
     with the cancellation that already exists, and the new sale is paid with
     what the first one paid plus the difference. Without an invoice it is
@@ -26,11 +28,13 @@ from enum import Enum
 from datetime import datetime, timedelta
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from core.exceptions import InvalidInputError
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt
+from models.billing_catalog import Product
 from models.billing_sales import Sale
 from schemas.billing import Buyer, Payment, PaymentMethod, SaleNoteIn, SaleNoteOut
 from schemas.billing_exchanges import ExchangeError, SaleExchange
@@ -38,7 +42,7 @@ from schemas.billing_returns import ReturnError
 from services.billing import MONEY_DECIMALS, get_settings, stored_payments
 from services.billing_cash import require_cash, require_sale_session
 from services.billing_payments import split_refund
-from services.billing_sale_pricing import price_lines, sale_totals
+from services.billing_sale_pricing import PricedSale, price_lines, sale_totals
 from services.billing_sales import (
     cancel_invoice_of,
     cancellable_sale,
@@ -46,8 +50,10 @@ from services.billing_sales import (
     give_back_units,
     issue_sale,
     read_sale,
-    sale_out
+    sale_out,
+    take_units
 )
+from services.billing_sale_records import line_rows
 from services.billing_shop import shop_of
 
 
@@ -89,9 +95,8 @@ def exchange_sale(
     note = SaleNoteIn(buyer = Buyer(**(stored.get('buyer') or {})), notes = stored.get('notes'),
                       lines = body.lines,
                       card_number = body.card_number or stored.get('card_number'))
-    total = sale_totals(price_lines(db, owner, note,
-                                    get_settings(db, owner).discounts_enabled).lines)['total']
-    difference = round(total - stored['total'], MONEY_DECIMALS)
+    priced = price_lines(db, owner, note, get_settings(db, owner).discounts_enabled)
+    difference = round(sale_totals(priced.lines)['total'] - stored['total'], MONEY_DECIMALS)
     # Before the SIN: an invoice replaced by less cancels nothing.
     if difference < 0 and stored.get('invoice'):
         raise InvalidInputError(detail = ExchangeError.EXCHANGE_FOR_LESS.value)
@@ -101,6 +106,8 @@ def exchange_sale(
     check_shop_policy(stored, (switch[0], shop.return_window_hours),
                       (switch[1], ExchangeError.EXCHANGE_WINDOW_PASSED,
                        ExchangeError.EXCHANGE_ON_CREDIT_SALE))
+    if difference == 0 and not stored.get('credit_notes'):
+        return _swap(db, owner, stored, priced, exchanged_by)
     if difference < 0:
         refunds = split_refund(stored, -difference)
         require_cash(db, owner, require_sale_session(db, owner, exchanged_by),
@@ -120,6 +127,41 @@ def exchange_sale(
                f'{issued.number}: difference {difference}.')
     logger.info(message)
     return sale_out(read_sale(db, owner, issued.sale_id))
+
+
+def _swap(
+    db: Session,
+    owner: str,
+    stored: dict[str, Any],
+    priced: PricedSale,
+    exchanged_by: str
+) -> SaleNoteOut:
+    '''
+        An exchange for the same amount: only stock moves. The sale keeps its
+        number, its invoice —to the SIN the product is indifferent— and its
+        payments; its lines become what the buyer leaves with, whose units
+        leave the shelf as those given back returned to it.
+
+        Args:
+            db (Session): The database session.
+            owner (str): The shop.
+            stored (dict[str, Any]): The sale as stored, its units already back.
+            priced (PricedSale): What the buyer leaves with.
+            exchanged_by (str): Who makes the exchange.
+
+        Returns:
+            SaleNoteOut: The same sale, with its new lines.
+    '''
+    take_units(db, owner, priced, exchanged_by)
+    products = {product.sku: product.id for product in db.execute(
+        select(Product).where(Product.shop_id == shop_of(db, owner).id)).scalars()}
+    db.get(Sale, int(stored['sale_id'])).lines = line_rows(
+        products, [line.model_dump(mode = 'json') for line in priced.lines])
+    db.flush()
+    message = (f'Sale {stored["number"]} of {owner} exchanged by {exchanged_by} for the '
+               f'same amount: {len(priced.lines)} line(s), invoice kept.')
+    logger.info(message)
+    return sale_out(read_sale(db, owner, stored['sale_id']))
 
 
 def check_shop_policy(
