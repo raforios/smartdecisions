@@ -167,6 +167,19 @@ PostgreSQL compartida**, con **su propia base de datos, usuario y contraseña**;
 PostgreSQL no consulta entre bases, así que ninguno lee las tablas de otro. El
 resto (AUTH, EVENTS, FILES, AI, MINING_ANALYSIS, QUOTES) sigue en DynamoDB; ML_FUNCTIONS
 no guarda nada. La red y la instancia las crea `services/ci/api/create_private_network.sh`.
+- **El WMS tiene dos canales** (Rafael, 2-dic-2026). Las empresas de
+  BearSoft comparten la base `wms`, separadas por `client`, y entran sólo
+  por `wms.bearsoft.com.bo`, sin subdominios. Las que llegan por DETESIM
+  tienen **su propia base en la misma instancia, `wms_<subdominio>`** (con
+  guion bajo: `wms_test`, `wms_proani`), y entran sólo por
+  `<subdominio>.wms-vender.com`; por `wms-vender.com` y `www` no entra
+  nadie. AUTH sólo verifica credenciales: la base la nombra el registro
+  `wms_client_subdomains` de la base común, y cada pedido abre su sesión en
+  la base de la empresa del token (`core/db_connection.py`). **El alta es
+  desde Administración › Empresas**, sin scripts: crea la base, la registra,
+  la migra, siembra sus parámetros y le pone el estilo de VENDER
+  (`POST /v1/wms/tenants`). El usuario `wms` tiene `CREATEDB` para eso, y
+  el DNS ya cubre todo `*.wms-vender.com`.
 - **Un servicio en PostgreSQL guarda todo en PostgreSQL** (Rafael, 10-nov-2026):
   sus tablas, sus parámetros (`<servicio>_parameters`) y su chequeo de salud.
   Los nombres de las tablas viven en los modelos (`__tablename__`), como en

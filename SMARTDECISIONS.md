@@ -186,6 +186,23 @@ En síntesis lo que es para hoy a futuro es con el cambio de hoy, las vistas ini
 > Lo escribe Claude cada vez que se detiene esperando algo. Sólo hechos
 > comprobados; el detalle vive en `docs/smartdecisions/plan.md`.
 
+**2-dic-2026.**
+
+- **WMS, desplegado y probado en producción:**
+  - búsqueda de productos por cualquier parte del nombre o código, en la web y en la app;
+  - carga inicial también desde la web;
+  - «Aplicar» en las sugerencias de la app;
+  - lo que espera al almacén corre solo;
+  - APK 1.3.0 publicado.
+- **Una base por empresa del canal DETESIM** (regla en CLAUDE.md §4):
+  - `test.wms-vender.com` → `wms_test`, vacía, para las demos a otros clientes de VENDER;
+  - `proani.wms-vender.com` → `wms_proani`, con todo lo que PROANI tenía como modelo.
+  - Rafael entró en las dos.
+  - Los datos de DETESIM se quedan también en la base común (Rafael: «todavía nos puede servir»).
+  - PROANI usa `proani@` y `pruebas@detesim.com` hasta que oficialice el uso.
+- **Siguiente:** un ID único por empresa para toda la plataforma, con el nombre
+  editable. Primero el inventario de dónde se guarda hoy el nombre.
+
 **30-nov-2026.**
 
 - **Los 11 servicios desplegados** (Rafael, 30-nov): AI, BILLING,
