@@ -178,7 +178,7 @@ function mountFrame() {
 }
 
 const start = async () => {
-    if (isTokenExpired()) {
+    if (isTokenExpired() || !getEmail()) {
         logout();
         return;
     }
