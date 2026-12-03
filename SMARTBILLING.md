@@ -184,7 +184,7 @@ venta o de la devolución abierta; aviso al comprador por correo.
   contingencia la mandó sola a las 23:56: validada. La nota 2 quedó PENDING
   y, enviada a mano a las 07:44 del 2-dic, el SIN la rechazó por 935 (fecha
   de envío 7,6 h después de la emisión; tolera 5 min). **Causa de fondo,
-  corregida el 2-dic (falta desplegar):** en dos tiempos, la `fechaEnvio` era
+  corregida y desplegada el 2-dic:** en dos tiempos, la `fechaEnvio` era
   la de emisión; ahora es el momento del envío (factura y nota). **Siguiente
   (Rafael aprobó el 2-dic):** la nota que no llega al SIN se emite fuera de
   línea (codigoEmision 2) y la contingencia la manda sola, una por una (el
