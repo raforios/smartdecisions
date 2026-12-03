@@ -33,6 +33,7 @@ from core.security import require_roles
 from core.environment import load_and_validate_env_vars
 from core.logger_config import custom_logger as logger
 from models import MODEL_TABLES
+from models.wms import Parameter
 from routes.wms import router as wms_router
 from routes.wms_direct import router as wms_direct_router
 from routes.wms_report import router as wms_report_router
@@ -98,7 +99,10 @@ def prepare_database(engine: Engine) -> str:
             command.upgrade(config, 'head')
             return 'MIGRATED'
         Base.metadata.create_all(bind = connection, tables = MODEL_TABLES)
-        if tables & {table.name for table in MODEL_TABLES}:
+        # The parameters table is created on import, before startup, so a new
+        # database may already hold it: alone it does not mean a schema made
+        # before Alembic.
+        if (tables - {Parameter.__tablename__}) & {table.name for table in MODEL_TABLES}:
             command.stamp(config, BASELINE)
             command.upgrade(config, 'head')
             return 'ADOPTED'

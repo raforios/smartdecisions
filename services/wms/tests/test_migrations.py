@@ -12,6 +12,7 @@ from sqlalchemy import inspect, text
 from core.db_connection import ENGINE, Base
 from main import prepare_database
 from models import MODEL_TABLES
+from models.wms import Parameter
 
 VERSION = 'SELECT version_num FROM wms_alembic_version'
 
@@ -29,6 +30,17 @@ def test_an_empty_database_is_created_at_the_last_revision():
         with ENGINE.connect() as connection:
             assert connection.execute(text(VERSION)).scalar_one() == '0023_client_subdomains'
         assert prepare_database(ENGINE) == 'MIGRATED'
+    finally:
+        _drop_all()
+
+
+def test_a_new_database_holding_only_the_parameters_is_created():
+    '''The parameters table made on import is not a schema from before Alembic.'''
+    try:
+        Parameter.__table__.create(ENGINE, checkfirst = True)
+        assert prepare_database(ENGINE) == 'CREATED'
+        with ENGINE.connect() as connection:
+            assert connection.execute(text(VERSION)).scalar_one() == '0023_client_subdomains'
     finally:
         _drop_all()
 
