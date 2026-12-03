@@ -18,11 +18,13 @@ from core import utils
 from core.exceptions import InvalidInputError, RegisterNotFoundError, ServiceUnavailableError
 from controllers import billing_siat as controllers
 from models.billing import Cufd
+from models.billing_siat import Contingency
 from schemas.billing import BillingError, BillingSettings, CufdResponse, CuisResponse
 from schemas.billing_siat import (
     CatalogEntry,
     CatalogOut,
     CatalogsSyncResponse,
+    SignificantEvent,
     SiatCatalog,
     SiatCodesOut
 )
@@ -367,6 +369,30 @@ def test_no_cufd_is_kept_for_a_moment_before_the_days_kept(
     later = (month_ago + timedelta(hours = 1)).isoformat()
     assert billing_siat_codes.codes_at(db, OWNER, later) is None
     assert billing_siat_codes.codes_at(db, OWNER, LONG_AGO) is None
+
+
+def test_an_old_cufd_a_contingency_was_issued_with_stays_when_a_new_one_comes(
+    db,
+    tax_office # pylint: disable=unused-argument
+):
+    '''
+        Past the days the history keeps, a CUFD a contingency points to is
+        not dropped: the new CUFD arrives and the old one stays.
+    '''
+    billing_siat_codes.current_codes(db, OWNER)
+    month_ago = utils.get_current_time_gmt() - timedelta(days = 30)
+    _age_codes(db, cufd_obtained_at = month_ago.isoformat())
+    point = billing_shop.point_of_sale_at(db, OWNER, 0, 0)
+    old = db.execute(select(Cufd).where(Cufd.point_of_sale_id == point.id)).scalars().one()
+    db.add(Contingency(point_of_sale_id = point.id, cufd_id = old.id,
+                       event = SignificantEvent.INTERNET_CUT, started_at = month_ago,
+                       last_check_at = month_ago, ended_at = month_ago))
+    db.flush()
+
+    assert billing_siat_codes.current_codes(db, OWNER, force_cufd = True).cufd == 'CUFD2-CUIS1'
+
+    kept = db.execute(select(Cufd.code).where(Cufd.point_of_sale_id == point.id)).scalars()
+    assert sorted(kept) == ['CUFD1-CUIS1', 'CUFD2-CUIS1']
 
 
 def test_a_cufd_the_sin_refused_is_renewed_and_any_other_refusal_keeps_it(

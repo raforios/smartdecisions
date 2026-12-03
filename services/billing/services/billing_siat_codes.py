@@ -15,9 +15,10 @@
 from datetime import datetime, timedelta
 from typing import Any, Final
 
-from sqlalchemy import delete, select
+from sqlalchemy import Column, delete, exists, select
 from sqlalchemy.orm import Session
 
+from core.db_connection import Base
 from core.exceptions import InvalidInputError, RegisterNotFoundError, ServiceUnavailableError
 from core.logger_config import custom_logger as logger
 from core.utils import get_current_time_gmt
@@ -277,13 +278,25 @@ def _forget_old_cufds(
     '''
         Drops the CUFDs of a point of sale obtained before the days the
         history keeps (`BILLING_CUFD_HISTORY_DAYS`), when a new one arrives.
+        A CUFD a document or a contingency was issued with stays: it is part
+        of what the SIN registered.
 
         Args:
             db (Session): The database session.
             point (PointOfSale): The point of sale.
     '''
     since = get_current_time_gmt() - timedelta(days = PARAMETERS['BILLING_CUFD_HISTORY_DAYS'])
-    db.execute(delete(Cufd).where(Cufd.point_of_sale_id == point.id, Cufd.created_at < since))
+    in_use = [~exists().where(column == Cufd.id) for column in _cufd_references()]
+    db.execute(delete(Cufd).where(Cufd.point_of_sale_id == point.id, Cufd.created_at < since,
+                                  *in_use))
+
+
+def _cufd_references() -> list[Column]:
+    '''
+        Every column of the model that points to a CUFD.
+    '''
+    return [key.parent for table in Base.metadata.tables.values()
+            for key in table.foreign_keys if key.column.table is Cufd.__table__]
 
 
 def _stored(
